@@ -159,7 +159,11 @@ class ExploreHeaderBar extends ConsumerWidget {
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.08),
                   borderRadius: YumeDesign.pillRadius,
                   border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.12),
+                    // Glass hairline in dark; a white hairline would
+                    // vanish on the light canvas.
+                    color: theme.brightness == Brightness.dark
+                        ? YumeDesign.glassBorder
+                        : theme.colorScheme.outlineVariant,
                     width: 1,
                   ),
                 ),

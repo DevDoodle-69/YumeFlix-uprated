@@ -27,6 +27,7 @@ import 'widgets/explore_mode_selector_dialog.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../../core/theme/design_tokens.dart';
 import '../../../shared/widgets/glass_card.dart';
+import '../../../shared/widgets/custom_bottom_nav.dart';
 import '../../../core/router/app_router.dart';
 
 import 'dart:async';
@@ -770,7 +771,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
           ViewAllCategory.airingTodayTV,
         ),
       ),
-      const SliverPadding(padding: EdgeInsets.only(bottom: 100)),
+      SliverPadding(padding: EdgeInsets.only(bottom: CustomBottomNavBar.contentBottomPadding(context))),
     ];
   }
 

@@ -69,84 +69,87 @@ class _ContinueWatchingSectionState
             inset,
             YumeDesign.space6,
           ),
-          child: SectionHeader(
-            title: widget.title,
-            isLarge: isLarge,
-            trailing: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: YumeDesign.pillRadius,
-                hoverColor: Theme.of(context).colorScheme.error
-                    .withValues(alpha: 0.12),
-                onTap: () {
-                  final l10n = AppLocalizations.of(context)!;
-                  showDialog<void>(
-                    context: context,
-                    builder: (context) => AlertDialog(
-                      title: Text(l10n.clearAllHistory),
-                      content: Text(l10n.confirmClearHistory),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: Text(l10n.cancel),
-                        ),
-                        TextButton(
-                          onPressed: () {
-                            ref
-                                .read(watchHistoryProvider.notifier)
-                                .clearAllHistory();
-                            Navigator.pop(context);
-                            ref
-                                .read(notificationServiceProvider)
-                                .showSuccess(
-                                  l10n.watchHistoryCleared,
-                                  title: 'Watch History',
-                                  icon: Icons.delete_sweep_rounded,
-                                );
-                          },
-                          child: Text(
-                            l10n.clearAll,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
+          child: StaggeredEntrance(
+            index: 0,
+            child: SectionHeader(
+              title: widget.title,
+              isLarge: isLarge,
+              trailing: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: YumeDesign.pillRadius,
+                  hoverColor: Theme.of(context).colorScheme.error
+                      .withValues(alpha: 0.12),
+                  onTap: () {
+                    final l10n = AppLocalizations.of(context)!;
+                    showDialog<void>(
+                      context: context,
+                      builder: (context) => AlertDialog(
+                        title: Text(l10n.clearAllHistory),
+                        content: Text(l10n.confirmClearHistory),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(context),
+                            child: Text(l10n.cancel),
+                          ),
+                          TextButton(
+                            onPressed: () {
+                              ref
+                                  .read(watchHistoryProvider.notifier)
+                                  .clearAllHistory();
+                              Navigator.pop(context);
+                              ref
+                                  .read(notificationServiceProvider)
+                                  .showSuccess(
+                                    l10n.watchHistoryCleared,
+                                    title: 'Watch History',
+                                    icon: Icons.delete_sweep_rounded,
+                                  );
+                            },
+                            child: Text(
+                              l10n.clearAll,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
                             ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.onSurface
+                          .withValues(alpha: 0.08),
+                      borderRadius: YumeDesign.pillRadius,
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        width: 1,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.delete_outline_rounded,
+                          size: 16,
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          AppLocalizations.of(context)!.clearAll,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ],
                     ),
-                  );
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.onSurface
-                        .withValues(alpha: 0.08),
-                    borderRadius: YumeDesign.pillRadius,
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.14),
-                      width: 1,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.delete_outline_rounded,
-                        size: 16,
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        AppLocalizations.of(context)!.clearAll,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
                   ),
                 ),
               ),
@@ -195,6 +198,11 @@ class _ContinueWatchingSectionState
             ),
           ),
         ),
+        // Reserve real height under the rail: cards paint outside
+        // their slot while entering (14 dp rise) and when D-pad
+        // focused (ring + shadow, Clip.none above), and without
+        // this that paint landed on the next section's header.
+        const SizedBox(height: 12),
       ],
     );
   }

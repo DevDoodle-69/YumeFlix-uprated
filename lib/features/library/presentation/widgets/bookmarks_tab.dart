@@ -16,6 +16,7 @@ import '../../../../core/theme/design_tokens.dart';
 import '../../../../shared/widgets/glass_card.dart';
 import '../../../../shared/widgets/section_header.dart';
 import '../../../../shared/widgets/shimmer_placeholder.dart';
+import '../../../../shared/widgets/custom_bottom_nav.dart';
 
 /// Hands the D-pad highlight back to the cell a viewer opened, when they come
 /// back to a lazily built collection — a grid, or a rail.
@@ -171,11 +172,11 @@ class _BookmarksTabState extends ConsumerState<BookmarksTab>
     return switch (libraryState) {
       // Shimmer grid in the posters' own silhouette, not a bare spinner.
       LibraryLoading() => GridView.builder(
-        padding: const EdgeInsets.fromLTRB(
+        padding: EdgeInsets.fromLTRB(
           LayoutConstants.spacingMd,
           LayoutConstants.spacingMd,
           LayoutConstants.spacingMd,
-          100,
+          CustomBottomNavBar.contentBottomPadding(context),
         ),
         gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: totalHeight,
@@ -189,11 +190,11 @@ class _BookmarksTabState extends ConsumerState<BookmarksTab>
       LibraryError(message: final msg) => Center(child: Text(msg)),
       LibraryEmpty() => _buildEmpty(context),
       LibrarySuccess(items: final items) => GridView.builder(
-        padding: const EdgeInsets.fromLTRB(
+        padding: EdgeInsets.fromLTRB(
           LayoutConstants.spacingMd,
           LayoutConstants.spacingMd,
           LayoutConstants.spacingMd,
-          100,
+          CustomBottomNavBar.contentBottomPadding(context),
         ),
         gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: totalHeight,

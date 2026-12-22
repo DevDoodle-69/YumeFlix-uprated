@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:ui' as ui;
+import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -93,10 +93,147 @@ class _NoScrollbarBehavior extends ScrollBehavior {
   }
 }
 
+/// Scroll-direction state for the home wordmark.
+///
+/// The wordmark is the only part of the top bar that comes and goes:
+/// scrolling down fades/slides it away, scrolling up brings it back,
+/// and the glass search button + provider pill never move. Direction
+/// is decided from *accumulated* travel with hysteresis — 48 dp of
+/// downward travel hides it, 32 dp upward shows it again — so a
+/// finger resting on the list, rubber-banding, or small D-pad focus
+/// nudges cannot flicker it. Near the top (offset <= 80) it is always
+/// shown, whatever the accumulated direction was. Pure and
+/// synchronous so the behaviour is unit-testable without a scrollable.
+@visibleForTesting
+class WordmarkScrollVisibility {
+  bool _visible = true;
+  double? _lastOffset;
+  double _accumulated = 0;
+
+  bool get visible => _visible;
+
+  /// Feeds the latest scroll [offset]; returns the (possibly new)
+  /// visibility.
+  bool update(double offset) {
+    final last = _lastOffset;
+    _lastOffset = offset;
+    if (offset <= 80) {
+      _accumulated = 0;
+      _visible = true;
+      return _visible;
+    }
+    if (last == null) return _visible;
+    final delta = offset - last;
+    if (delta == 0) return _visible;
+    // A direction change restarts the accumulation from this delta
+    // alone; travel in the same direction keeps adding up.
+    if ((_accumulated > 0) != (delta > 0)) {
+      _accumulated = delta;
+    } else {
+      _accumulated += delta;
+    }
+    if (_accumulated > 48) {
+      _visible = false;
+    } else if (_accumulated < -32) {
+      _visible = true;
+    }
+    return _visible;
+  }
+}
+
+/// Lays a hero title out on word boundaries: at most two lines, the
+/// font auto-shrunk (down to [minFontSize]) until the longest single
+/// word fits [maxWidth] and the whole title fits two lines.
+///
+/// This replaces a plain `Text(maxLines: 2)`, which breaks a word
+/// that is wider than the line mid-word ("UNACCUSTOME / D EARTH").
+/// Here lines are built greedily from whole words and rendered as
+/// single-line texts, so a mid-word break is impossible; ellipsis is
+/// only reachable at the shrink floor, when even the smallest size
+/// cannot fit a word (or the title needs a third line, whose words
+/// are folded into line two and ellipsized there).
+@visibleForTesting
+({double fontSize, List<String> lines}) layoutHeroTitle({
+  required String title,
+  required double maxWidth,
+  required double baseFontSize,
+  required double minFontSize,
+  required TextStyle style,
+  required TextScaler textScaler,
+}) {
+  final words = title
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty)
+      .toList();
+  if (words.isEmpty || maxWidth <= 0) {
+    return (fontSize: baseFontSize, lines: const <String>[]);
+  }
+
+  double measure(String text, double fontSize) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: style.copyWith(fontSize: fontSize),
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: textScaler,
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
+  List<String> greedyLines(double fontSize) {
+    final lines = <String>[];
+    var current = words.first;
+    for (final word in words.skip(1)) {
+      final candidate = '$current $word';
+      if (measure(candidate, fontSize) <= maxWidth) {
+        current = candidate;
+      } else {
+        lines.add(current);
+        current = word;
+      }
+    }
+    lines.add(current);
+    return lines;
+  }
+
+  bool fits(double fontSize) {
+    // Every word must fit on its own line (no mid-word break), and
+    // the greedy wrap must fit the two-line budget.
+    for (final word in words) {
+      if (measure(word, fontSize) > maxWidth) return false;
+    }
+    return greedyLines(fontSize).length <= 2;
+  }
+
+  var fontSize = baseFontSize;
+  if (!fits(fontSize)) {
+    // Shrink in 1 dp steps to the floor. Titles are short and this
+    // runs once per slide change, so the simple loop is fine and
+    // lands on the largest size that fits.
+    while (fontSize > minFontSize && !fits(fontSize)) {
+      fontSize = math.max(minFontSize, fontSize - 1);
+    }
+  }
+
+  var lines = greedyLines(fontSize);
+  if (lines.length > 2) {
+    // At the shrink floor with a long title: fold the overflow into
+    // line two; the single-line Text ellipsizes it there.
+    lines = [lines.first, lines.skip(1).join(' ')];
+  }
+  return (fontSize: fontSize, lines: lines);
+}
+
 class _HomeScreenState extends ConsumerState<HomeScreen>
     with AutomaticKeepAliveClientMixin {
   final ScrollController _scrollController = ScrollController();
-  final ValueNotifier<double> _topBarOpacity = ValueNotifier<double>(0);
+  final WordmarkScrollVisibility _wordmarkLogic = WordmarkScrollVisibility();
+  final ValueNotifier<bool> _wordmarkVisible = ValueNotifier<bool>(true);
   final ValueNotifier<bool> _showBottomFade = ValueNotifier(false);
   final FocusNode _searchFocusNode = FocusNode();
   final GlobalKey<_HomeHeroState> _heroKey = GlobalKey<_HomeHeroState>();
@@ -113,11 +250,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     });
   }
 
-  bool _isWidescreenForScroll() {
-    final profile = ref.read(deviceProfileProvider).asData?.value;
-    return profile?.isLargeScreen == true || context.isTabletOrLarger;
-  }
-
   void _onScroll() {
     if (!_scrollController.hasClients) return;
 
@@ -128,15 +260,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       _showBottomFade.value = showFade;
     }
 
-    // Widescreen has no overlay top bar; skip the per-frame work.
-    if (_isWidescreenForScroll()) return;
-
-    // The phone top bar starts transparent over the hero art and
-    // fades its canvas backdrop in as the hero scrolls away. Alpha
-    // on a Container fill, never an Opacity widget (saveLayer).
-    final opacity = ((currentScroll - 120) / 220).clamp(0.0, 1.0);
-    if (opacity != _topBarOpacity.value) {
-      _topBarOpacity.value = opacity;
+    // Wordmark hide/show by scroll direction (both form factors: the
+    // phone overlay bar and the widescreen dashboard header). The
+    // hysteresis lives in [WordmarkScrollVisibility]; this only
+    // publishes changes, so the header rebuilds on flips, not frames.
+    final visible = _wordmarkLogic.update(currentScroll);
+    if (visible != _wordmarkVisible.value) {
+      _wordmarkVisible.value = visible;
     }
   }
 
@@ -144,7 +274,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void dispose() {
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
-    _topBarOpacity.dispose();
+    _wordmarkVisible.dispose();
     _showBottomFade.dispose();
     _searchFocusNode.dispose();
     super.dispose();
@@ -198,13 +328,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         backgroundColor: Colors.transparent,
         body: Column(
           children: [
-            DashboardHeaderBar(
-              searchFocusNode: _searchFocusNode,
-              onShowProviderSelector: () => _showProviderSelector(context),
-              onPrevious: hasHero
-                  ? () => _heroKey.currentState?.previous()
-                  : null,
-              onNext: hasHero ? () => _heroKey.currentState?.next() : null,
+            ValueListenableBuilder<bool>(
+              valueListenable: _wordmarkVisible,
+              builder: (context, wordmarkVisible, _) => DashboardHeaderBar(
+                searchFocusNode: _searchFocusNode,
+                wordmarkVisible: wordmarkVisible,
+                onShowProviderSelector: () => _showProviderSelector(context),
+                onPrevious: hasHero
+                    ? () => _heroKey.currentState?.previous()
+                    : null,
+                onNext: hasHero ? () => _heroKey.currentState?.next() : null,
+              ),
             ),
             Expanded(
               child: _buildBody(
@@ -223,10 +357,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         ),
       );
     } else {
-      // Phone: hero art runs full-bleed under a transparent top bar
-      // (branding + glass pills, poster position). The bar gains a
-      // canvas backdrop as the hero scrolls away, so search/provider
-      // never leave the screen.
+      // Phone: hero art runs full-bleed under a background-less top
+      // bar (bare wordmark + glass search/provider pills, poster
+      // position). The wordmark hides on scroll down and returns on
+      // scroll up; search/provider never leave the screen.
       scaffold = Scaffold(
         extendBodyBehindAppBar: true,
         backgroundColor: Colors.transparent,
@@ -247,7 +381,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               top: 0,
               left: 0,
               right: 0,
-              child: _buildPhoneTopBar(context, l10n, glassQuality),
+              child: _buildPhoneTopBar(context, l10n),
             ),
           ],
         ),
@@ -257,200 +391,83 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     return GlassQualityScope(quality: glassQuality, child: scaffold);
   }
 
-  /// Phone top bar: edge-to-edge feathered glass with no hard bottom
-  /// edge. The 3.0.0 bar was a solid container whose fill faded in on
-  /// scroll and ended in a 1 dp border — over bright hero art that
-  /// read as a harsh flat cutoff slicing the poster.
+  /// Phone top bar: NO background at all — no blur layer, no tint,
+  /// no feather band, no container. The 3.0.1 bar stacked two
+  /// clipped BackdropFilters plus tint gradients over the hero and
+  /// their edges read as a hard horizontal band slicing the poster.
   ///
-  /// Now the backdrop is two clipped blur layers (capable phones):
-  /// a soft sigma-8 layer extending [feather] below the bar content,
-  /// and a stronger sigma-14 layer over the content area only, both
-  /// carrying a canvas tint gradient that fades to fully transparent
-  /// at the feather's bottom edge. Sigmas are static (never animated);
-  /// only the tint alpha deepens subtly as the hero scrolls away.
-  /// Fake-glass devices (TV/low-end — the phone bar itself is not on
-  /// TV, but low-end phones take this path) get the same feathered
-  /// tint gradient with no BackdropFilter at all. The wordmark,
-  /// search circle and provider pill sit crisp on top, unblurred,
-  /// and the feather zone is pointer-transparent so hero taps and
-  /// scrolling pass straight through it.
-  Widget _buildPhoneTopBar(
-    BuildContext context,
-    AppLocalizations l10n,
-    GlassQuality glassQuality,
-  ) {
+  /// Glass lives only on the two controls (search circle + provider
+  /// pill, small clipped areas as before); the YumeFlix wordmark is
+  /// bare text with a subtle shadow. Scrolling down fades/slides the
+  /// wordmark away and scrolling up returns it (see
+  /// [WordmarkScrollVisibility]); search and the pill are always
+  /// visible and never move, because the wordmark keeps its layout
+  /// slot while hidden — no jump, and the hidden wordmark is
+  /// pointer- and semantics-transparent. The bar is an overlay, so
+  /// content scrolls beneath the two glass controls only.
+  Widget _buildPhoneTopBar(BuildContext context, AppLocalizations l10n) {
     final theme = Theme.of(context);
     final topInset = MediaQuery.paddingOf(context).top;
-    const feather = 34.0;
-    final contentHeight = topInset + 10 + 42 + 10;
-    final canvas = theme.scaffoldBackgroundColor;
-    // Passed in explicitly: this context sits above the
-    // GlassQualityScope installed in build(), so reading the scope
-    // here would always fall back to real glass.
-    final realGlass = glassQuality == GlassQuality.real;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
-    return ValueListenableBuilder<double>(
-      valueListenable: _topBarOpacity,
-      builder: (context, t, child) {
-        // Tint deepens with scroll (t: 0 over hero → 1 hero gone).
-        // Even at t=0 there is a whisper of tint at the very top so
-        // the wordmark reads over bright art; it always reaches
-        // alpha 0 at the feather's bottom edge — no cutoff line.
-        final topAlpha = 0.42 + 0.34 * t;
-        final midAlpha = 0.20 + 0.34 * t;
-        Widget tintLayer(
-          double height,
-          List<double> alphas,
-          List<double> stops,
-        ) {
-          return Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: height,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      for (final a in alphas) canvas.withValues(alpha: a),
-                    ],
-                    stops: stops,
-                  ),
-                ),
-              ),
-            ),
-          );
-        }
-
-        Widget blurLayer(double height, double sigma, Widget tint) {
-          if (!realGlass) {
-            return Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: height,
-              child: IgnorePointer(child: tint),
-            );
-          }
-          return Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: height,
-            child: IgnorePointer(
-              child: ClipRect(
-                child: BackdropFilter(
-                  filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-                  child: tint,
-                ),
-              ),
-            ),
-          );
-        }
-
-        return SizedBox(
-          height: contentHeight + feather,
-          child: Stack(
-            children: [
-              // Feather layer: soft blur + tint fading to nothing.
-              blurLayer(
-                contentHeight + feather,
-                YumeDesign.glassSigmaSmall,
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        canvas.withValues(alpha: topAlpha * 0.55),
-                        canvas.withValues(alpha: midAlpha * 0.55),
-                        canvas.withValues(alpha: 0),
-                      ],
-                      stops: [
-                        0.0,
-                        contentHeight / (contentHeight + feather),
-                        1.0,
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              // Content layer: stronger blur, tint already easing off
-              // at its bottom edge so the step down to the feather
-              // layer is invisible.
-              blurLayer(
-                contentHeight + feather * 0.45,
-                YumeDesign.glassSigma,
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        canvas.withValues(alpha: topAlpha),
-                        canvas.withValues(alpha: midAlpha),
-                        canvas.withValues(alpha: 0),
-                      ],
-                      stops: const [0.0, 0.72, 1.0],
-                    ),
-                  ),
-                ),
-              ),
-              // Fake glass has no blur to carry the legibility, so it
-              // gets one extra feathered tint pass instead.
-              if (!realGlass)
-                tintLayer(
-                  contentHeight + feather,
-                  [0.34 + 0.30 * t, 0.16 + 0.26 * t, 0],
-                  [0.0, contentHeight / (contentHeight + feather), 1.0],
-                ),
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                height: contentHeight,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    YumeDesign.pageInset,
-                    topInset + 10,
-                    YumeDesign.pageInset,
-                    10,
-                  ),
-                  child: child,
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        YumeDesign.pageInset,
+        topInset + 10,
+        YumeDesign.pageInset,
+        10,
+      ),
       child: Row(
         children: [
           Expanded(
-            child: Text(
-              l10n.appTitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: YumeDesign.brandSize,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.5,
-                color: theme.colorScheme.onSurface,
-                height: 1.1,
-                shadows: const [
-                  Shadow(
-                    color: Colors.black54,
-                    blurRadius: 8,
-                    offset: Offset(0, 1),
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _wordmarkVisible,
+              builder: (context, visible, child) {
+                return IgnorePointer(
+                  ignoring: !visible,
+                  child: ExcludeSemantics(
+                    excluding: !visible,
+                    child: AnimatedSlide(
+                      offset: visible ? Offset.zero : const Offset(0, -0.45),
+                      duration: reduceMotion
+                          ? Duration.zero
+                          : YumeDesign.durationMedium,
+                      curve: YumeDesign.curveEmphasized,
+                      child: AnimatedOpacity(
+                        opacity: visible ? 1 : 0,
+                        duration: reduceMotion
+                            ? Duration.zero
+                            : YumeDesign.durationMedium,
+                        curve: YumeDesign.curveEmphasized,
+                        child: child,
+                      ),
+                    ),
                   ),
-                ],
+                );
+              },
+              child: Text(
+                l10n.appTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: YumeDesign.brandSize,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.5,
+                  color: theme.colorScheme.onSurface,
+                  height: 1.1,
+                  shadows: const [
+                    Shadow(
+                      color: Colors.black54,
+                      blurRadius: 8,
+                      offset: Offset(0, 1),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
           const SizedBox(width: 12),
-          // Glass search circle (poster top-right).
+          // Glass search circle (poster top-right). Always visible.
           CardsWrapper(
             focusNode: _searchFocusNode,
             onTap: () {
@@ -468,8 +485,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               borderRadius: YumeDesign.pillRadius,
               sigma: YumeDesign.glassSigmaSmall,
               shadow: false,
-              fill: Colors.white.withValues(alpha: 0.12),
-              fakeFill: YumeDesign.fakeGlassFill,
+              // Denser than the old 12% white: with no bar backdrop
+              // behind it, the pill itself carries legibility, and
+              // section text scrolling underneath must not read
+              // through it.
+              fill: Colors.white.withValues(alpha: 0.18),
+              fakeFill: YumeDesign.fakeGlassFillStrong,
               borderColor: Colors.white.withValues(alpha: 0.22),
               child: SizedBox(
                 width: 42,
@@ -504,8 +525,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             borderRadius: YumeDesign.pillRadius,
             sigma: YumeDesign.glassSigmaSmall,
             shadow: false,
-            fill: Colors.white.withValues(alpha: 0.12),
-            fakeFill: YumeDesign.fakeGlassFill,
+            fill: Colors.white.withValues(alpha: 0.18),
+            fakeFill: YumeDesign.fakeGlassFillStrong,
             borderColor: Colors.white.withValues(alpha: 0.22),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
             child: Row(
@@ -557,6 +578,66 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         );
       },
     );
+  }
+
+  /// Opaque canvas shell for one home section.
+  ///
+  /// Sections scroll in flow, so layout never overlaps — the
+  /// text-on-text seen while scrolling was *paint* overflow: rails
+  /// use `Clip.none` (focus rings/shadows), entrances translate
+  /// items 14 dp down, fan cards are rotated, and every section
+  /// background was transparent, so overflow from one section
+  /// painted straight over the next section's header/poster titles.
+  /// Painting each section on the exact canvas colour means a
+  /// section repaints its own ground over any overflow from the
+  /// section above it. [bottomReserve] additionally reserves real
+  /// layout height under a rail for title text that grows with the
+  /// user's text scaling (the rail's fixed 40 dp title strip does
+  /// not), so titles end inside their section at any scale.
+  Widget _sectionShell(
+    BuildContext context,
+    Widget child, {
+    double bottomReserve = 0,
+  }) {
+    return ColoredBox(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      child: bottomReserve > 0
+          ? Padding(
+              padding: EdgeInsets.only(bottom: bottomReserve),
+              child: child,
+            )
+          : child,
+    );
+  }
+
+  /// Extra layout height a poster rail needs under its title strip
+  /// at the current text scaling, plus breathing room for entrance
+  /// translation / focus-ring paint.
+  double _railBottomReserve(BuildContext context) {
+    final textScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6);
+    return 8 + (textScale - 1) * 44;
+  }
+
+  /// Bottom scroll padding so the last section can scroll fully
+  /// clear of the floating dock (+ safe area), with real breathing
+  /// room above the dock — not just touching it. Inside the shell,
+  /// [CustomBottomNavBar.contentBottomPadding] already includes the
+  /// reserved dock height via the injected MediaQuery padding; the
+  /// `max` with the dock's own reserved height keeps the clearance
+  /// correct even if home is ever hosted without that injection.
+  /// Widescreen/TV has no dock, so it only needs breathing room.
+  double _homeBottomPadding(
+    BuildContext context, {
+    required bool isWidescreen,
+  }) {
+    if (isWidescreen) {
+      return MediaQuery.paddingOf(context).bottom + 32;
+    }
+    return math.max(
+          CustomBottomNavBar.contentBottomPadding(context),
+          CustomBottomNavBar.reservedHeightFor(context) + 40,
+        ) +
+        24;
   }
 
   Widget _buildBody(
@@ -636,59 +717,74 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               // traversal must stay a straight line.
               if (data['Trending']?.isNotEmpty == true)
                 SliverToBoxAdapter(
-                  child: isWidescreen
-                      ? MediaHorizontalList(
-                          title: 'Trending',
-                          mediaList: data['Trending']!,
-                          category: ViewAllCategory.providerContent,
-                          showViewAll: true,
-                          heroTagPrefix: 'home',
-                          onTap: (item) {
-                            DetailsRoute($extra: DetailsRouteExtra(item: item))
-                                .push<void>(context);
-                          },
-                        )
-                      : _FeaturedFan(
-                          title: 'Trending',
-                          items: data['Trending']!,
-                          onTap: (item) {
-                            DetailsRoute($extra: DetailsRouteExtra(item: item))
-                                .push<void>(context);
-                          },
-                          onViewAll: () {
-                            ViewAllRoute(
-                              $extra: ViewAllRouteExtra(
-                                title: 'Trending',
-                                initialMediaList: data['Trending']!,
-                                category: ViewAllCategory.providerContent,
-                                onTap: (item) {
-                                  DetailsRoute(
-                                    $extra: DetailsRouteExtra(item: item),
-                                  ).push<void>(context);
-                                },
-                              ),
-                            ).push<void>(context);
-                          },
-                        ),
+                  child: _sectionShell(
+                    context,
+                    isWidescreen
+                        ? MediaHorizontalList(
+                            title: 'Trending',
+                            mediaList: data['Trending']!,
+                            category: ViewAllCategory.providerContent,
+                            showViewAll: true,
+                            heroTagPrefix: 'home',
+                            onTap: (item) {
+                              DetailsRoute(
+                                $extra: DetailsRouteExtra(item: item),
+                              ).push<void>(context);
+                            },
+                          )
+                        : _FeaturedFan(
+                            title: 'Trending',
+                            items: data['Trending']!,
+                            onTap: (item) {
+                              DetailsRoute(
+                                $extra: DetailsRouteExtra(item: item),
+                              ).push<void>(context);
+                            },
+                            onViewAll: () {
+                              ViewAllRoute(
+                                $extra: ViewAllRouteExtra(
+                                  title: 'Trending',
+                                  initialMediaList: data['Trending']!,
+                                  category: ViewAllCategory.providerContent,
+                                  onTap: (item) {
+                                    DetailsRoute(
+                                      $extra: DetailsRouteExtra(item: item),
+                                    ).push<void>(context);
+                                  },
+                                ),
+                              ).push<void>(context);
+                            },
+                          ),
+                    bottomReserve: isWidescreen
+                        ? _railBottomReserve(context)
+                        : 8,
+                  ),
                 ),
 
               if (watchHistoryEnabled && history.isNotEmpty)
                 SliverToBoxAdapter(
-                  child: ContinueWatchingSection(
-                    title: l10n.continueWatching,
-                    items: history.cast<HistoryItem>(),
+                  child: _sectionShell(
+                    context,
+                    ContinueWatchingSection(
+                      title: l10n.continueWatching,
+                      items: history.cast<HistoryItem>(),
+                    ),
                   ),
                 ),
 
               if (syncedProgressAsync.asData?.value.isNotEmpty == true)
                 SliverToBoxAdapter(
-                  child: SyncedProgressSection(
-                    title: 'Synced from Trakt',
-                    items: syncedProgressAsync.asData!.value,
-                    onItemTap: (item) {
-                      ref.read(searchQueryProvider.notifier).set(item.title);
-                      const SearchRoute().go(context);
-                    },
+                  child: _sectionShell(
+                    context,
+                    SyncedProgressSection(
+                      title: 'Synced from Trakt',
+                      items: syncedProgressAsync.asData!.value,
+                      onItemTap: (item) {
+                        ref.read(searchQueryProvider.notifier).set(item.title);
+                        const SearchRoute().go(context);
+                      },
+                    ),
+                    bottomReserve: _railBottomReserve(context),
                   ),
                 ),
 
@@ -700,16 +796,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         .toList();
                     if (index >= filteredEntries.length) return null;
                     final entry = filteredEntries[index];
-                    return MediaHorizontalList(
-                      title: entry.key,
-                      mediaList: entry.value,
-                      category: ViewAllCategory.providerContent,
-                      showViewAll: true,
-                      onTap: (item) {
-                        DetailsRoute($extra: DetailsRouteExtra(item: item))
-                            .push<void>(context);
-                      },
-                      heroTagPrefix: 'home',
+                    return _sectionShell(
+                      context,
+                      MediaHorizontalList(
+                        title: entry.key,
+                        mediaList: entry.value,
+                        category: ViewAllCategory.providerContent,
+                        showViewAll: true,
+                        onTap: (item) {
+                          DetailsRoute($extra: DetailsRouteExtra(item: item))
+                              .push<void>(context);
+                        },
+                        heroTagPrefix: 'home',
+                      ),
+                      bottomReserve: _railBottomReserve(context),
                     );
                   },
                   childCount: data.entries
@@ -718,9 +818,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 ),
               ),
 
-              SliverPadding(
-                padding: EdgeInsets.only(
-                  bottom: CustomBottomNavBar.contentBottomPadding(context),
+              SliverToBoxAdapter(
+                child: ColoredBox(
+                  color: Theme.of(context).scaffoldBackgroundColor,
+                  child: SizedBox(
+                    height: _homeBottomPadding(
+                      context,
+                      isWidescreen: isWidescreen,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -741,12 +847,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           bottom: 0,
           left: 0,
           right: 0,
-          height: 48,
+          height: 40,
           child: ValueListenableBuilder<bool>(
             valueListenable: _showBottomFade,
             builder: (context, show, _) {
               if (!show) return const SizedBox.shrink();
-              final surfaceColor = Theme.of(context).colorScheme.surface;
+              // Exact canvas, not colorScheme.surface: the lighter
+              // surface colour read as a visible band washed over
+              // the Continue Watching card bottom.
+              final surfaceColor = Theme.of(context).scaffoldBackgroundColor;
               return IgnorePointer(
                 child: Container(
                   decoration: BoxDecoration(
@@ -1003,9 +1112,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           SliverToBoxAdapter(child: _buildListShimmer(context)),
           SliverToBoxAdapter(child: _buildListShimmer(context)),
           SliverToBoxAdapter(child: _buildListShimmer(context)),
-          SliverPadding(
-            padding: EdgeInsets.only(
-              bottom: CustomBottomNavBar.contentBottomPadding(context),
+          SliverToBoxAdapter(
+            child: ColoredBox(
+              color: Theme.of(context).scaffoldBackgroundColor,
+              child: SizedBox(
+                height: _homeBottomPadding(context, isWidescreen: isWidescreen),
+              ),
             ),
           ),
         ],
@@ -1048,8 +1160,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         canvas.withValues(alpha: 0),
                         canvas.withValues(alpha: 0.55),
                         canvas,
+                        canvas,
                       ],
-                      stops: const [0.45, 0.82, 1.0],
+                      // Opaque well before the edge, like the real
+                      // hero — no hairline when data lands.
+                      stops: const [0.45, 0.80, 0.94, 1.0],
                     ),
                   ),
                 ),
@@ -1112,7 +1227,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       ),
     );
 
-    if (!isWidescreen) return hero;
+    if (!isWidescreen) {
+      // Same 18 dp canvas overlap strip as the real hero, so the
+      // seam is covered in the loading state too.
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          hero,
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: -18,
+            height: 18,
+            child: IgnorePointer(child: ColoredBox(color: canvas)),
+          ),
+        ],
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         LayoutConstants.dashboardContentPadding,
@@ -1452,6 +1583,10 @@ class _HomeHeroState extends State<_HomeHero>
         : YumeDesign.pageInset;
     final item = widget.items[_index];
     final canvas = Theme.of(context).scaffoldBackgroundColor;
+    // Phone-only parallax (see artwork layer): never on TV /
+    // widescreen, never under reduce-motion, only where the device
+    // already qualified for artwork animation.
+    final parallax = !widget.isLarge && widget.animateArtwork && !_reduceMotion;
 
     // Seam fix (3.0.1): a strip of un-scrimmed poster leaked below
     // the hero's bottom gradient, above Trending. The artwork layer
@@ -1464,11 +1599,22 @@ class _HomeHeroState extends State<_HomeHero>
     // them (the bottom scrim ended at the hero's bottom edge and
     // only reached full opacity on its very last pixel row).
     // Belt and braces now: an explicit hard ClipRect around the
-    // whole hero, a canvas backing, 2 dp artwork overscan so no
+    // whole hero, a canvas backing, artwork overscan so no
     // transform/rounding can expose an edge, and a bottom gradient
     // that reaches fully opaque canvas well before the bottom edge
-    // and stays opaque to it. Zero poster pixels below the hero at
-    // any scroll position.
+    // and stays opaque to it.
+    //
+    // Hairline root cause (the thin line above Trending that
+    // survived 3.0.1): at fractional scroll offsets the hero's hard
+    // clip edge lands mid-physical-pixel, so that row antialiases
+    // the gradient's last rows against whatever is below — and
+    // below was a transparent section, so nothing repainted canvas
+    // over the seam. The phone hero therefore also paints an 18 dp
+    // opaque canvas strip *below* its layout box (see [framed]),
+    // overlapping the next section's top padding (28 dp, so it can
+    // never reach its header text), and each section below now sits
+    // on its own opaque canvas shell. The seam row is canvas over
+    // canvas at every offset.
     final hero = SizedBox(
       height: height,
       width: double.infinity,
@@ -1480,61 +1626,36 @@ class _HomeHeroState extends State<_HomeHero>
             ColoredBox(color: canvas),
             // Artwork: previous slide fading/scaling out under the
             // current one fading in. RepaintBoundary so the crossfade
-            // never repaints the rails below. Overscanned by 2 dp on
-            // every side; the ClipRect above trims it to the hero box.
+            // never repaints the rails below. Overscanned so no
+            // transform/rounding can expose an edge; the ClipRect
+            // above trims it to the hero box. On capable phones the
+            // artwork also parallaxes: a cheap Transform.translate
+            // from the scroll offset (artwork drifts down at 15% of
+            // scroll speed, capped inside the 28 dp overscan), inside
+            // the RepaintBoundary so scrolling repaints nothing else.
+            // Static on TV/widescreen and under reduce-motion.
             Positioned(
               left: -2,
-              top: -2,
+              top: parallax ? -28 : -2,
               right: -2,
-              bottom: -2,
+              bottom: parallax ? -28 : -2,
               child: RepaintBoundary(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (_previousIndex != null)
-                      AnimatedBuilder(
-                        animation: _crossfade,
-                        builder: (context, _) {
-                          final t = YumeDesign.curveEmphasized.transform(
-                            _crossfade.value,
-                          );
-                          return Opacity(
-                            opacity: 1 - t,
-                            child: Transform.scale(
-                              scale: 1 + 0.03 * t,
-                              child: _artwork(
-                                context,
-                                widget.items[_previousIndex!],
-                                height,
-                              ),
-                            ),
+                child: parallax
+                    ? AnimatedBuilder(
+                        animation: widget.scrollController,
+                        builder: (context, child) {
+                          final offset = widget.scrollController.hasClients
+                              ? widget.scrollController.offset
+                              : 0.0;
+                          final dy = (offset * 0.15).clamp(0.0, 24.0);
+                          return Transform.translate(
+                            offset: Offset(0, dy),
+                            child: child,
                           );
                         },
-                      ),
-                    AnimatedBuilder(
-                      animation: Listenable.merge([_crossfade, _kenBurns]),
-                      builder: (context, _) {
-                        final t = _previousIndex == null
-                            ? 1.0
-                            : YumeDesign.curveEmphasized.transform(
-                                _crossfade.value,
-                              );
-                        // Ken Burns: 1.0 -> 1.07 across the hold. A
-                        // Transform on the image only; no blur, no layout.
-                        final drift = widget.animateArtwork && !_reduceMotion
-                            ? 1.0 + 0.07 * _kenBurns.value
-                            : 1.0;
-                        return Opacity(
-                          opacity: t,
-                          child: Transform.scale(
-                            scale: drift * (1.04 - 0.04 * t),
-                            child: _artwork(context, item, height),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
+                        child: _artworkStack(context, item, height),
+                      )
+                    : _artworkStack(context, item, height),
               ),
             ),
 
@@ -1558,9 +1679,26 @@ class _HomeHeroState extends State<_HomeHero>
                 ),
               ),
             ),
+            // Neutral cinematic vignette: edges fall off to a whisper
+            // of black, centre untouched. Static gradient, no glow,
+            // no colour.
+            const Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: RadialGradient(
+                      center: Alignment(0, -0.15),
+                      radius: 1.15,
+                      colors: [Colors.transparent, Color(0x2E000000)],
+                      stops: [0.62, 1.0],
+                    ),
+                  ),
+                ),
+              ),
+            ),
             // Bottom melt: full-height multi-stop gradient into the
             // exact canvas colour the sections below sit on, fully
-            // opaque from 96% down so the seam row is canvas, never
+            // opaque from 94% down so the seam row is canvas, never
             // poster, even under fractional-pixel scroll offsets.
             Positioned.fill(
               child: IgnorePointer(
@@ -1578,39 +1716,85 @@ class _HomeHeroState extends State<_HomeHero>
                         canvas,
                         canvas,
                       ],
-                      stops: const [0.40, 0.58, 0.74, 0.86, 0.93, 0.97, 1.0],
+                      stops: const [0.40, 0.58, 0.74, 0.85, 0.91, 0.94, 1.0],
                     ),
                   ),
                 ),
               ),
             ),
 
-            // Title block, grouped left (poster). No fixed height: the
-            // block sizes to its text, so large text scaling wraps
-            // instead of clipping.
+            // Title block, grouped left (poster). Title + badges move
+            // as one unit, sequenced on the artwork crossfade clock:
+            // the outgoing block fades/slides out in the first 35%
+            // and only then does the incoming block fade/rise in, so
+            // two titles are never readable at once (the old
+            // AnimatedSwitcher crossfaded both simultaneously and
+            // they overlapped illegibly). No fixed height: the block
+            // sizes to its text, and AnimatedSize eases the height
+            // change when a 1-line title follows a 2-line one.
             Positioned(
               left: inset,
               right: inset,
               bottom: 34,
-              child: AnimatedSwitcher(
-                duration: _reduceMotion
-                    ? Duration.zero
-                    : YumeDesign.durationSlow,
-                switchInCurve: YumeDesign.curveEntrance,
-                switchOutCurve: Curves.easeIn,
-                transitionBuilder: (child, animation) {
-                  return FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0, 0.06),
-                        end: Offset.zero,
-                      ).animate(animation),
-                      child: child,
+              child: Builder(
+                builder: (context) {
+                  // Built once here, not per crossfade frame: the
+                  // title layout measures text with a TextPainter.
+                  final currentBlock = _titleBlock(context, item, size);
+                  final previousBlock = _previousIndex == null
+                      ? null
+                      : _titleBlock(
+                          context,
+                          widget.items[_previousIndex!],
+                          size,
+                        );
+                  return AnimatedSize(
+                    duration: _reduceMotion
+                        ? Duration.zero
+                        : YumeDesign.heroCrossfadeDuration,
+                    curve: YumeDesign.curveEmphasized,
+                    alignment: Alignment.bottomLeft,
+                    child: AnimatedBuilder(
+                      animation: _crossfade,
+                      builder: (context, _) {
+                        if (previousBlock == null || _reduceMotion) {
+                          return currentBlock;
+                        }
+                        final t = _crossfade.value;
+                        // Outgoing: gone by t=0.35, easing in (fast finish).
+                        final outT = Curves.easeIn.transform(
+                          (t / 0.35).clamp(0.0, 1.0),
+                        );
+                        // Incoming: starts at t=0.30 (outgoing already
+                        // ~85% faded), eases out to rest.
+                        final inT = YumeDesign.curveEntrance.transform(
+                          ((t - 0.30) / 0.70).clamp(0.0, 1.0),
+                        );
+                        return Stack(
+                          alignment: Alignment.bottomLeft,
+                          children: [
+                            IgnorePointer(
+                              child: Opacity(
+                                opacity: 1 - outT,
+                                child: Transform.translate(
+                                  offset: Offset(0, -10 * outT),
+                                  child: previousBlock,
+                                ),
+                              ),
+                            ),
+                            Opacity(
+                              opacity: inT,
+                              child: Transform.translate(
+                                offset: Offset(0, 14 * (1 - inT)),
+                                child: currentBlock,
+                              ),
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   );
                 },
-                child: _titleBlock(context, item, size, key: ValueKey(_index)),
               ),
             ),
 
@@ -1631,7 +1815,15 @@ class _HomeHeroState extends State<_HomeHero>
                             vertical: 6,
                           ),
                           child: AnimatedContainer(
-                            duration: YumeDesign.durationMedium,
+                            // Same clock/curve as the slide crossfade:
+                            // width and colour morph together with
+                            // the artwork/title instead of snapping
+                            // ahead of them. Total row width is
+                            // constant (one 30 dp pill + 9 dp dots),
+                            // so neighbouring dots glide, never jump.
+                            duration: _reduceMotion
+                                ? Duration.zero
+                                : YumeDesign.heroCrossfadeDuration,
                             curve: YumeDesign.curveEmphasized,
                             width: i == _index ? 30 : 9,
                             height: 4,
@@ -1653,7 +1845,11 @@ class _HomeHeroState extends State<_HomeHero>
     );
 
     // Widescreen hero is a rounded panel inset from the rails'
-    // margin; phone hero runs edge-to-edge under the top bar.
+    // margin; phone hero runs edge-to-edge under the top bar, with
+    // an 18 dp opaque canvas strip painted below its layout box,
+    // overlapping the next section's top padding — the seam
+    // insurance described above. IgnorePointer: it must never eat
+    // a tap meant for the section below.
     final framed = widget.isLarge
         ? Padding(
             padding: const EdgeInsets.fromLTRB(
@@ -1678,7 +1874,19 @@ class _HomeHeroState extends State<_HomeHero>
               ),
             ),
           )
-        : hero;
+        : Stack(
+            clipBehavior: Clip.none,
+            children: [
+              hero,
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: -18,
+                height: 18,
+                child: IgnorePointer(child: ColoredBox(color: canvas)),
+              ),
+            ],
+          );
 
     return FocusableActionDetector(
       autofocus: widget.autofocus,
@@ -1755,6 +1963,58 @@ class _HomeHeroState extends State<_HomeHero>
     );
   }
 
+  /// Previous slide fading/scaling out under the current one
+  /// fading in, driven by the shared crossfade controller.
+  Widget _artworkStack(
+    BuildContext context,
+    MultimediaItem item,
+    double height,
+  ) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (_previousIndex != null)
+          AnimatedBuilder(
+            animation: _crossfade,
+            builder: (context, _) {
+              final t = YumeDesign.curveEmphasized.transform(_crossfade.value);
+              return Opacity(
+                opacity: 1 - t,
+                child: Transform.scale(
+                  scale: 1 + 0.03 * t,
+                  child: _artwork(
+                    context,
+                    widget.items[_previousIndex!],
+                    height,
+                  ),
+                ),
+              );
+            },
+          ),
+        AnimatedBuilder(
+          animation: Listenable.merge([_crossfade, _kenBurns]),
+          builder: (context, _) {
+            final t = _previousIndex == null
+                ? 1.0
+                : YumeDesign.curveEmphasized.transform(_crossfade.value);
+            // Ken Burns: 1.0 -> 1.07 across the hold. A Transform on
+            // the image only; no blur, no layout.
+            final drift = widget.animateArtwork && !_reduceMotion
+                ? 1.0 + 0.07 * _kenBurns.value
+                : 1.0;
+            return Opacity(
+              opacity: t,
+              child: Transform.scale(
+                scale: drift * (1.04 - 0.04 * t),
+                child: _artwork(context, item, height),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
   Widget _artwork(BuildContext context, MultimediaItem item, double height) {
     final width = MediaQuery.sizeOf(context).width;
     return CachedNetworkImage(
@@ -1775,43 +2035,53 @@ class _HomeHeroState extends State<_HomeHero>
     );
   }
 
-  Widget _titleBlock(
-    BuildContext context,
-    MultimediaItem item,
-    Size size, {
-    required Key key,
-  }) {
+  Widget _titleBlock(BuildContext context, MultimediaItem item, Size size) {
     final l10n = AppLocalizations.of(context)!;
-    final titleSize = widget.isLarge
+    final baseSize = widget.isLarge
         ? YumeDesign.heroTitleSizeLarge
         : (size.width < 380 ? 36.0 : YumeDesign.heroTitleSize);
+    final maxWidth = size.width * (widget.isLarge ? 0.62 : 0.88);
+    // Measure with the same style the Text renders with (family from
+    // the theme, so the painter and the paragraph agree), then lay
+    // the title out on word boundaries with auto-shrink — never a
+    // mid-word break. See [layoutHeroTitle].
+    final style = TextStyle(
+      fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+      fontWeight: FontWeight.w800,
+      letterSpacing: -0.5,
+      height: 1.04,
+      color: Colors.white,
+      shadows: const [
+        Shadow(color: Colors.black87, blurRadius: 12, offset: Offset(0, 2)),
+      ],
+    );
+    final layout = layoutHeroTitle(
+      title: item.title.toUpperCase(),
+      maxWidth: maxWidth,
+      baseFontSize: baseSize,
+      minFontSize: widget.isLarge ? 34 : 24,
+      style: style,
+      textScaler: MediaQuery.textScalerOf(context),
+    );
     return Column(
-      key: key,
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: size.width * (widget.isLarge ? 0.62 : 0.88),
-          ),
-          child: Text(
-            item.title.toUpperCase(),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: titleSize,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.5,
-              height: 1.04,
-              color: Colors.white,
-              shadows: const [
-                Shadow(
-                  color: Colors.black87,
-                  blurRadius: 12,
-                  offset: Offset(0, 2),
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final line in layout.lines)
+                Text(
+                  line,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: style.copyWith(fontSize: layout.fontSize),
                 ),
-              ],
-            ),
+            ],
           ),
         ),
         const SizedBox(height: 14),

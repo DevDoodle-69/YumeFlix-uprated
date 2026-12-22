@@ -99,6 +99,10 @@ class DetailsDesktopHero extends ConsumerWidget {
                   (MediaQuery.sizeOf(context).width *
                           MediaQuery.devicePixelRatioOf(context))
                       .round(),
+              fadeInDuration: const Duration(milliseconds: 300),
+              // Flat canvas while loading (no full-screen shimmer on
+              // TV); the gradients above melt it into the scaffold.
+              placeholder: (_, _) => ColoredBox(color: scaffoldColor),
               errorWidget: (_, _, _) => ThumbnailErrorPlaceholder(
                 label: displayItem.title,
                 isBackdrop: true,
@@ -172,6 +176,9 @@ class DetailsDesktopHero extends ConsumerWidget {
                                 height: 200,
                                 alignment: Alignment.centerLeft,
                                 fit: BoxFit.contain,
+                                fadeInDuration: const Duration(
+                                  milliseconds: 300,
+                                ),
                                 placeholder: (_, _) => _buildTitle(textColor),
                                 errorWidget: (_, _, _) =>
                                     _buildTitle(textColor),

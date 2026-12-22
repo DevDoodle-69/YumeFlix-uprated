@@ -26,6 +26,16 @@ class DashboardHeaderBar extends ConsumerWidget {
   final FocusNode searchFocusNode;
   final VoidCallback onShowProviderSelector;
 
+  /// Whether the YumeFlix wordmark is shown. Driven by home's
+  /// scroll-direction detection: scroll down hides it (fade + slide
+  /// up), scroll up / near the top returns it. The wordmark keeps
+  /// its layout slot while hidden so nothing else in the row moves,
+  /// and it is pointer/semantics-transparent while hidden. Search,
+  /// the provider pill and the hero arrows are always visible and
+  /// focusable — hiding the wordmark can never trap D-pad focus,
+  /// because the wordmark itself is not a focus stop.
+  final bool wordmarkVisible;
+
   /// Called when the user taps the left arrow (hero previous).
   final VoidCallback? onPrevious;
 
@@ -36,6 +46,7 @@ class DashboardHeaderBar extends ConsumerWidget {
     super.key,
     required this.searchFocusNode,
     required this.onShowProviderSelector,
+    this.wordmarkVisible = true,
     this.onPrevious,
     this.onNext,
   });
@@ -46,6 +57,7 @@ class DashboardHeaderBar extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     final activeProvider = ref.watch(activeProviderProvider);
     final hasCarousel = onPrevious != null && onNext != null;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -56,17 +68,45 @@ class DashboardHeaderBar extends ConsumerWidget {
       ),
       child: Row(
         children: [
-          // Branding, poster position: big, left, safe margin.
-          Text(
-            l10n.appTitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: YumeDesign.brandSizeLarge,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.5,
-              color: theme.colorScheme.onSurface,
-              height: 1.1,
+          // Branding, poster position: big, left, safe margin. Bare
+          // text, no background/container; subtle shadow only.
+          IgnorePointer(
+            ignoring: !wordmarkVisible,
+            child: ExcludeSemantics(
+              excluding: !wordmarkVisible,
+              child: AnimatedSlide(
+                offset: wordmarkVisible ? Offset.zero : const Offset(0, -0.45),
+                duration: reduceMotion
+                    ? Duration.zero
+                    : YumeDesign.durationMedium,
+                curve: YumeDesign.curveEmphasized,
+                child: AnimatedOpacity(
+                  opacity: wordmarkVisible ? 1 : 0,
+                  duration: reduceMotion
+                      ? Duration.zero
+                      : YumeDesign.durationMedium,
+                  curve: YumeDesign.curveEmphasized,
+                  child: Text(
+                    l10n.appTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: YumeDesign.brandSizeLarge,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.5,
+                      color: theme.colorScheme.onSurface,
+                      height: 1.1,
+                      shadows: const [
+                        Shadow(
+                          color: Colors.black54,
+                          blurRadius: 8,
+                          offset: Offset(0, 1),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
           const SizedBox(width: 28),

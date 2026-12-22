@@ -119,99 +119,106 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     if (isWidescreen) {
       return Scaffold(
         backgroundColor: Colors.transparent,
-        body: Column(
-          children: [
-            // Inline header matching other widescreen screens
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Container(
-                height: LayoutConstants.dashboardHeaderHeight,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: LayoutConstants.dashboardContentPadding,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: SectionHeader(
-                        title: AppLocalizations.of(context)!.library,
-                        isLarge: true,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              // Inline header matching other widescreen screens
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Container(
+                  height: LayoutConstants.dashboardHeaderHeight,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: LayoutConstants.dashboardContentPadding,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: SectionHeader(
+                          title: AppLocalizations.of(context)!.library,
+                          isLarge: true,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 16),
-                    // Tab chips
-                    _buildTabChips(context),
-                  ],
+                      const SizedBox(width: 16),
+                      // Tab chips
+                      _buildTabChips(context),
+                    ],
+                  ),
+                ),
+              ),
+              Expanded(
+                child: PageView.builder(
+                  controller: _pageController,
+                  onPageChanged: (index) {
+                    _tabController.animateTo(index);
+                  },
+                  physics: const BouncingScrollPhysics(),
+                  itemCount: 2,
+                  itemBuilder: (_, i) =>
+                      i == 0 ? const DownloadsTab() : const BookmarksTab(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // Mobile layout: one in-body header, no AppBar. The old AppBar
+    // title sat in the same top-left slot the home wordmark occupies,
+    // so pushing Library over Home (and the branch switch) showed
+    // "YumeFlix" and "Library" stacked on each other through the
+    // transition. The wordmark belongs to Home only; here a single
+    // title hierarchy — large section title, then the tab chips in
+    // one glass pill row — on an opaque canvas, so nothing from the
+    // route underneath can ghost through.
+    final theme = Theme.of(context);
+    return Scaffold(
+      backgroundColor: theme.scaffoldBackgroundColor,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                YumeDesign.pageInset,
+                12,
+                YumeDesign.pageInset,
+                0,
+              ),
+              child: StaggeredEntrance(
+                index: 0,
+                child: SectionHeader(
+                  title: AppLocalizations.of(context)!.library,
+                  isLarge: true,
                 ),
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                YumeDesign.pageInset,
+                16,
+                YumeDesign.pageInset,
+                4,
+              ),
+              child: StaggeredEntrance(
+                index: 1,
+                child: _buildTabChips(context),
+              ),
+            ),
             Expanded(
-              child: PageView.builder(
+              child: PageView(
                 controller: _pageController,
                 onPageChanged: (index) {
                   _tabController.animateTo(index);
                 },
                 physics: const BouncingScrollPhysics(),
-                itemCount: 2,
-                itemBuilder: (_, i) =>
-                    i == 0 ? const DownloadsTab() : const BookmarksTab(),
+                children: const [DownloadsTab(), BookmarksTab()],
               ),
             ),
           ],
         ),
-      );
-    }
-
-    // Mobile layout: existing AppBar with TabBar
-    final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          AppLocalizations.of(context)!.library,
-          style: const TextStyle(
-            fontSize: YumeDesign.headlineSize,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.3,
-          ),
-        ),
-        bottom: TabBar(
-          controller: _tabController,
-          indicatorSize: TabBarIndicatorSize.tab,
-          indicator: BoxDecoration(
-            color: theme.colorScheme.primaryContainer,
-            borderRadius: YumeDesign.pillRadius,
-            border: Border.all(
-              color: theme.brightness == Brightness.dark
-                  ? YumeDesign.hairline
-                  : Colors.transparent,
-            ),
-          ),
-          labelColor: theme.brightness == Brightness.dark
-              ? YumeDesign.accentLight
-              : theme.colorScheme.primary,
-          unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
-          labelStyle: const TextStyle(fontWeight: FontWeight.w700),
-          dividerColor: theme.brightness == Brightness.dark
-              ? YumeDesign.hairline
-              : theme.dividerColor,
-          tabs: [
-            Tab(
-              text: AppLocalizations.of(context)!.downloads,
-              icon: const Icon(Icons.download_for_offline_rounded),
-            ),
-            Tab(
-              text: AppLocalizations.of(context)!.bookmarks,
-              icon: const Icon(Icons.bookmark_rounded),
-            ),
-          ],
-        ),
-      ),
-      body: PageView(
-        controller: _pageController,
-        onPageChanged: (index) {
-          _tabController.animateTo(index);
-        },
-        physics: const BouncingScrollPhysics(),
-        children: const [DownloadsTab(), BookmarksTab()],
       ),
     );
   }
@@ -293,58 +300,63 @@ class _TabChipState extends State<_TabChip> {
         }
         return KeyEventResult.ignored;
       },
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedScale(
-          scale: scale,
-          duration: YumeDesign.durationFast,
-          curve: YumeDesign.curveSpring,
-          child: AnimatedContainer(
-            duration: YumeDesign.durationMedium,
-            curve: YumeDesign.curveEmphasized,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            decoration: BoxDecoration(
-              color: widget.selected
-                  ? YumeDesign.accentFill
-                  : theme.colorScheme.onSurface.withValues(alpha: 0.06),
-              borderRadius: YumeDesign.pillRadius,
-              border: showHighlight
-                  ? AppFocus.border(context, focused: true)
-                  : Border.all(
-                      color: widget.selected
-                          ? YumeDesign.accent
-                          : (theme.brightness == Brightness.dark
-                                ? YumeDesign.glassBorder
-                                : theme.colorScheme.outlineVariant),
-                      width: 1,
-                    ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  widget.icon,
-                  size: 16,
-                  color: widget.selected
-                      ? YumeDesign.background
-                      : theme.colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  widget.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: widget.selected
-                        ? FontWeight.w700
-                        : FontWeight.w500,
+      child: Semantics(
+        button: true,
+        selected: widget.selected,
+        label: widget.label,
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedScale(
+            scale: scale,
+            duration: YumeDesign.durationFast,
+            curve: YumeDesign.curveSpring,
+            child: AnimatedContainer(
+              duration: YumeDesign.durationMedium,
+              curve: YumeDesign.curveEmphasized,
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              decoration: BoxDecoration(
+                color: widget.selected
+                    ? YumeDesign.accentFill
+                    : theme.colorScheme.onSurface.withValues(alpha: 0.06),
+                borderRadius: YumeDesign.pillRadius,
+                border: showHighlight
+                    ? AppFocus.border(context, focused: true)
+                    : Border.all(
+                        color: widget.selected
+                            ? YumeDesign.accent
+                            : (theme.brightness == Brightness.dark
+                                  ? YumeDesign.glassBorder
+                                  : theme.colorScheme.outlineVariant),
+                        width: 1,
+                      ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    widget.icon,
+                    size: 16,
                     color: widget.selected
                         ? YumeDesign.background
                         : theme.colorScheme.onSurfaceVariant,
                   ),
-                ),
-              ],
+                  const SizedBox(width: 6),
+                  Text(
+                    widget.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: widget.selected
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                      color: widget.selected
+                          ? YumeDesign.background
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

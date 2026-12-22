@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -83,35 +81,134 @@ class HomeFanTrio extends StatefulWidget {
   State<HomeFanTrio> createState() => _HomeFanTrioState();
 }
 
-class _HomeFanTrioState extends State<HomeFanTrio> {
-  /// Index into the shown items of the card currently in the centre.
-  int _centreIndex = 0;
+class _HomeFanTrioState extends State<HomeFanTrio>
+    with SingleTickerProviderStateMixin {
+  /// Continuous centre position, in item-index units. At rest it is
+  /// an integer (that item is centred); during a drag it follows the
+  /// finger and during the settle it springs to the target integer.
+  /// Every card's slot is derived from this one value, so position,
+  /// drop, tilt and paint order can never disagree mid-animation.
+  ///
+  /// This replaces per-card AnimatedPositioned/AnimatedRotation:
+  /// those animated each card independently, the paint order was
+  /// sorted with a comparator that tied the two side cards (Dart's
+  /// sort is not stable, so their z-order could flip between
+  /// frames), and the incoming centre card jumped on top of the
+  /// outgoing one at animation start — the chaotic mid-swipe
+  /// overlap/flicker. Now z-order is a deterministic function of
+  /// continuous centrality: the most-centred card is on top, the
+  /// card wrapping around the back stays behind both, and order
+  /// only changes at the symmetric midpoint.
+  double _position = 0;
 
   /// Item identity (url + title) currently D-pad/hover focused, for
   /// the focus ring. Null when nothing in the fan is focused.
   String? _focusedKey;
 
-  /// Accumulated horizontal drag distance for the current gesture.
+  /// Accumulated horizontal drag distance for the current gesture,
+  /// and the centre position when the gesture started.
   double _dragDistance = 0;
+  double _dragStartPosition = 0;
+
+  /// Last laid-out card width, to convert drag pixels to slot units.
+  double _lastCardWidth = 140;
+
+  late final AnimationController _settle = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 420),
+  );
+  Animation<double>? _settleAnimation;
+
+  /// Stable identity for each card's subtree. The card widget itself
+  /// is keyed by slot (tests and focus traversal address slots), so
+  /// without this a rotation would remount the poster/ink subtree
+  /// and flicker; the GlobalKey reparents the live subtree to its
+  /// new slot instead, preserving image and focus state.
+  final Map<String, GlobalKey> _cardSubtreeKeys = {};
 
   List<MultimediaItem> get _shown => widget.items.take(3).toList();
 
   static String _keyOf(MultimediaItem item) => '${item.url}|${item.title}';
 
+  GlobalKey _subtreeKeyFor(MultimediaItem item) =>
+      _cardSubtreeKeys.putIfAbsent(_keyOf(item), GlobalKey.new);
+
+  @override
+  void initState() {
+    super.initState();
+    _settle.addListener(() {
+      final animation = _settleAnimation;
+      if (animation == null) return;
+      setState(() => _position = animation.value);
+    });
+    _settle.addStatusListener((status) {
+      if (status != AnimationStatus.completed) return;
+      // Normalise to the equivalent rest position so repeated
+      // rotations cannot drift the value away from the item range.
+      final count = _shown.length;
+      if (count >= 3) {
+        setState(() => _position = _position.round() % count.toDouble());
+      }
+    });
+  }
+
   @override
   void didUpdateWidget(covariant HomeFanTrio oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_centreIndex >= _shown.length) _centreIndex = 0;
+    if (_shown.length < 3) {
+      _settle.stop();
+      _position = 0;
+    }
   }
 
-  void _rotate(int direction) {
-    final count = _shown.length;
-    if (count < 3) return;
-    setState(() {
-      _centreIndex = (_centreIndex + direction) % count;
-      if (_centreIndex < 0) _centreIndex += count;
-    });
-    HapticFeedback.selectionClick();
+  @override
+  void dispose() {
+    _settle.dispose();
+    super.dispose();
+  }
+
+  bool get _reduceMotion =>
+      MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
+  /// Springs the fan to [target] (an integer centre position, may be
+  /// outside the item range; it normalises on completion).
+  void _animateTo(double target) {
+    if (_shown.length < 3) return;
+    if (_reduceMotion) {
+      _settle.stop();
+      setState(() => _position = target % _shown.length);
+      return;
+    }
+    _settleAnimation = Tween<double>(
+      begin: _position,
+      end: target,
+    ).animate(CurvedAnimation(parent: _settle, curve: YumeDesign.curveSpring));
+    _settle.forward(from: 0);
+  }
+
+  /// Continuous slot for [index]: -1 left, 0 centre, +1 right at
+  /// rest; fractional while dragging/settling.
+  double _slotOf(int index) {
+    final shown = _shown;
+    if (shown.length < 3) {
+      if (shown.length == 1) return 0;
+      return index == 0 ? -1 : 1;
+    }
+    var delta = (index - _position) % shown.length;
+    if (delta > shown.length / 2) delta -= shown.length;
+    return delta;
+  }
+
+  /// Tilt for a continuous slot. Rest geometry is exactly the 3.0.0
+  /// fan: -0.10 rad left, +0.02 centre, +0.10 right; between slots
+  /// the tilt interpolates so a card unwinds as it centres.
+  static double _angleFor(double slot) {
+    if (slot <= 0) {
+      final t = (-slot).clamp(0.0, 1.0);
+      return 0.02 + (-0.10 - 0.02) * t;
+    }
+    final t = slot.clamp(0.0, 1.0);
+    return 0.02 + (0.10 - 0.02) * t;
   }
 
   @override
@@ -138,35 +235,21 @@ class _HomeFanTrioState extends State<HomeFanTrio> {
         // proportionally to fit.
         final fitWidth = (width - 16) / (1 + 2 * _sideReach);
         if (cardWidth > fitWidth) cardWidth = fitWidth;
+        _lastCardWidth = cardWidth;
         final cardHeight = cardWidth * 1.5;
         const drop = 26.0;
         final fanHeight = cardHeight + 44;
         final centreX = (width - cardWidth) / 2;
 
-        // Slot for each shown item: -1 left, 0 centre, +1 right.
-        int slotOf(int index) {
-          if (shown.length < 3) {
-            // Pair: left/right with no centre card. Single: centre.
-            if (shown.length == 1) return 0;
-            return index == 0 ? -1 : 1;
-          }
-          var delta = (index - _centreIndex) % shown.length;
-          if (delta > 1) delta -= shown.length;
-          return delta;
-        }
-
-        double leftFor(int slot) => switch (slot) {
-          -1 => centreX - cardWidth * _sideReach,
-          1 => centreX + cardWidth * _sideReach,
-          _ => centreX,
-        };
-
-        // Paint order: side cards first, centre card last (on top).
-        // Focus traversal order is declared separately (left, centre,
-        // right) via FocusTraversalOrder, so paint order does not
-        // dictate D-pad order.
+        // Paint order from continuous centrality: furthest from
+        // centre first, most-centred last (on top). Ties break by
+        // item index, so the order is deterministic frame to frame.
+        final slots = [for (var i = 0; i < shown.length; i++) _slotOf(i)];
         final order = List<int>.generate(shown.length, (i) => i)
-          ..sort((a, b) => slotOf(a).abs().compareTo(slotOf(b).abs()) * -1);
+          ..sort((a, b) {
+            final byCentrality = slots[b].abs().compareTo(slots[a].abs());
+            return byCentrality != 0 ? byCentrality : a.compareTo(b);
+          });
 
         final fan = SizedBox(
           height: fanHeight,
@@ -178,21 +261,21 @@ class _HomeFanTrioState extends State<HomeFanTrio> {
             clipBehavior: Clip.hardEdge,
             children: [
               for (final index in order)
-                AnimatedPositioned(
+                Positioned(
                   key: ValueKey('home-fan-pos-${_keyOf(shown[index])}'),
-                  duration: reduceMotion
-                      ? Duration.zero
-                      : const Duration(milliseconds: 420),
-                  curve: YumeDesign.curveEmphasized,
-                  left: leftFor(slotOf(index)),
-                  top: slotOf(index) == 0 ? 0 : drop,
+                  left: centreX + slots[index] * cardWidth * _sideReach,
+                  top: drop * slots[index].abs().clamp(0.0, 1.0),
                   width: cardWidth,
                   height: cardHeight,
                   child: _FanCard(
-                    key: ValueKey('home-fan-card-${_slotName(slotOf(index))}'),
+                    key: ValueKey(
+                      'home-fan-card-${_slotName(slots[index].round())}',
+                    ),
+                    subtreeKey: _subtreeKeyFor(shown[index]),
                     item: shown[index],
                     index: index,
-                    slot: slotOf(index),
+                    slot: slots[index].round(),
+                    angle: _angleFor(slots[index]),
                     showTitleOnCard: widget.showTitleOnCard,
                     focused: _focusedKey == _keyOf(shown[index]),
                     reduceMotion: reduceMotion,
@@ -217,16 +300,41 @@ class _HomeFanTrioState extends State<HomeFanTrio> {
             // gesture once it is clearly a horizontal drag, which
             // cancels the pending tap in the arena.
             behavior: HitTestBehavior.translucent,
-            onHorizontalDragStart: (_) => _dragDistance = 0,
+            onHorizontalDragStart: (_) {
+              _settle.stop();
+              _dragDistance = 0;
+              _dragStartPosition = _position;
+            },
             onHorizontalDragUpdate: (details) {
+              if (shown.length < 3) return;
               _dragDistance += details.delta.dx;
+              // The fan follows the finger: one slot of travel is
+              // one side-reach of pixels. Clamped to just past one
+              // slot so a long drag cannot spin the fan wildly; the
+              // release decides the final centre.
+              final step = _lastCardWidth * _sideReach;
+              final travelled = (-_dragDistance / step).clamp(-1.2, 1.2);
+              setState(() => _position = _dragStartPosition + travelled);
             },
             onHorizontalDragEnd: (details) {
+              if (shown.length < 3) return;
               final velocity = details.primaryVelocity ?? 0;
+              final start = _dragStartPosition.round().toDouble();
               if (_dragDistance < -42 || velocity < -320) {
-                _rotate(1);
+                _animateTo(start + 1);
+                HapticFeedback.selectionClick();
               } else if (_dragDistance > 42 || velocity > 320) {
-                _rotate(-1);
+                _animateTo(start - 1);
+                HapticFeedback.selectionClick();
+              } else {
+                // Short drag: spring back to the nearest rest slot.
+                _animateTo(_position.round().toDouble());
+              }
+              _dragDistance = 0;
+            },
+            onHorizontalDragCancel: () {
+              if (shown.length >= 3) {
+                _animateTo(_dragStartPosition.round().toDouble());
               }
               _dragDistance = 0;
             },
@@ -277,7 +385,15 @@ class _FanEntrance extends StatelessWidget {
 class _FanCard extends StatelessWidget {
   final MultimediaItem item;
   final int index;
+
+  /// Rounded slot (-1/0/+1) for focus traversal order and the slot
+  /// key; [angle] carries the continuous tilt.
   final int slot;
+  final double angle;
+
+  /// Preserves the poster/ink subtree across slot changes (see
+  /// _HomeFanTrioState._cardSubtreeKeys).
+  final GlobalKey subtreeKey;
   final bool showTitleOnCard;
   final bool focused;
   final bool reduceMotion;
@@ -287,9 +403,11 @@ class _FanCard extends StatelessWidget {
 
   const _FanCard({
     super.key,
+    required this.subtreeKey,
     required this.item,
     required this.index,
     required this.slot,
+    required this.angle,
     required this.showTitleOnCard,
     required this.focused,
     required this.reduceMotion,
@@ -301,13 +419,8 @@ class _FanCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // 3.0.0 values, unchanged: 18 dp card radius, side tilt 0.10 rad,
-    // centre tilt 0.02 rad.
+    // centre tilt 0.02 rad (interpolated between slots by the fan).
     const radius = YumeDesign.cardRadius;
-    final angle = switch (slot) {
-      -1 => -0.10,
-      1 => 0.10,
-      _ => 0.02,
-    };
     final showRing = showFocusIndicator(context, focused);
 
     final poster =
@@ -344,124 +457,124 @@ class _FanCard extends StatelessWidget {
       child: Semantics(
         button: true,
         label: item.title,
-        child: AnimatedRotation(
-          turns: angle / (2 * math.pi),
-          duration: reduceMotion
-              ? Duration.zero
-              : const Duration(milliseconds: 420),
-          curve: YumeDesign.curveEmphasized,
-          child: AnimatedScale(
-            scale: showRing ? 1.03 : 1.0,
-            duration: reduceMotion
-                ? Duration.zero
-                : const Duration(milliseconds: 420),
-            curve: YumeDesign.curveEmphasized,
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: radius,
-                // No resting shadow, as in 3.0.0; the shadow is the
-                // D-pad focus affordance only.
-                boxShadow: AppFocus.shadows(focused: showRing),
-              ),
-              foregroundDecoration: BoxDecoration(
-                borderRadius: radius,
-                border: Border.all(
-                  color: showRing
-                      ? AppFocus.ringColor(context)
-                      : YumeDesign.hairline,
-                  width: showRing ? 2.5 : 1,
-                ),
-              ),
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: onTap,
-                  onFocusChange: onFocusChange,
+        child: KeyedSubtree(
+          key: subtreeKey,
+          child: Transform.rotate(
+            angle: angle,
+            child: AnimatedScale(
+              scale: showRing ? 1.03 : 1.0,
+              duration: reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 420),
+              curve: YumeDesign.curveEmphasized,
+              child: Container(
+                decoration: BoxDecoration(
                   borderRadius: radius,
-                  focusColor: Colors.transparent,
-                  hoverColor: Colors.white.withValues(alpha: 0.06),
-                  splashColor: Colors.white.withValues(alpha: 0.08),
-                  child: ClipRRect(
+                  // No resting shadow, as in 3.0.0; the shadow is the
+                  // D-pad focus affordance only.
+                  boxShadow: AppFocus.shadows(focused: showRing),
+                ),
+                foregroundDecoration: BoxDecoration(
+                  borderRadius: radius,
+                  border: Border.all(
+                    color: showRing
+                        ? AppFocus.ringColor(context)
+                        : YumeDesign.hairline,
+                    width: showRing ? 2.5 : 1,
+                  ),
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: onTap,
+                    onFocusChange: onFocusChange,
                     borderRadius: radius,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Hero(
-                          tag:
-                              'home_fan_${item.id}_${item.title.hashCode}_$index',
-                          child: poster,
-                        ),
-                        // Rating chip, exactly as the 3.0.0 card.
-                        if (item.score != null)
-                          Positioned(
-                            top: 10,
-                            left: 10,
-                            child: GlassChip.rating(
-                              item.score!.toStringAsFixed(1),
-                            ),
+                    focusColor: Colors.transparent,
+                    hoverColor: Colors.white.withValues(alpha: 0.06),
+                    splashColor: Colors.white.withValues(alpha: 0.08),
+                    child: ClipRRect(
+                      borderRadius: radius,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Hero(
+                            tag:
+                                'home_fan_${item.id}_${item.title.hashCode}_$index',
+                            child: poster,
                           ),
-                        // "Inside" title mode: title + meta on the
-                        // poster scrim, as in 3.0.0. Never under the
-                        // card.
-                        if (showTitleOnCard)
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            child: IgnorePointer(
-                              child: Container(
-                                decoration: const BoxDecoration(
-                                  gradient: YumeDesign.legibilityScrim,
-                                ),
-                                padding: const EdgeInsets.fromLTRB(
-                                  12,
-                                  28,
-                                  12,
-                                  12,
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      item.title,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w700,
-                                        height: 1.2,
-                                        shadows: [
-                                          Shadow(
-                                            color: Colors.black87,
-                                            blurRadius: 4,
-                                            offset: Offset(0, 1),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    if (_metaLine() != null) ...[
-                                      const SizedBox(height: 3),
+                          // Rating chip, exactly as the 3.0.0 card.
+                          if (item.score != null)
+                            Positioned(
+                              top: 10,
+                              left: 10,
+                              child: GlassChip.rating(
+                                item.score!.toStringAsFixed(1),
+                              ),
+                            ),
+                          // "Inside" title mode: title + meta on the
+                          // poster scrim, as in 3.0.0. Never under the
+                          // card.
+                          if (showTitleOnCard)
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              child: IgnorePointer(
+                                child: Container(
+                                  decoration: const BoxDecoration(
+                                    gradient: YumeDesign.legibilityScrim,
+                                  ),
+                                  padding: const EdgeInsets.fromLTRB(
+                                    12,
+                                    28,
+                                    12,
+                                    12,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
                                       Text(
-                                        _metaLine()!,
-                                        maxLines: 1,
+                                        item.title,
+                                        maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: Colors.white.withValues(
-                                            alpha: 0.75,
-                                          ),
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w500,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                          height: 1.2,
+                                          shadows: [
+                                            Shadow(
+                                              color: Colors.black87,
+                                              blurRadius: 4,
+                                              offset: Offset(0, 1),
+                                            ),
+                                          ],
                                         ),
                                       ),
+                                      if (_metaLine() != null) ...[
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          _metaLine()!,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: Colors.white.withValues(
+                                              alpha: 0.75,
+                                            ),
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ],
                                     ],
-                                  ],
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),

@@ -13,7 +13,6 @@ import '../../../../core/network/dio_client_provider.dart';
 import '../../../../core/network/doh_service.dart';
 import '../../../../core/storage/settings_repository.dart';
 import '../../../../core/services/download_service.dart';
-import '../../../../core/theme/theme_provider.dart';
 import '../../../../core/utils/app_utils.dart';
 import '../../../../shared/widgets/loading_indicator.dart';
 import '../../../player/domain/network_buffer.dart';
@@ -557,25 +556,6 @@ void showDownloadChunksDialog(
         ),
       );
     },
-  );
-}
-
-// Must be used inside a RadioGroup<ThemeMode> ancestor.
-Widget _buildThemeOption(
-  String title,
-  ThemeMode value,
-  ThemeMode current,
-  VoidCallback onSelect,
-) {
-  final bool isCurrent = value == current;
-  return _currentOption(
-    isCurrent: isCurrent,
-    child: ListTile(
-      autofocus: isCurrent,
-      title: Text(title),
-      leading: Radio<ThemeMode>(value: value),
-      onTap: onSelect,
-    ),
   );
 }
 
@@ -1247,71 +1227,6 @@ class _DohProviderDialogState extends ConsumerState<_DohProviderDialog> {
       ],
     );
   }
-}
-
-/// Shows a dialog to pick the app theme mode.
-void showThemeDialog(
-  BuildContext context,
-  WidgetRef ref,
-  ThemeMode currentTheme,
-) {
-  final l10n = AppLocalizations.of(context)!;
-  showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      surfaceTintColor: Colors.transparent,
-      title: Text(l10n.chooseTheme),
-      content: RadioGroup<ThemeMode>(
-        groupValue: currentTheme,
-        onChanged: (val) {
-          if (val == null) return;
-          ref.read(appThemeModeProvider.notifier).setThemeMode(val);
-          Navigator.pop<void>(context);
-        },
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildThemeOption(
-                l10n.system,
-                ThemeMode.system,
-                currentTheme,
-                () {
-                  ref
-                      .read(appThemeModeProvider.notifier)
-                      .setThemeMode(ThemeMode.system);
-                  Navigator.pop<void>(context);
-                },
-              ),
-              _buildThemeOption(l10n.dark, ThemeMode.dark, currentTheme, () {
-                ref
-                    .read(appThemeModeProvider.notifier)
-                    .setThemeMode(ThemeMode.dark);
-                Navigator.pop<void>(context);
-              }),
-              _buildThemeOption(l10n.light, ThemeMode.light, currentTheme, () {
-                ref
-                    .read(appThemeModeProvider.notifier)
-                    .setThemeMode(ThemeMode.light);
-                Navigator.pop<void>(context);
-              }),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop<void>(context),
-          child: Text(
-            l10n.cancel,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
 }
 
 /// Shows a dialog to reset data.

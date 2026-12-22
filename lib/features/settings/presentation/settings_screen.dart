@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/providers/locale_provider.dart';
@@ -103,8 +104,17 @@ class SettingsScreen extends ConsumerWidget {
       _aboutGroup(context, ref, l10n),
     ];
 
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final colors = Theme.of(context).colorScheme;
     return Scaffold(
+      // Matches the gradient's top stop, so the transparent app bar
+      // sits on the same colour the body starts with.
+      backgroundColor: dark
+          ? YumeDesign.surfaceRaised
+          : colors.surfaceContainerLow,
       appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
         title: Text(
           l10n.settings,
           style: const TextStyle(
@@ -114,24 +124,53 @@ class SettingsScreen extends ConsumerWidget {
           ),
         ),
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 800),
-          child: FocusTraversalGroup(
-            policy: ReadingOrderTraversalPolicy(),
-            child: ListView(
-              // Vertical only; SettingsGroup owns the horizontal inset.
-              padding: const EdgeInsets.symmetric(
-                vertical: LayoutConstants.spacingSm,
-              ).copyWith(bottom: 100),
-              children: [
-                for (var i = 0; i < groups.length; i++) ...[
-                  if (i > 0) const SizedBox(height: YumeDesign.sectionGap),
-                  StaggeredEntrance(index: i, child: groups[i]),
+      body: DecoratedBox(
+        // Neutral cinematic gradient, static: a whisper of raised
+        // surface at the top settling into the canvas. No colour, no
+        // glow, nothing animated.
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: dark
+                ? const [
+                    YumeDesign.surfaceRaised,
+                    YumeDesign.background,
+                    YumeDesign.background,
+                  ]
+                : [colors.surfaceContainerLow, colors.surface, colors.surface],
+            stops: const [0, 0.38, 1],
+          ),
+        ),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 800),
+            child: FocusTraversalGroup(
+              policy: ReadingOrderTraversalPolicy(),
+              child: ListView(
+                // The whole page is ~20 rows: keep every group built
+                // once built, so the staggered entrance runs once and
+                // scrolling back never replays it over live rows.
+                scrollCacheExtent: const ScrollCacheExtent.pixels(2600),
+                // Vertical only; SettingsGroup owns the horizontal
+                // inset. Bottom padding clears the floating dock with
+                // room to spare, so the last rows and footer are never
+                // trapped under it.
+                padding: EdgeInsets.fromLTRB(
+                  0,
+                  LayoutConstants.spacingSm,
+                  0,
+                  124 + MediaQuery.viewPaddingOf(context).bottom,
+                ),
+                children: [
+                  for (var i = 0; i < groups.length; i++) ...[
+                    if (i > 0) const SizedBox(height: YumeDesign.sectionGap),
+                    StaggeredEntrance(index: i, child: groups[i]),
+                  ],
+                  const SizedBox(height: YumeDesign.sectionGap),
+                  const _NovaFlixFooter(),
                 ],
-                const SizedBox(height: YumeDesign.sectionGap),
-                const _NovaFlixFooter(),
-              ],
+              ),
             ),
           ),
         ),
@@ -152,37 +191,19 @@ class SettingsScreen extends ConsumerWidget {
       title: 'Appearance & Interface',
       description: 'Theme, language and layout',
       children: [
-        SettingsTile(
-          icon: Icons.dark_mode_rounded,
+        // Label on top, full-width segmented control below it, and no
+        // dialog anywhere: the old row squeezed the label into a
+        // ListTile trailing slot (vertical letter-by-letter text) and
+        // still opened the Choose Theme dialog on tap.
+        SettingsThemeTile(
           title: l10n.appTheme,
-          subtitle: themeMode == ThemeMode.system
-              ? l10n.system
-              : (themeMode == ThemeMode.dark ? l10n.dark : l10n.light),
-          // Inline segmented pills replace the old theme dialog: the
-          // current choice is visible without opening anything.
-          trailing: SettingsSegmentedPills<ThemeMode>(
-            selected: themeMode,
-            onChanged: (mode) =>
-                ref.read(appThemeModeProvider.notifier).setThemeMode(mode),
-            options: [
-              (
-                value: ThemeMode.system,
-                label: l10n.system,
-                icon: Icons.brightness_auto_rounded,
-              ),
-              (
-                value: ThemeMode.dark,
-                label: l10n.dark,
-                icon: Icons.dark_mode_rounded,
-              ),
-              (
-                value: ThemeMode.light,
-                label: l10n.light,
-                icon: Icons.light_mode_rounded,
-              ),
-            ],
-          ),
-          onTap: () => showThemeDialog(context, ref, themeMode),
+          subtitle: 'Appearance for the whole app',
+          systemLabel: l10n.system,
+          darkLabel: l10n.dark,
+          lightLabel: l10n.light,
+          selected: themeMode,
+          onChanged: (mode) =>
+              ref.read(appThemeModeProvider.notifier).setThemeMode(mode),
         ),
         SettingsTile(
           icon: Icons.translate_rounded,

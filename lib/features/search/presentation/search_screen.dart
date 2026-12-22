@@ -19,6 +19,7 @@ import '../../../shared/widgets/loading_indicator.dart';
 import '../../../core/theme/design_tokens.dart';
 import '../../../shared/widgets/glass_card.dart';
 import '../../../shared/widgets/section_header.dart';
+import '../../../shared/widgets/custom_bottom_nav.dart';
 
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
@@ -333,6 +334,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        // No top band: canvas shows through, glass lives only on the
+        // search pill and the scope button.
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        shadowColor: Colors.transparent,
         titleSpacing: 16,
         actions: [
           Padding(
@@ -603,7 +611,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         // only repaints the list — not the entire scaffold.
         return RepaintBoundary(
           child: ListView.builder(
-            padding: const EdgeInsets.only(bottom: 100),
+            padding: EdgeInsets.only(
+              bottom: CustomBottomNavBar.contentBottomPadding(context),
+            ),
             itemCount: state.results.length,
             itemBuilder: (context, index) {
               final pResult = state.results[index];
@@ -660,7 +670,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   /// in the same neutral shimmer the home and explore rails use.
   Widget _buildResultsSkeleton() {
     return ListView.builder(
-      padding: const EdgeInsets.only(bottom: 100),
+      padding: EdgeInsets.only(
+        bottom: CustomBottomNavBar.contentBottomPadding(context),
+      ),
       itemCount: 6,
       itemBuilder: (context, index) {
         return Padding(
@@ -788,7 +800,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       shrinkWrap: isFlyout,
       padding: isFlyout
           ? const EdgeInsets.symmetric(horizontal: 8, vertical: 8)
-          : const EdgeInsets.only(left: 8, right: 8, bottom: 100),
+          : EdgeInsets.only(
+              left: 8,
+              right: 8,
+              bottom: CustomBottomNavBar.contentBottomPadding(context),
+            ),
       children: [
         if (recents.isNotEmpty)
           Semantics(

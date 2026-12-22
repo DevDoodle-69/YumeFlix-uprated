@@ -19,6 +19,7 @@ import '../../../../core/utils/file_size_formatter.dart';
 import '../../../../shared/widgets/loading_indicator.dart';
 import '../../../../shared/widgets/glass_card.dart';
 import '../../../../shared/widgets/section_header.dart';
+import '../../../../shared/widgets/custom_bottom_nav.dart';
 
 class DownloadsTab extends ConsumerStatefulWidget {
   const DownloadsTab({super.key});
@@ -140,7 +141,12 @@ class _DownloadsTabState extends ConsumerState<DownloadsTab>
             ),
             Expanded(
               child: ListView.separated(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  8,
+                  16,
+                  CustomBottomNavBar.contentBottomPadding(context),
+                ),
                 itemCount: keys.length,
                 separatorBuilder: (context, index) =>
                     const SizedBox(height: 16),

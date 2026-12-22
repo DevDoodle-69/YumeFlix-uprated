@@ -29,6 +29,8 @@ import "../../../shared/widgets/loading_indicator.dart";
 import "../../../shared/widgets/section_header.dart";
 import "../../../core/theme/design_tokens.dart";
 import "../../../shared/widgets/glass_card.dart";
+import "../../../shared/widgets/shimmer_placeholder.dart";
+import "../../../shared/widgets/custom_bottom_nav.dart";
 
 import 'package:yumeflix/l10n/generated/app_localizations.dart';
 
@@ -180,7 +182,16 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
               pinned: true,
               expandedHeight: LayoutConstants.detailsExpandedHeightMobile,
               stretch: true,
-              backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+              // No bar, no band: the backdrop runs to the top edge and
+              // only the glass back/bookmark pills float over it. A
+              // scaffold-coloured pinned bar left a hard-edged dark
+              // strip over the artwork (and over scrolling content
+              // once collapsed).
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              surfaceTintColor: Colors.transparent,
+              shadowColor: Colors.transparent,
               flexibleSpace: FlexibleSpaceBar(
                 stretchModes: const [
                   StretchMode.zoomBackground,
@@ -220,8 +231,12 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                           height: LayoutConstants.detailsExpandedHeightMobile,
                           sourceAspectRatio: ImageUtils.backdropAspectRatio,
                         ),
+                        fadeInDuration: const Duration(milliseconds: 300),
+                        // Coherent shimmer in canvas tones while the
+                        // backdrop loads, not a flat divider-colour
+                        // slab that read as an empty black hero.
                         placeholder: (context, url) =>
-                            Container(color: Theme.of(context).dividerColor),
+                            ShimmerPlaceholder(borderRadius: 0),
                         errorWidget: (_, _, _) => ThumbnailErrorPlaceholder(
                           label: item.title,
                           isBackdrop: true,
@@ -232,14 +247,24 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                     // bright artwork, then the backdrop melts into the
                     // canvas (dark) / scaffold (light) with no seam.
                     if (Theme.of(context).brightness == Brightness.dark) ...[
-                      const DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: YumeDesign.heroTopScrim,
-                        ),
-                      ),
+                      // Bottom melt first, then a feathered top shade
+                      // confined to the pill strip: stretching the top
+                      // scrim over the full hero darkened the whole
+                      // top third into a visible band.
                       const DecoratedBox(
                         decoration: BoxDecoration(
                           gradient: YumeDesign.heroBottomScrim,
+                        ),
+                      ),
+                      const Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: 168,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: YumeDesign.heroTopScrim,
+                          ),
                         ),
                       ),
                     ] else
@@ -249,14 +274,43 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
                             colors: [
+                              Colors.black.withValues(alpha: 0.18),
                               Colors.transparent,
                               Colors.black.withValues(alpha: 0.35),
                               Theme.of(context).scaffoldBackgroundColor,
                             ],
-                            stops: const [0.45, 0.8, 1.0],
+                            stops: const [0.0, 0.28, 0.8, 1.0],
                           ),
                         ),
                       ),
+                    // Collapse fade: as the hero shrinks to the pinned
+                    // toolbar, wash the backdrop out to the canvas so
+                    // the remaining strip is not a hard-edged slice of
+                    // artwork behind the pills. A canvas-coloured
+                    // overlay (not Opacity) keeps this a plain fill.
+                    Builder(
+                      builder: (context) {
+                        final settings = context
+                            .dependOnInheritedWidgetOfExactType<
+                              FlexibleSpaceBarSettings
+                            >();
+                        if (settings == null) {
+                          return const SizedBox.shrink();
+                        }
+                        final span = settings.maxExtent - settings.minExtent;
+                        final t = span <= 0
+                            ? 1.0
+                            : ((settings.currentExtent - settings.minExtent) /
+                                      span)
+                                  .clamp(0.0, 1.0);
+                        final wash = (1 - ((t - 0.12) / 0.88)).clamp(0.0, 1.0);
+                        if (wash <= 0) return const SizedBox.shrink();
+                        return ColoredBox(
+                          color: Theme.of(context).scaffoldBackgroundColor
+                              .withValues(alpha: wash),
+                        );
+                      },
+                    ),
                   ],
                 ),
               ),
@@ -624,8 +678,24 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
           ),
         ],
 
-        const SizedBox(height: 100),
+        const SizedBox(height: 24),
       ],
+    );
+  }
+
+  /// Mobile title with an explicit colour: inheriting the ambient
+  /// default left it near-black on the dark canvas while details
+  /// loaded (the faint "ghost title" in the loading frames).
+  Widget _mobileTitle(BuildContext context, String title) {
+    return Text(
+      title,
+      style: TextStyle(
+        fontSize: YumeDesign.displaySize,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.5,
+        height: 1.08,
+        color: Theme.of(context).colorScheme.onSurface,
+      ),
     );
   }
 
@@ -671,6 +741,12 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                           width: 100,
                           height: 150,
                           fit: BoxFit.cover,
+                          fadeInDuration: const Duration(milliseconds: 300),
+                          placeholder: (_, _) => ShimmerPlaceholder(
+                            width: 100,
+                            height: 150,
+                            borderRadius: 0,
+                          ),
                           errorWidget: (_, _, _) =>
                               ThumbnailErrorPlaceholder(label: item.title),
                         ),
@@ -686,31 +762,28 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                           behavior: HitTestBehavior.opaque,
                           onLongPress: () =>
                               _copyAnimeTitle(context, item.title),
+                          // Explicit onSurface colour and the title
+                          // itself as the logo placeholder: the logo
+                          // used to load over nothing (and dark logo
+                          // artwork rendered near-black on the canvas),
+                          // leaving a faint ghost title while details
+                          // loaded. The real title is always readable;
+                          // the logo cross-fades in over it.
                           child: item.logoUrl != null
                               ? CachedNetworkImage(
                                   imageUrl: item.logoUrl!,
                                   height: 50,
                                   fit: BoxFit.contain,
                                   alignment: Alignment.centerLeft,
-                                  errorWidget: (_, _, _) => Text(
-                                    item.title,
-                                    style: const TextStyle(
-                                      fontSize: YumeDesign.displaySize,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: -0.5,
-                                      height: 1.08,
-                                    ),
+                                  fadeInDuration: const Duration(
+                                    milliseconds: 300,
                                   ),
+                                  placeholder: (_, _) =>
+                                      _mobileTitle(context, item.title),
+                                  errorWidget: (_, _, _) =>
+                                      _mobileTitle(context, item.title),
                                 )
-                              : Text(
-                                  item.title,
-                                  style: const TextStyle(
-                                    fontSize: YumeDesign.displaySize,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -0.5,
-                                    height: 1.08,
-                                  ),
-                                ),
+                              : _mobileTitle(context, item.title),
                         ),
                         const SizedBox(height: 8),
                         MetadataBar(
@@ -735,14 +808,27 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
               const SizedBox(height: 24),
               SectionHeader(title: l10n.synopsis),
               const SizedBox(height: 8),
-              ExpandableText(
-                text: item.description ?? l10n.noDescription,
-                maxLines: 4,
-                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                  color: Theme.of(context).textTheme.bodyMedium?.color,
-                  height: 1.5,
+              if (detailsState is AsyncLoading && item.description == null) ...[
+                ShimmerPlaceholder.rectangular(
+                  width: MediaQuery.sizeOf(context).width * 0.82,
+                  height: 14,
+                  borderRadius: YumeDesign.radiusPill,
                 ),
-              ),
+                const SizedBox(height: 8),
+                ShimmerPlaceholder.rectangular(
+                  width: MediaQuery.sizeOf(context).width * 0.64,
+                  height: 14,
+                  borderRadius: YumeDesign.radiusPill,
+                ),
+              ] else
+                ExpandableText(
+                  text: item.description ?? l10n.noDescription,
+                  maxLines: 4,
+                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                    color: Theme.of(context).textTheme.bodyMedium?.color,
+                    height: 1.5,
+                  ),
+                ),
               const SizedBox(height: YumeDesign.sectionGap),
               if (detailsState is AsyncLoading)
                 const Center(child: AppLoadingIndicator())
@@ -815,7 +901,9 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                   },
                 ),
               ],
-              const SizedBox(height: 50),
+              SizedBox(
+                height: CustomBottomNavBar.contentBottomPadding(context),
+              ),
             ],
           ),
         ),
