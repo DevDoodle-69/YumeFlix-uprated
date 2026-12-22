@@ -5,7 +5,15 @@ typedef ExtensionProviderIdentity = ({
   bool isDebug,
 });
 
-/// Returns the stable ID of the installed, non-debug provider named `4K HD`.
+/// Normalized names of the providers known to return home rows on a
+/// fresh install, most preferred first. `All-in-one` aggregates many
+/// sources, so it is the likeliest to have content; `4K HD` (the old
+/// first-run default) can answer with no home rows at all, which left
+/// a fresh install on an empty home until the user switched by hand.
+const List<String> _preferredProviderNames = ['allinone', '4khd'];
+
+/// Returns the stable ID of the installed, non-debug provider named
+/// `4K HD`.
 ///
 /// This chooses a provider, not a stream resolution: an extension cannot
 /// guarantee that every title or device has a 4K source. No extension is
@@ -15,13 +23,93 @@ String? preferred4kHdProviderId(
   bool hasSavedSelection = false,
 }) {
   if (hasSavedSelection) return null;
+  return _preferredNamedProviderId(providers, '4khd');
+}
 
+/// First-run default: the installed provider most likely to return
+/// home content (`All-in-one` first, then `4K HD`), or null when
+/// neither is installed / the user already has a saved selection
+/// (including an explicit None, which is never overridden).
+String? preferredFirstRunProviderId(
+  Iterable<ExtensionProviderIdentity> providers, {
+  bool hasSavedSelection = false,
+}) {
+  if (hasSavedSelection) return null;
+  final list = providers.toList(growable: false);
+  for (final name in _preferredProviderNames) {
+    final id = _preferredNamedProviderId(list, name);
+    if (id != null) return id;
+  }
+  return null;
+}
+
+/// Ordered fallback candidates to try when the automatically chosen
+/// provider returns no home rows: preferred names first (`All-in-one`,
+/// then `4K HD`), then the remaining installed providers in their
+/// given order. Excludes the current provider, debug providers,
+/// blank IDs and duplicates, and is bounded by [maxAttempts] so a
+/// home load can never walk the whole extension list.
+List<String> homeFallbackProviderIds(
+  Iterable<ExtensionProviderIdentity> providers, {
+  required String currentProviderId,
+  int maxAttempts = 3,
+}) {
+  if (maxAttempts <= 0) return const [];
+  final eligible = providers
+      .where((provider) => !provider.isDebug)
+      .map(
+        (provider) => (
+          packageName: provider.packageName.trim(),
+          name: provider.name,
+          isDebug: provider.isDebug,
+        ),
+      )
+      .where(
+        (provider) =>
+            provider.packageName.isNotEmpty &&
+            provider.packageName != currentProviderId,
+      )
+      .toList(growable: false);
+
+  final ordered = <String>[];
+  void add(String? id) {
+    if (id != null && !ordered.contains(id)) ordered.add(id);
+  }
+
+  for (final name in _preferredProviderNames) {
+    add(_preferredNamedProviderId(eligible, name));
+  }
+  for (final provider in eligible) {
+    add(provider.packageName);
+  }
+  return ordered.take(maxAttempts).toList(growable: false);
+}
+
+/// True when a provider's home answer carries no title in any row
+/// (empty map, or only empty rails) — the shape that used to strand
+/// a fresh install on a blank home.
+bool homeContentIsEmpty<T>(Map<String, List<T>> data) =>
+    data.values.every((row) => row.isEmpty);
+
+/// Whether an empty home answer may switch providers on its own.
+/// Only an automatic (first-run / previous fallback) selection may be
+/// replaced: a provider the user picked by hand keeps its honest
+/// empty state, however empty it is.
+bool shouldAutoFallbackHome({
+  required bool selectionIsAutomatic,
+  required bool contentIsEmpty,
+}) => selectionIsAutomatic && contentIsEmpty;
+
+String? _preferredNamedProviderId(
+  Iterable<ExtensionProviderIdentity> providers,
+  String normalizedName,
+) {
   final matches =
       providers
           .where(
             (provider) =>
                 !provider.isDebug &&
-                _normalizeProviderName(provider.name) == '4khd',
+                _normalizeProviderName(provider.name) == normalizedName,
           )
           .map((provider) => provider.packageName.trim())
           .where((id) => id.isNotEmpty)

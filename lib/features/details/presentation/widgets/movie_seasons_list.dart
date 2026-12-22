@@ -8,6 +8,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../../core/utils/image_fallbacks.dart';
 import '../../../../shared/widgets/cards_wrapper.dart';
+import '../../../../shared/widgets/glass_card.dart';
 import '../../../../shared/widgets/shimmer_placeholder.dart';
 import '../../../../shared/widgets/thumbnail_error_placeholder.dart';
 import '../../../../shared/widgets/desktop_scroll_wrapper.dart';
@@ -446,19 +447,21 @@ class _MovieSeasonsListState extends ConsumerState<MovieSeasonsList> {
                                   const SizedBox(height: 6),
                                   Row(
                                     children: [
-                                      _buildTmdbLogo(context),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        voteAverage.toStringAsFixed(1),
-                                        style: TextStyle(
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .onSurface,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.bold,
+                                      if (isDisplayableRating(voteAverage)) ...[
+                                        _buildTmdbLogo(context),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          voteAverage.toStringAsFixed(1),
+                                          style: TextStyle(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onSurface,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.bold,
+                                          ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 12),
+                                        const SizedBox(width: 12),
+                                      ],
                                       if (runtime > 0)
                                         Text(
                                           runtimeText,
@@ -711,19 +714,21 @@ class _MovieSeasonsListState extends ConsumerState<MovieSeasonsList> {
                                   const SizedBox(height: 4),
                                   Row(
                                     children: [
-                                      _buildTmdbLogo(context),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        voteAverage.toStringAsFixed(1),
-                                        style: TextStyle(
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .onSurface,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.bold,
+                                      if (isDisplayableRating(voteAverage)) ...[
+                                        _buildTmdbLogo(context),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          voteAverage.toStringAsFixed(1),
+                                          style: TextStyle(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onSurface,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.bold,
+                                          ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 12),
+                                        const SizedBox(width: 12),
+                                      ],
                                       if (runtime > 0)
                                         Text(
                                           runtimeText,

@@ -1,12 +1,13 @@
 import 'dart:async';
 
+import '../../../../shared/widgets/artwork_image.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../core/router/app_router.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../../../core/utils/layout_constants.dart';
 import '../../../../shared/widgets/shimmer_placeholder.dart';
@@ -304,13 +305,13 @@ class _SearchSuggestionsListState
       isFirst: isFirst,
       leading: ClipRRect(
         borderRadius: BorderRadius.circular(8),
-        child: CachedNetworkImage(
+        child: ArtworkImage(
           imageUrl: posterUrl,
           width: 52,
           height: 76,
           fit: BoxFit.cover,
-          placeholder: (_, _) => ShimmerPlaceholder(borderRadius: 8),
-          errorWidget: (_, _, _) => Container(
+          placeholder: (context) => ShimmerPlaceholder(borderRadius: 8),
+          errorWidget: (context) => Container(
             width: 52,
             height: 76,
             color: theme.colorScheme.surfaceContainerHighest,

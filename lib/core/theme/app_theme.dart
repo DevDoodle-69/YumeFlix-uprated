@@ -77,6 +77,25 @@ class AppTheme {
             systemNavigationBarColor: Colors.transparent,
           );
 
+  /// Status-bar icons for a screen whose top edge is sometimes hero
+  /// artwork and sometimes plain canvas (home): light icons while
+  /// artwork is actually behind the status bar — in *both* themes,
+  /// because the hero's top shade is dark even on the light canvas —
+  /// and the theme's own icons once scrolled past the hero or when
+  /// there is no hero at all. Dark theme is unchanged either way
+  /// (light icons on both backdrops). The light theme used to keep
+  /// its dark icons over the dark hero gradient, where they were
+  /// barely visible at the top of home.
+  static SystemUiOverlayStyle systemOverlayStyleForBackdrop(
+    Brightness brightness, {
+    required bool overHeroArtwork,
+  }) => overHeroArtwork
+      ? SystemUiOverlayStyle.light.copyWith(
+          statusBarColor: Colors.transparent,
+          systemNavigationBarColor: Colors.transparent,
+        )
+      : systemOverlayStyleFor(brightness);
+
   /// Whether a top bar at scroll [offset] sits over actual hero
   /// artwork. [hasHeroContent] is the load-bearing half: the old
   /// scroll-only check (`offset < heroHeight - 96`, initialised true

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../../../../shared/widgets/section_header.dart';
+import '../../../../shared/widgets/artwork_image.dart';
 
-import 'package:cached_network_image/cached_network_image.dart';
+import '../../../../shared/widgets/section_header.dart';
 
 import '../../../../shared/widgets/thumbnail_error_placeholder.dart';
 import '../../../../shared/widgets/cards_wrapper.dart';
@@ -121,14 +121,14 @@ class _MovieCastListState extends State<MovieCastList> {
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(40),
-            child: CachedNetworkImage(
+            child: ArtworkImage(
               imageUrl: actor.profileImageUrl ?? '',
               width: 80,
               height: 80,
               // No memCacheWidth — TMDB profile source is already w185 which
               // matches 80 dp × 3 DPR. Forcing smaller blurs on hi-DPR.
               fit: BoxFit.cover,
-              errorWidget: (_, _, _) =>
+              errorWidget: (context) =>
                   ThumbnailErrorPlaceholder(label: actor.name, iconSize: 30),
             ),
           ),
@@ -170,13 +170,13 @@ class _MovieCastListState extends State<MovieCastList> {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(35),
-              child: CachedNetworkImage(
+              child: ArtworkImage(
                 imageUrl: member.profileImageUrl ?? '',
                 width: 70,
                 height: 70,
                 // No memCacheWidth — see desktop branch above.
                 fit: BoxFit.cover,
-                errorWidget: (_, _, _) =>
+                errorWidget: (context) =>
                     ThumbnailErrorPlaceholder(label: member.name, iconSize: 30),
               ),
             ),

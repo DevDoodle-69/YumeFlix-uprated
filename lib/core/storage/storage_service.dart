@@ -313,9 +313,22 @@ class StorageService {
 
   // --- Active Provider ---
 
-  Future<void> setActiveProviderId(String? id) async {
+  /// [isAutomatic] records provenance: true when the app chose this
+  /// provider itself (first-run default or empty-home fallback), false
+  /// for a choice the user made by hand. Only an automatic selection
+  /// may later be replaced by the empty-home fallback; a manual pick
+  /// is never overridden. Selections saved before provenance existed
+  /// read as manual, so they are never overridden either.
+  Future<void> setActiveProviderId(
+    String? id, {
+    bool isAutomatic = false,
+  }) async {
     await _settingsBox.put('active_provider_id', id ?? '__NONE__');
+    await _settingsBox.put('active_provider_is_auto', isAutomatic);
   }
+
+  bool get activeProviderSelectionIsAutomatic =>
+      _settingsBox.get('active_provider_is_auto', defaultValue: false) as bool;
 
   String? getActiveProviderId() {
     final id = _settingsBox.get('active_provider_id') as String?;

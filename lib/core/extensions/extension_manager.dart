@@ -652,6 +652,13 @@ class ActiveProvider extends _$ActiveProvider {
   String? _targetProviderId;
   bool _initialLoadDone = false;
 
+  /// Provenance of the current selection: true when the app chose it
+  /// (first-run default / empty-home fallback), false when the user
+  /// picked it by hand. Only an automatic selection may be replaced
+  /// by the empty-home fallback in HomeData.
+  bool _selectionIsAutomatic = false;
+  bool get selectionIsAutomatic => _selectionIsAutomatic;
+
   @override
   NovaFlixProvider? build() {
     // Safety net: when sync finishes but no further extensionManager state
@@ -672,6 +679,7 @@ class ActiveProvider extends _$ActiveProvider {
       } else {
         // Full sync finished and provider is truly gone — clear stale setting.
         _targetProviderId = null;
+        _selectionIsAutomatic = false;
         ref.read(settingsRepositoryProvider).setActiveProviderId(null);
         ref.read(providerResolutionLoadingProvider.notifier).set(false);
       }
@@ -696,6 +704,7 @@ class ActiveProvider extends _$ActiveProvider {
           // Full sync is done and the provider is still missing — it was
           // removed/uninstalled. Clear the stale setting.
           _targetProviderId = null;
+          _selectionIsAutomatic = false;
           ref.read(settingsRepositoryProvider).setActiveProviderId(null);
           ref.read(providerResolutionLoadingProvider.notifier).set(false);
         }
@@ -736,6 +745,7 @@ class ActiveProvider extends _$ActiveProvider {
 
   void _loadFromStorage(List<NovaFlixProvider> currentProviders) {
     final storage = ref.read(settingsRepositoryProvider);
+    _selectionIsAutomatic = storage.activeProviderSelectionIsAutomatic;
     final id = storage.getActiveProviderId();
 
     if (id == null) {
@@ -762,7 +772,7 @@ class ActiveProvider extends _$ActiveProvider {
     if (state != null || _targetProviderId != null) return;
 
     final settings = ref.read(settingsRepositoryProvider);
-    final packageName = preferred4kHdProviderId(
+    final packageName = preferredFirstRunProviderId(
       providers.map(
         (provider) => (
           packageName: provider.packageName,
@@ -777,16 +787,25 @@ class ActiveProvider extends _$ActiveProvider {
     final provider = providers.firstWhere(
       (candidate) => candidate.packageName == packageName,
     );
-    // Reuse the normal setter so state and durable preference stay in sync.
-    unawaited(set(provider));
+    // Reuse the normal setter so state and durable preference stay in
+    // sync, marked automatic so an empty home may fall back from it.
+    unawaited(set(provider, automatic: true));
   }
 
-  Future<void> set(NovaFlixProvider? provider) async {
+  /// Selects [provider]. Callers acting for the user leave
+  /// [automatic] false (the default), which protects the pick from
+  /// the empty-home fallback forever; only the app's own first-run
+  /// default and empty-home fallback pass true.
+  Future<void> set(NovaFlixProvider? provider, {bool automatic = false}) async {
     state = provider;
     _targetProviderId = null;
+    _selectionIsAutomatic = automatic;
     ref.read(providerResolutionLoadingProvider.notifier).set(false);
 
     final storage = ref.read(settingsRepositoryProvider);
-    await storage.setActiveProviderId(provider?.packageName);
+    await storage.setActiveProviderId(
+      provider?.packageName,
+      isAutomatic: automatic,
+    );
   }
 }

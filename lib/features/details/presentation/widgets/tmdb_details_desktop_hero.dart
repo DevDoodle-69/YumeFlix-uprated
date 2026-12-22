@@ -258,12 +258,13 @@ class TmdbDetailsDesktopHero extends ConsumerWidget {
                                     year,
                                     textColor,
                                   ),
-                                _buildIconInfo(
-                                  context,
-                                  Icons.star_rounded,
-                                  rating,
-                                  const Color(0xFF01B4E4),
-                                ),
+                                if (isDisplayableRating(data.voteAverage))
+                                  _buildIconInfo(
+                                    context,
+                                    Icons.star_rounded,
+                                    rating,
+                                    const Color(0xFF01B4E4),
+                                  ),
                                 if (durationText.isNotEmpty)
                                   _buildIconInfo(
                                     context,

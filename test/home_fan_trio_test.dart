@@ -10,15 +10,19 @@ import 'package:yumeflix/features/home/presentation/widgets/home_fan_trio.dart';
 /// directly; a swipe rotates the centre card without opening anything;
 /// and no title text is rendered under (or, in below mode, on) cards.
 void main() {
-  MultimediaItem item(String title) => MultimediaItem(
+  MultimediaItem item(String title, {double? score}) => MultimediaItem(
     title: title,
     url: 'https://example.com/$title',
     posterUrl: 'https://example.com/$title.jpg',
+    score: score,
   );
 
   final items = [item('Alpha'), item('Bravo'), item('Charlie')];
 
-  Future<List<MultimediaItem>> pumpFan(WidgetTester tester) async {
+  Future<List<MultimediaItem>> pumpFan(
+    WidgetTester tester, [
+    List<MultimediaItem>? fanItems,
+  ]) async {
     final opened = <MultimediaItem>[];
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
@@ -27,7 +31,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: HomeFanTrio(
-            items: items,
+            items: fanItems ?? items,
             onTap: opened.add,
             // No network posters in tests; a plain block per card.
             posterBuilder: (context, item) => const ColoredBox(
@@ -98,5 +102,56 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('home-fan-card-centre')));
     await tester.pumpAndSettle();
     expect(opened.map((i) => i.title), ['Bravo']);
+  });
+
+  testWidgets('a tap landing mid-rotation opens nothing, then the '
+      'settled card opens its own title', (tester) async {
+    final opened = await pumpFan(tester);
+    await tester.fling(
+      find.byKey(const ValueKey('home-fan-card-centre')),
+      const Offset(-220, 0),
+      900,
+    );
+    // Mid-settle: cards are still moving, so the card painted under
+    // the finger is not the card there at release. The tap must not
+    // open whichever title happens to slide underneath it.
+    await tester.pump(const Duration(milliseconds: 100));
+    final fanRect = tester.getRect(find.byType(HomeFanTrio));
+    await tester.tapAt(fanRect.center);
+    await tester.pumpAndSettle();
+    expect(opened, isEmpty);
+    // Once settled, the centre card (Bravo after the swipe) opens.
+    await tester.tap(find.byKey(const ValueKey('home-fan-card-centre')));
+    await tester.pumpAndSettle();
+    expect(opened.map((i) => i.title), ['Bravo']);
+  });
+
+  testWidgets('a tap held from mid-rotation past the settle still '
+      'opens nothing', (tester) async {
+    final opened = await pumpFan(tester);
+    await tester.fling(
+      find.byKey(const ValueKey('home-fan-card-centre')),
+      const Offset(-220, 0),
+      900,
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    final fanRect = tester.getRect(find.byType(HomeFanTrio));
+    final gesture = await tester.startGesture(fanRect.center);
+    await tester.pumpAndSettle();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(opened, isEmpty);
+  });
+
+  testWidgets('a 0.0 rating chip is not rendered on a fan card', (
+    tester,
+  ) async {
+    await pumpFan(tester, [
+      item('Alpha', score: 8.5),
+      item('Bravo', score: 0.0),
+      item('Charlie'),
+    ]);
+    expect(find.text('8.5'), findsOneWidget);
+    expect(find.text('0.0'), findsNothing);
   });
 }

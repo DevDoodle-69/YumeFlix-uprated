@@ -1,7 +1,9 @@
 import 'dart:async';
+
+import '../../../shared/widgets/artwork_image.dart';
+
 import 'dart:math' as math;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -164,6 +166,27 @@ class WordmarkScrollVisibility {
 bool homeTopBarOverHero(double offset, double heroHeight) =>
     offset < heroHeight - 96;
 
+/// Opacity of the phone hero title block at scroll [offset].
+///
+/// The title is bottom-anchored inside the hero, so scrolling up
+/// carries it straight into the floating search/provider controls —
+/// on Undroid "RAY GUNN" collided with the search circle and pill.
+/// The block therefore fades out as its top edge approaches the
+/// controls zone (status inset + 10 padding + 44 control height)
+/// and is fully gone before it can touch them. Pure for testing.
+@visibleForTesting
+double heroTitleOpacity({
+  required double offset,
+  required double heroHeight,
+  required double topInset,
+}) {
+  // Title block: bottom-anchored 34 dp above the hero's bottom edge,
+  // at most ~150 dp tall (two title lines + badge row).
+  final titleTopOnScreen = heroHeight - 34 - 150 - offset;
+  final controlsBottom = topInset + 54;
+  return ((titleTopOnScreen - (controlsBottom + 10)) / 80).clamp(0.0, 1.0);
+}
+
 /// Whether a successful home load has anything at all to render:
 /// any non-empty provider rail, or the local continue-watching /
 /// synced rows. A provider can answer successfully with an empty
@@ -275,7 +298,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   final WordmarkScrollVisibility _wordmarkLogic = WordmarkScrollVisibility();
   final ValueNotifier<bool> _wordmarkVisible = ValueNotifier<bool>(true);
   final ValueNotifier<bool> _topBarOverHero = ValueNotifier<bool>(true);
-  final ValueNotifier<bool> _showBottomFade = ValueNotifier(false);
+  // Starts shown: at rest (before any scroll) the first rail already
+  // sits in the dock zone, and the fade is what stops its cards and
+  // ratings reading through the translucent dock. The scroll/metrics
+  // listeners turn it off at max scroll (last section clear above
+  // the dock) and when nothing can scroll.
+  final ValueNotifier<bool> _showBottomFade = ValueNotifier(true);
   final FocusNode _searchFocusNode = FocusNode();
   final GlobalKey<_HomeHeroState> _heroKey = GlobalKey<_HomeHeroState>();
 
@@ -427,6 +455,48 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               isTv: false,
               animateArtwork: glassQuality == GlassQuality.real,
             ),
+            // Scrolled-only legibility scrim: when the wordmark
+            // returns on scroll-up it floats over rail cards with
+            // no backdrop and was unreadable. A canvas-coloured
+            // fade appears ONLY in that state (wordmark visible +
+            // past the hero) — at the top there is still no band
+            // behind the wordmark, per the design rule.
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: _wordmarkVisible,
+                  builder: (context, wordmarkVisible, _) =>
+                      ValueListenableBuilder<bool>(
+                        valueListenable: _topBarOverHero,
+                        builder: (context, overHero, _) {
+                          final canvas = Theme.of(context)
+                              .scaffoldBackgroundColor;
+                          return AnimatedOpacity(
+                            opacity: wordmarkVisible && !overHero ? 1 : 0,
+                            duration: YumeDesign.durationMedium,
+                            curve: YumeDesign.curveEmphasized,
+                            child: Container(
+                              height: MediaQuery.paddingOf(context).top + 78,
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    canvas.withValues(alpha: 0.72),
+                                    canvas.withValues(alpha: 0),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                ),
+              ),
+            ),
             Positioned(
               top: 0,
               left: 0,
@@ -442,8 +512,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       );
     }
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: AppTheme.systemOverlayStyleFor(Theme.of(context).brightness),
+    // Status-bar icons follow the backdrop, not just the theme: on
+    // the phone the hero artwork (with its dark top shade) runs
+    // under the status bar at the top, so light icons there even in
+    // light theme — the theme's dark icons vanished on the hero
+    // gradient. Scrolled past the hero, or with no hero content, or
+    // on widescreen (fixed header above the scroll view, canvas
+    // behind the status bar), the theme's own icons return. Reuses
+    // the wordmark's over-hero signal; dark theme is light icons in
+    // both states, so it never flips.
+    return ValueListenableBuilder<bool>(
+      valueListenable: _topBarOverHero,
+      builder: (context, scrollOverHero, child) {
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: AppTheme.systemOverlayStyleForBackdrop(
+            Theme.of(context).brightness,
+            overHeroArtwork:
+                !isWidescreen && scrollOverHero && heroItems.isNotEmpty,
+          ),
+          child: child!,
+        );
+      },
       child: GlassQualityScope(quality: glassQuality, child: scaffold),
     );
   }
@@ -1003,47 +1092,91 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   Widget _withGradientEdgeHint(Widget scrollView) {
-    return Stack(
-      children: [
-        ScrollConfiguration(
-          behavior: const _NoScrollbarBehavior(),
-          child: scrollView,
-        ),
-        Positioned(
-          bottom: 0,
-          left: 0,
-          right: 0,
-          height: 40,
-          child: ValueListenableBuilder<bool>(
-            valueListenable: _showBottomFade,
-            builder: (context, show, _) {
-              if (!show) return const SizedBox.shrink();
-              // Exact canvas, not colorScheme.surface: the lighter
-              // surface colour read as a visible band washed over
-              // the Continue Watching card bottom.
-              final surfaceColor = Theme.of(context).scaffoldBackgroundColor;
-              return IgnorePointer(
-                child: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        surfaceColor.withValues(alpha: 0.0),
-                        surfaceColor.withValues(alpha: 0.15),
-                        surfaceColor.withValues(alpha: 0.45),
-                        surfaceColor.withValues(alpha: 0.8),
-                        surfaceColor,
-                      ],
-                      stops: const [0.0, 0.5, 0.75, 0.9, 1.0],
+    // The fade must cover the whole dock zone, not just the bottom
+    // 40 dp: the dock floats [CustomBottomNavBar.height] tall above
+    // its bottom inset, and rail cards/ratings were readable through
+    // its translucent glass at rest and mid-scroll. Inside the shell
+    // MediaQuery bottom padding already includes the dock's reserved
+    // height, so padding + 36 starts the dissolve above the dock's
+    // top edge and reaches opaque canvas before it — content fades
+    // out *before* the dock instead of showing through it. On
+    // widescreen/TV (no dock, no injected padding) this is a plain
+    // ~36 dp edge hint. The bottom scroll padding
+    // ([_homeBottomPadding]) still guarantees the last section can
+    // scroll fully clear of the dock at max scroll, where the fade
+    // turns off.
+    final fadeHeight = MediaQuery.paddingOf(context).bottom + 36;
+    return NotificationListener<Notification>(
+      // Metrics notifications fire on first layout, before any
+      // scroll: they are what turns the initially-shown fade off
+      // when the content cannot scroll (or is already at its end).
+      // Deferred to post-frame — metrics are dispatched during
+      // layout, where rebuilding the fade would be illegal.
+      onNotification: (notification) {
+        final metrics = switch (notification) {
+          ScrollMetricsNotification(:final metrics) => metrics,
+          ScrollNotification(:final metrics) => metrics,
+          _ => null,
+        };
+        if (metrics != null && metrics.axis == Axis.vertical) {
+          final show =
+              metrics.maxScrollExtent > 0 &&
+              metrics.pixels < metrics.maxScrollExtent - 10;
+          if (show != _showBottomFade.value) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && show != _showBottomFade.value) {
+                _showBottomFade.value = show;
+              }
+            });
+          }
+        }
+        return false;
+      },
+      child: Stack(
+        children: [
+          ScrollConfiguration(
+            behavior: const _NoScrollbarBehavior(),
+            child: scrollView,
+          ),
+          Positioned(
+            bottom: 0,
+            left: 0,
+            right: 0,
+            height: fadeHeight,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _showBottomFade,
+              builder: (context, show, _) {
+                if (!show) return const SizedBox.shrink();
+                // Exact canvas, not colorScheme.surface: the lighter
+                // surface colour read as a visible band washed over
+                // the Continue Watching card bottom. The ramp reaches
+                // opaque at 40% of the strip — at/above the dock's
+                // top edge for both gesture and 3-button insets — and
+                // stays opaque under the dock, so nothing readable
+                // survives into the glass.
+                final surfaceColor = Theme.of(context).scaffoldBackgroundColor;
+                return IgnorePointer(
+                  child: DecoratedBox(
+                    key: const ValueKey('home-dock-fade'),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          surfaceColor.withValues(alpha: 0.0),
+                          surfaceColor,
+                          surfaceColor,
+                        ],
+                        stops: const [0.0, 0.4, 1.0],
+                      ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -1884,65 +2017,86 @@ class _HomeHeroState extends State<_HomeHero>
               left: inset,
               right: inset,
               bottom: 34,
-              child: Builder(
-                builder: (context) {
-                  // Built once here, not per crossfade frame: the
-                  // title layout measures text with a TextPainter.
-                  final currentBlock = _titleBlock(context, item, size);
-                  final previousBlock = _previousIndex == null
-                      ? null
-                      : _titleBlock(
-                          context,
-                          widget.items[_previousIndex!],
-                          size,
-                        );
-                  return AnimatedSize(
-                    duration: _reduceMotion
-                        ? Duration.zero
-                        : YumeDesign.heroCrossfadeDuration,
-                    curve: YumeDesign.curveEmphasized,
-                    alignment: Alignment.bottomLeft,
-                    child: AnimatedBuilder(
-                      animation: _crossfade,
-                      builder: (context, _) {
-                        if (previousBlock == null || _reduceMotion) {
-                          return currentBlock;
-                        }
-                        final t = _crossfade.value;
-                        // Outgoing: gone by t=0.35, easing in (fast finish).
-                        final outT = Curves.easeIn.transform(
-                          (t / 0.35).clamp(0.0, 1.0),
-                        );
-                        // Incoming: starts at t=0.30 (outgoing already
-                        // ~85% faded), eases out to rest.
-                        final inT = YumeDesign.curveEntrance.transform(
-                          ((t - 0.30) / 0.70).clamp(0.0, 1.0),
-                        );
-                        return Stack(
-                          alignment: Alignment.bottomLeft,
-                          children: [
-                            IgnorePointer(
-                              child: Opacity(
-                                opacity: 1 - outT,
-                                child: Transform.translate(
-                                  offset: Offset(0, -10 * outT),
-                                  child: previousBlock,
-                                ),
-                              ),
-                            ),
-                            Opacity(
-                              opacity: inT,
-                              child: Transform.translate(
-                                offset: Offset(0, 14 * (1 - inT)),
-                                child: currentBlock,
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
+              // Fade out before the scrolling title can collide
+              // with the floating search/provider controls
+              // (phone only; widescreen has a real header).
+              child: AnimatedBuilder(
+                animation: widget.scrollController,
+                builder: (context, child) {
+                  if (widget.isLarge) return child!;
+                  final offset = widget.scrollController.hasClients
+                      ? widget.scrollController.offset
+                      : 0.0;
+                  final opacity = heroTitleOpacity(
+                    offset: offset,
+                    heroHeight: height,
+                    topInset: MediaQuery.paddingOf(context).top,
+                  );
+                  return IgnorePointer(
+                    ignoring: opacity < 0.05,
+                    child: Opacity(opacity: opacity, child: child),
                   );
                 },
+                child: Builder(
+                  builder: (context) {
+                    // Built once here, not per crossfade frame: the
+                    // title layout measures text with a TextPainter.
+                    final currentBlock = _titleBlock(context, item, size);
+                    final previousBlock = _previousIndex == null
+                        ? null
+                        : _titleBlock(
+                            context,
+                            widget.items[_previousIndex!],
+                            size,
+                          );
+                    return AnimatedSize(
+                      duration: _reduceMotion
+                          ? Duration.zero
+                          : YumeDesign.heroCrossfadeDuration,
+                      curve: YumeDesign.curveEmphasized,
+                      alignment: Alignment.bottomLeft,
+                      child: AnimatedBuilder(
+                        animation: _crossfade,
+                        builder: (context, _) {
+                          if (previousBlock == null || _reduceMotion) {
+                            return currentBlock;
+                          }
+                          final t = _crossfade.value;
+                          // Outgoing: gone by t=0.35, easing in (fast finish).
+                          final outT = Curves.easeIn.transform(
+                            (t / 0.35).clamp(0.0, 1.0),
+                          );
+                          // Incoming: starts at t=0.30 (outgoing already
+                          // ~85% faded), eases out to rest.
+                          final inT = YumeDesign.curveEntrance.transform(
+                            ((t - 0.30) / 0.70).clamp(0.0, 1.0),
+                          );
+                          return Stack(
+                            alignment: Alignment.bottomLeft,
+                            children: [
+                              IgnorePointer(
+                                child: Opacity(
+                                  opacity: 1 - outT,
+                                  child: Transform.translate(
+                                    offset: Offset(0, -10 * outT),
+                                    child: previousBlock,
+                                  ),
+                                ),
+                              ),
+                              Opacity(
+                                opacity: inT,
+                                child: Transform.translate(
+                                  offset: Offset(0, 14 * (1 - inT)),
+                                  child: currentBlock,
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
 
@@ -2168,7 +2322,7 @@ class _HomeHeroState extends State<_HomeHero>
 
   Widget _artwork(BuildContext context, MultimediaItem item, double height) {
     final width = MediaQuery.sizeOf(context).width;
-    return CachedNetworkImage(
+    return ArtworkImage(
       imageUrl: item.backdropImageUrl,
       fit: BoxFit.cover,
       width: double.infinity,
@@ -2179,10 +2333,8 @@ class _HomeHeroState extends State<_HomeHero>
         height: height,
         sourceAspectRatio: ImageUtils.backdropAspectRatio,
       ),
-      placeholder: (context, url) =>
-          const ColoredBox(color: YumeDesign.surface),
-      errorWidget: (context, url, error) =>
-          const ColoredBox(color: YumeDesign.surface),
+      placeholder: (context) => const ColoredBox(color: YumeDesign.surface),
+      errorWidget: (context) => const ColoredBox(color: YumeDesign.surface),
     );
   }
 

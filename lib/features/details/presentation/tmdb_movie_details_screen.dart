@@ -1,4 +1,6 @@
-import 'package:cached_network_image/cached_network_image.dart';
+
+import '../../../shared/widgets/artwork_image.dart';
+
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,6 +17,7 @@ import '../data/tmdb_details_provider.dart';
 import 'package:yumeflix/l10n/generated/app_localizations.dart';
 
 import '../../../../core/utils/layout_constants.dart';
+import 'widgets/details_collapsed_bar_fade.dart';
 import 'widgets/tmdb_details_desktop_hero.dart';
 import 'widgets/provider_search_section.dart';
 import 'widgets/nuvio_sources_card.dart';
@@ -394,520 +397,565 @@ class _TmdbMovieDetailsScreenState
         ? (mq.height * 0.80).clamp(220.0, 400.0)
         : 550.0;
 
-    return CustomScrollView(
-      controller: _scrollController,
-      slivers: [
-        SliverAppBar(
-          expandedHeight: expandedHeaderHeight,
-          pinned: true,
-          backgroundColor: Theme.of(context)
-              .scaffoldBackgroundColor, // Theme aware
-          // The shared glass back button, same size/position as the
-          // details screen (the old 36 dp avatar sat off-centre in
-          // the 56 dp leading slot).
-          leading: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 7, 0, 7),
-            child: GlassIconButton(
-              onArtwork: true,
-              icon: Icons.arrow_back_rounded,
-              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-              onTap: _popOnce,
-            ),
-          ),
-          title: ValueListenableBuilder<double>(
-            valueListenable: _titleOpacity,
-            builder: (context, opacity, child) {
-              if (opacity <= 0) return const SizedBox.shrink();
-              return Opacity(
-                opacity: opacity,
-                child: Text(
-                  title.toUpperCase(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurface,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 20,
-                    letterSpacing: 1.0,
-                  ),
+    // The bar background is already opaque canvas (so collapsed
+    // content cannot show through the floating back circle); the
+    // Stack overlay adds the same dissolve strip under the bar as
+    // the plugin details screen, so section headers fade out before
+    // the bar's bottom edge instead of clipping hard against it.
+    return Stack(
+      children: [
+        CustomScrollView(
+          controller: _scrollController,
+          slivers: [
+            SliverAppBar(
+              expandedHeight: expandedHeaderHeight,
+              pinned: true,
+              backgroundColor: Theme.of(context)
+                  .scaffoldBackgroundColor, // Theme aware
+              // The shared glass back button, same size/position as the
+              // details screen (the old 36 dp avatar sat off-centre in
+              // the 56 dp leading slot).
+              leading: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 7, 0, 7),
+                child: GlassIconButton(
+                  onArtwork: true,
+                  icon: Icons.arrow_back_rounded,
+                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                  onTap: _popOnce,
                 ),
-              );
-            },
-          ),
-          centerTitle: false,
-          flexibleSpace: FlexibleSpaceBar(
-            background: ValueListenableBuilder<double>(
-              valueListenable: _scrollOffset,
-              builder: (context, offset, child) {
-                final contentOffset = -offset * 0.4;
-                final parallaxOffset = -offset * 0.1;
+              ),
+              title: ValueListenableBuilder<double>(
+                valueListenable: _titleOpacity,
+                builder: (context, opacity, child) {
+                  if (opacity <= 0) return const SizedBox.shrink();
+                  return Opacity(
+                    opacity: opacity,
+                    child: Text(
+                      title.toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurface,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 20,
+                        letterSpacing: 1.0,
+                      ),
+                    ),
+                  );
+                },
+              ),
+              centerTitle: false,
+              flexibleSpace: FlexibleSpaceBar(
+                background: ValueListenableBuilder<double>(
+                  valueListenable: _scrollOffset,
+                  builder: (context, offset, child) {
+                    final contentOffset = -offset * 0.4;
+                    final parallaxOffset = -offset * 0.1;
 
-                return Stack(
-                  fit: StackFit.expand,
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Transform.translate(
+                          offset: Offset(0, parallaxOffset),
+                          child: ArtworkImage(
+                            imageUrl: backdropImageUrl,
+                            fit: BoxFit.cover,
+                            // Bound the decoded bitmap to display pixels. After
+                            // H29, TV / desktop fetches `original`-size backdrops
+                            // (~3840 px on 4K) — decoding at source would cost
+                            // ~33 MB per image and starve the image cache.
+                            memCacheWidth:
+                                (MediaQuery.sizeOf(context).width *
+                                        MediaQuery.devicePixelRatioOf(context))
+                                    .round(),
+                            placeholder: (context) => Container(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .surfaceContainerHighest,
+                            ),
+                            errorWidget: (context) => ThumbnailErrorPlaceholder(
+                              label: title,
+                              isBackdrop: true,
+                            ),
+                          ),
+                        ),
+                        // 1. Legibility Scrim: Fixed dark-tinted overlay at the bottom of the backdrop
+                        Container(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.transparent,
+                                Colors.black.withValues(alpha: 0.65),
+                              ],
+                              stops: const [0.4, 1.0],
+                            ),
+                          ),
+                        ),
+                        // 2. Blend-into-page transition: Theme-aware eased fade to surface
+                        Container(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Theme.of(context).scaffoldBackgroundColor
+                                    .withValues(alpha: 0.0),
+                                Theme.of(context).scaffoldBackgroundColor
+                                    .withValues(alpha: 0.15),
+                                Theme.of(context).scaffoldBackgroundColor
+                                    .withValues(alpha: 0.45),
+                                Theme.of(context).scaffoldBackgroundColor
+                                    .withValues(alpha: 0.8),
+                                Theme.of(context).scaffoldBackgroundColor,
+                              ],
+                              stops: const [0.0, 0.5, 0.75, 0.9, 1.0],
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: 20,
+                          right: 20,
+                          bottom: 20,
+                          child: ValueListenableBuilder<double>(
+                            valueListenable: _contentOpacity,
+                            builder: (context, opacity, child) {
+                              return Transform.translate(
+                                offset: Offset(0, contentOffset),
+                                child: Opacity(
+                                  opacity: opacity,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: [
+                                      if (logoUrl != null) ...[
+                                        if (logoUrl.toLowerCase().endsWith(
+                                          '.svg',
+                                        ))
+                                          SvgPicture.network(
+                                            logoUrl,
+                                            width: 280,
+                                            height: 120,
+                                            fit: BoxFit.contain,
+                                            placeholderBuilder: (_) => Text(
+                                              title.toUpperCase(),
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .onSurface,
+                                                fontSize: 40,
+                                                fontFamily: 'Outfit',
+                                                fontWeight: FontWeight.w900,
+                                                letterSpacing: 1.0,
+                                              ),
+                                            ),
+                                          )
+                                        else
+                                          ArtworkImage(
+                                            imageUrl: logoUrl,
+                                            width: 280,
+                                            height: 120,
+                                            fit: BoxFit.contain,
+                                            alignment: Alignment.center,
+                                            errorWidget: (context) => Text(
+                                              title.toUpperCase(),
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .onSurface,
+                                                fontSize: 40,
+                                                fontFamily: 'Outfit',
+                                                fontWeight: FontWeight.w900,
+                                                letterSpacing: 1.0,
+                                              ),
+                                            ),
+                                          ),
+                                      ] else
+                                        Text(
+                                          title.toUpperCase(),
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onSurface,
+                                            fontSize: 40,
+                                            fontFamily: 'Outfit',
+                                            fontWeight: FontWeight.w900,
+                                            letterSpacing: 1.0,
+                                          ),
+                                        ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        genres.isNotEmpty
+                                            ? genres.take(3).join(' • ')
+                                            : (isMovie ? 'Movie' : 'TV Show'),
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurface
+                                              .withValues(alpha: 0.7),
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 24),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ),
+
+            // 2. Metadata, Synopsis, Cast, Production, Trailers, Details
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.all(20.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Transform.translate(
-                      offset: Offset(0, parallaxOffset),
-                      child: CachedNetworkImage(
-                        imageUrl: backdropImageUrl,
-                        fit: BoxFit.cover,
-                        // Bound the decoded bitmap to display pixels. After
-                        // H29, TV / desktop fetches `original`-size backdrops
-                        // (~3840 px on 4K) — decoding at source would cost
-                        // ~33 MB per image and starve the image cache.
-                        memCacheWidth:
-                            (MediaQuery.sizeOf(context).width *
-                                    MediaQuery.devicePixelRatioOf(context))
-                                .round(),
-                        placeholder: (context, url) => Container(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .surfaceContainerHighest,
-                        ),
-                        errorWidget: (_, _, _) => ThumbnailErrorPlaceholder(
-                          label: title,
-                          isBackdrop: true,
-                        ),
-                      ),
+                    // The two source systems, as peers and in the same order the
+                    // desktop hero uses: NovaFlix providers, then Nuvio. One
+                    // spacing unit above, between and below, so neither card
+                    // reads as the page's primary action.
+                    ProviderSearchSection(
+                      query: title,
+                      parentMediaType: isMovie ? 'movie' : 'tv',
+                      tmdbId: data.tmdbId,
+                      imdbId: data.imdbId,
                     ),
-                    // 1. Legibility Scrim: Fixed dark-tinted overlay at the bottom of the backdrop
-                    Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.transparent,
-                            Colors.black.withValues(alpha: 0.65),
-                          ],
-                          stops: const [0.4, 1.0],
-                        ),
-                      ),
+                    const SizedBox(height: LayoutConstants.spacingMd),
+                    NuvioSourcesCard(
+                      isMovie: isMovie,
+                      onOpen: () => _openPluginSources(data, isMovie),
                     ),
-                    // 2. Blend-into-page transition: Theme-aware eased fade to surface
-                    Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Theme.of(context).scaffoldBackgroundColor
-                                .withValues(alpha: 0.0),
-                            Theme.of(context).scaffoldBackgroundColor
-                                .withValues(alpha: 0.15),
-                            Theme.of(context).scaffoldBackgroundColor
-                                .withValues(alpha: 0.45),
-                            Theme.of(context).scaffoldBackgroundColor
-                                .withValues(alpha: 0.8),
-                            Theme.of(context).scaffoldBackgroundColor,
-                          ],
-                          stops: const [0.0, 0.5, 0.75, 0.9, 1.0],
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      left: 20,
-                      right: 20,
-                      bottom: 20,
-                      child: ValueListenableBuilder<double>(
-                        valueListenable: _contentOpacity,
-                        builder: (context, opacity, child) {
-                          return Transform.translate(
-                            offset: Offset(0, contentOffset),
-                            child: Opacity(
-                              opacity: opacity,
+                    // 2.6.0: the metadata lives in one glass info panel
+                    // directly under the backdrop, and the watched-progress
+                    // bar lives in its own glass panel below it.
+                    Consumer(
+                      builder: (context, ref, _) {
+                        final historyRepo = ref.watch(
+                          historyRepositoryProvider,
+                        );
+                        final pos = historyRepo.getPosition(data.id.toString());
+                        final dur = historyRepo.getDuration(data.id.toString());
+
+                        if (pos > 0 && dur > 0) {
+                          final progress = (pos / dur).clamp(0.0, 1.0);
+                          final theme = Theme.of(context);
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 16.0),
+                            child: GlassCard(
+                              padding: const EdgeInsets.all(16),
                               child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  if (logoUrl != null) ...[
-                                    if (logoUrl.toLowerCase().endsWith('.svg'))
-                                      SvgPicture.network(
-                                        logoUrl,
-                                        width: 280,
-                                        height: 120,
-                                        fit: BoxFit.contain,
-                                        placeholderBuilder: (_) => Text(
-                                          title.toUpperCase(),
-                                          textAlign: TextAlign.center,
-                                          style: TextStyle(
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .onSurface,
-                                            fontSize: 40,
-                                            fontFamily: 'Outfit',
-                                            fontWeight: FontWeight.w900,
-                                            letterSpacing: 1.0,
-                                          ),
-                                        ),
-                                      )
-                                    else
-                                      CachedNetworkImage(
-                                        imageUrl: logoUrl,
-                                        width: 280,
-                                        height: 120,
-                                        fit: BoxFit.contain,
-                                        alignment: Alignment.center,
-                                        errorWidget: (_, _, _) => Text(
-                                          title.toUpperCase(),
-                                          textAlign: TextAlign.center,
-                                          style: TextStyle(
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .onSurface,
-                                            fontSize: 40,
-                                            fontFamily: 'Outfit',
-                                            fontWeight: FontWeight.w900,
-                                            letterSpacing: 1.0,
-                                          ),
-                                        ),
-                                      ),
-                                  ] else
-                                    Text(
-                                      title.toUpperCase(),
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .onSurface,
-                                        fontSize: 40,
-                                        fontFamily: 'Outfit',
-                                        fontWeight: FontWeight.w900,
-                                        letterSpacing: 1.0,
-                                      ),
-                                    ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    genres.isNotEmpty
-                                        ? genres.take(3).join(' • ')
-                                        : (isMovie ? 'Movie' : 'TV Show'),
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      color: Theme.of(context)
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(3),
+                                    child: LinearProgressIndicator(
+                                      value: progress,
+                                      minHeight: 6,
+                                      backgroundColor: theme
                                           .colorScheme
                                           .onSurface
-                                          .withValues(alpha: 0.7),
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w500,
+                                          .withValues(alpha: 0.1),
+                                      valueColor: AlwaysStoppedAnimation<Color>(
+                                        theme.colorScheme.primary,
+                                      ),
                                     ),
                                   ),
-                                  const SizedBox(height: 24),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    l10n.percentWatched(
+                                      (progress * 100).toInt(),
+                                    ),
+                                    style: TextStyle(
+                                      color: theme.colorScheme.primary,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
                           );
-                        },
-                      ),
+                        }
+                        return const SizedBox.shrink();
+                      },
                     ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ),
 
-        // 2. Metadata, Synopsis, Cast, Production, Trailers, Details
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.all(20.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // The two source systems, as peers and in the same order the
-                // desktop hero uses: NovaFlix providers, then Nuvio. One
-                // spacing unit above, between and below, so neither card
-                // reads as the page's primary action.
-                ProviderSearchSection(
-                  query: title,
-                  parentMediaType: isMovie ? 'movie' : 'tv',
-                  tmdbId: data.tmdbId,
-                  imdbId: data.imdbId,
-                ),
-                const SizedBox(height: LayoutConstants.spacingMd),
-                NuvioSourcesCard(
-                  isMovie: isMovie,
-                  onOpen: () => _openPluginSources(data, isMovie),
-                ),
-                // 2.6.0: the metadata lives in one glass info panel
-                // directly under the backdrop, and the watched-progress
-                // bar lives in its own glass panel below it.
-                Consumer(
-                  builder: (context, ref, _) {
-                    final historyRepo = ref.watch(historyRepositoryProvider);
-                    final pos = historyRepo.getPosition(data.id.toString());
-                    final dur = historyRepo.getDuration(data.id.toString());
+                    const SizedBox(height: LayoutConstants.spacingMd),
 
-                    if (pos > 0 && dur > 0) {
-                      final progress = (pos / dur).clamp(0.0, 1.0);
-                      final theme = Theme.of(context);
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 16.0),
-                        child: GlassCard(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(3),
-                                child: LinearProgressIndicator(
-                                  value: progress,
-                                  minHeight: 6,
-                                  backgroundColor: theme.colorScheme.onSurface
-                                      .withValues(alpha: 0.1),
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    theme.colorScheme.primary,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                l10n.percentWatched((progress * 100).toInt()),
-                                style: TextStyle(
-                                  color: theme.colorScheme.primary,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }
-                    return const SizedBox.shrink();
-                  },
-                ),
-
-                const SizedBox(height: LayoutConstants.spacingMd),
-
-                // Metadata panel: [TMDB] MOVIE/TV  2026  8.4  1H 56M  [PG-13]
-                GlassCard(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
+                    // Metadata panel: [TMDB] MOVIE/TV  2026  8.4  1H 56M  [PG-13]
+                    GlassCard(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _buildTmdbLogo(),
-                          _buildTopBadge(
-                            context,
-                            widget.source == 'anilist'
-                                ? (isMovie ? "MOVIE" : "ANIME")
-                                : (isMovie
-                                      ? l10n.movie.toUpperCase()
-                                      : l10n.tvShow.toUpperCase()),
-                          ),
-                          _buildIconInfo(
-                            context,
-                            Icons.calendar_today_rounded,
-                            year,
-                          ),
-                          _buildIconInfo(
-                            context,
-                            Icons.star_rounded,
-                            rating,
-                            iconColor: Colors.white,
-                          ),
-                          if (runtime > 0)
-                            _buildIconInfo(
-                              context,
-                              Icons.timer_outlined,
-                              durationText,
-                            ),
-                          if (certification.isNotEmpty)
-                            _buildBorderedInfo(context, certification),
-                          if (!isMovie && data.seasons.isNotEmpty)
-                            _buildIconInfo(
-                              context,
-                              Icons.layers_rounded,
-                              l10n.seasonsCount(data.seasons.length),
-                            ),
-                        ],
-                      ),
-                      if (director.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        RichText(
-                          text: TextSpan(
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.onSurface,
-                              fontSize: 15,
-                            ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              TextSpan(
-                                text: isMovie
-                                    ? "${l10n.director}: "
-                                    : "${l10n.creator}: ",
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: Theme.of(context).colorScheme.onSurface
-                                      .withValues(alpha: 0.7),
-                                ),
+                              _buildTmdbLogo(),
+                              _buildTopBadge(
+                                context,
+                                widget.source == 'anilist'
+                                    ? (isMovie ? "MOVIE" : "ANIME")
+                                    : (isMovie
+                                          ? l10n.movie.toUpperCase()
+                                          : l10n.tvShow.toUpperCase()),
                               ),
-                              TextSpan(text: director),
+                              _buildIconInfo(
+                                context,
+                                Icons.calendar_today_rounded,
+                                year,
+                              ),
+                              if (isDisplayableRating(data.voteAverage))
+                                _buildIconInfo(
+                                  context,
+                                  Icons.star_rounded,
+                                  rating,
+                                  iconColor: Colors.white,
+                                ),
+                              if (runtime > 0)
+                                _buildIconInfo(
+                                  context,
+                                  Icons.timer_outlined,
+                                  durationText,
+                                ),
+                              if (certification.isNotEmpty)
+                                _buildBorderedInfo(context, certification),
+                              if (!isMovie && data.seasons.isNotEmpty)
+                                _buildIconInfo(
+                                  context,
+                                  Icons.layers_rounded,
+                                  l10n.seasonsCount(data.seasons.length),
+                                ),
                             ],
                           ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 16),
-
-                // Synopsis with Expansion
-                AnimatedSize(
-                  duration: const Duration(milliseconds: 300),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        overview,
-                        maxLines: _isDescriptionExpanded ? null : 3,
-                        overflow: _isDescriptionExpanded
-                            ? TextOverflow.visible
-                            : TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.onSurface
-                              .withValues(alpha: 0.8),
-                          fontSize: 15,
-                          height: 1.5,
-                        ),
-                      ),
-                      if (overview.length > 150)
-                        GestureDetector(
-                          onTap: () => setState(
-                            () => _isDescriptionExpanded =
-                                !_isDescriptionExpanded,
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.only(top: 4.0),
-                            child: Row(
-                              children: [
-                                Text(
-                                  _isDescriptionExpanded
-                                      ? l10n.showLess
-                                      : l10n.showMore,
-                                  style: TextStyle(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurface,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                Icon(
-                                  _isDescriptionExpanded
-                                      ? Icons.keyboard_arrow_up
-                                      : Icons.keyboard_arrow_down,
+                          if (director.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            RichText(
+                              text: TextSpan(
+                                style: TextStyle(
                                   color: Theme.of(context)
                                       .colorScheme
                                       .onSurface,
-                                  size: 18,
+                                  fontSize: 15,
                                 ),
-                              ],
+                                children: [
+                                  TextSpan(
+                                    text: isMovie
+                                        ? "${l10n.director}: "
+                                        : "${l10n.creator}: ",
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurface
+                                          .withValues(alpha: 0.7),
+                                    ),
+                                  ),
+                                  TextSpan(text: director),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    // Synopsis with Expansion
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 300),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            overview,
+                            maxLines: _isDescriptionExpanded ? null : 3,
+                            overflow: _isDescriptionExpanded
+                                ? TextOverflow.visible
+                                : TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.onSurface
+                                  .withValues(alpha: 0.8),
+                              fontSize: 15,
+                              height: 1.5,
                             ),
                           ),
-                        ),
+                          if (overview.length > 150)
+                            GestureDetector(
+                              onTap: () => setState(
+                                () => _isDescriptionExpanded =
+                                    !_isDescriptionExpanded,
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 4.0),
+                                child: Row(
+                                  children: [
+                                    Text(
+                                      _isDescriptionExpanded
+                                          ? l10n.showLess
+                                          : l10n.showMore,
+                                      style: TextStyle(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurface,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    Icon(
+                                      _isDescriptionExpanded
+                                          ? Icons.keyboard_arrow_up
+                                          : Icons.keyboard_arrow_down,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurface,
+                                      size: 18,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 32),
+
+                    // Cast Section
+                    if (isHeavyLoading || cast.isNotEmpty) ...[
+                      MovieCastList(cast: cast, isLoading: isHeavyLoading),
                     ],
-                  ),
-                ),
 
-                const SizedBox(height: 32),
-
-                // Cast Section
-                if (isHeavyLoading || cast.isNotEmpty) ...[
-                  MovieCastList(cast: cast, isLoading: isHeavyLoading),
-                ],
-
-                // Production Section
-                if (isHeavyLoading || productionCompanies.isNotEmpty) ...[
-                  MovieProductionCompanies(
-                    productionCompanies: productionCompanies,
-                    isLoading: isHeavyLoading,
-                  ),
-                ],
-
-                // Trailers Section
-                if (isHeavyLoading || trailers.isNotEmpty) ...[
-                  MovieTrailersCarousel(
-                    trailers: trailers,
-                    isLoading: isHeavyLoading,
-                  ),
-                ],
-
-                if (!isMovie &&
-                    (isHeavyLoading || data.seasons.isNotEmpty)) ...[
-                  MovieSeasonsList(
-                    movieId: widget.movieId,
-                    seasons: data.seasons,
-                    source: widget.source,
-                    title: data.title,
-                    posterUrl: data.posterUrl,
-                    bannerUrl: data.bannerUrl,
-                    overview: data.overview,
-                    releaseDateFull: data.releaseDateFull,
-                    imdbId: data.imdbId,
-                  ),
-                ],
-
-                // Movie Details Table
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      isMovie
-                          ? l10n.movieDetails.toUpperCase()
-                          : l10n.showDetails.toUpperCase(),
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.onSurface,
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1.0,
+                    // Production Section
+                    if (isHeavyLoading || productionCompanies.isNotEmpty) ...[
+                      MovieProductionCompanies(
+                        productionCompanies: productionCompanies,
+                        isLoading: isHeavyLoading,
                       ),
-                    ),
-                    const SizedBox(height: 5),
-                    Container(
-                      width: 28,
-                      height: 2,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.35),
-                        borderRadius: BorderRadius.circular(1),
+                    ],
+
+                    // Trailers Section
+                    if (isHeavyLoading || trailers.isNotEmpty) ...[
+                      MovieTrailersCarousel(
+                        trailers: trailers,
+                        isLoading: isHeavyLoading,
                       ),
+                    ],
+
+                    if (!isMovie &&
+                        (isHeavyLoading || data.seasons.isNotEmpty)) ...[
+                      MovieSeasonsList(
+                        movieId: widget.movieId,
+                        seasons: data.seasons,
+                        source: widget.source,
+                        title: data.title,
+                        posterUrl: data.posterUrl,
+                        bannerUrl: data.bannerUrl,
+                        overview: data.overview,
+                        releaseDateFull: data.releaseDateFull,
+                        imdbId: data.imdbId,
+                      ),
+                    ],
+
+                    // Movie Details Table
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          isMovie
+                              ? l10n.movieDetails.toUpperCase()
+                              : l10n.showDetails.toUpperCase(),
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.onSurface,
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1.0,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Container(
+                          width: 28,
+                          height: 2,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.35),
+                            borderRadius: BorderRadius.circular(1),
+                          ),
+                        ),
+                      ],
                     ),
+                    const SizedBox(height: 16),
+                    if (tagline.isNotEmpty)
+                      _buildDetailRow(l10n.tagline, "\"$tagline\""),
+                    _buildDetailRow(l10n.status, status),
+                    _buildDetailRow(
+                      isMovie ? l10n.releaseDate : l10n.firstAirDate,
+                      () {
+                        final parsed = DateTime.tryParse(releaseDate);
+                        if (parsed != null) {
+                          return DateFormat('MMMM d, yyyy').format(parsed);
+                        }
+                        return releaseDate.isNotEmpty
+                            ? releaseDate
+                            : l10n.unknown;
+                      }(),
+                    ),
+                    if (budget > 0)
+                      _buildDetailRow(
+                        l10n.budgetLabel,
+                        NumberFormat.currency(
+                          symbol: '\$',
+                          decimalDigits: 0,
+                        ).format(budget),
+                      ),
+                    _buildDetailRow(l10n.originCountry, data.originCountry),
+                    _buildDetailRow(
+                      l10n.originalLanguage,
+                      data.originalLanguage,
+                    ),
+
+                    const SizedBox(height: 32),
+
+                    // Safe Area padding
+
+                    // Safe Area padding
+                    const SizedBox(height: 40),
                   ],
                 ),
-                const SizedBox(height: 16),
-                if (tagline.isNotEmpty)
-                  _buildDetailRow(l10n.tagline, "\"$tagline\""),
-                _buildDetailRow(l10n.status, status),
-                _buildDetailRow(
-                  isMovie ? l10n.releaseDate : l10n.firstAirDate,
-                  () {
-                    final parsed = DateTime.tryParse(releaseDate);
-                    if (parsed != null) {
-                      return DateFormat('MMMM d, yyyy').format(parsed);
-                    }
-                    return releaseDate.isNotEmpty ? releaseDate : l10n.unknown;
-                  }(),
-                ),
-                if (budget > 0)
-                  _buildDetailRow(
-                    l10n.budgetLabel,
-                    NumberFormat.currency(
-                      symbol: '\$',
-                      decimalDigits: 0,
-                    ).format(budget),
-                  ),
-                _buildDetailRow(l10n.originCountry, data.originCountry),
-                _buildDetailRow(l10n.originalLanguage, data.originalLanguage),
-
-                const SizedBox(height: 32),
-
-                // Safe Area padding
-
-                // Safe Area padding
-                const SizedBox(height: 40),
-              ],
+              ),
+            ),
+          ],
+        ),
+        Positioned(
+          top: MediaQuery.paddingOf(context).top + kToolbarHeight,
+          left: 0,
+          right: 0,
+          child: ValueListenableBuilder<double>(
+            valueListenable: _scrollOffset,
+            builder: (context, offset, _) => DetailsCollapsedBarFade(
+              opacity: detailsBarFadeOpacity(
+                offset: offset,
+                expandedHeight: expandedHeaderHeight,
+                collapsedHeight:
+                    MediaQuery.paddingOf(context).top + kToolbarHeight,
+              ),
+              color: Theme.of(context).scaffoldBackgroundColor,
             ),
           ),
         ),

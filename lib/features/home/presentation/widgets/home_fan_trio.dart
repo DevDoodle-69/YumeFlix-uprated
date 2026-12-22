@@ -1,4 +1,6 @@
-import 'package:cached_network_image/cached_network_image.dart';
+
+import '../../../../shared/widgets/artwork_image.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -110,6 +112,15 @@ class _HomeFanTrioState extends State<HomeFanTrio>
   double _dragDistance = 0;
   double _dragStartPosition = 0;
 
+  /// True while a horizontal drag is rotating the fan. Together with
+  /// the settle animation this marks "cards are moving": a tap that
+  /// starts or ends while cards move is ignored, because the card
+  /// under the finger at tap-down is not the card there at tap-up —
+  /// that mismatch opened a different title than the one tapped
+  /// (left card showed one rating, a different title opened).
+  bool _dragging = false;
+  bool get _rotating => _dragging || _settle.isAnimating;
+
   /// Last laid-out card width, to convert drag pixels to slot units.
   double _lastCardWidth = 140;
 
@@ -174,6 +185,14 @@ class _HomeFanTrioState extends State<HomeFanTrio>
   /// outside the item range; it normalises on completion).
   void _animateTo(double target) {
     if (_shown.length < 3) return;
+    // Already there: do not run a no-op settle. A plain tap cancels
+    // the parent drag recogniser, whose cancel handler springs back
+    // to the current slot — animating that would mark the fan as
+    // rotating and swallow the very tap that caused it.
+    if ((target - _position).abs() < 0.001) {
+      _settle.stop();
+      return;
+    }
     if (_reduceMotion) {
       _settle.stop();
       setState(() => _position = target % _shown.length);
@@ -280,7 +299,11 @@ class _HomeFanTrioState extends State<HomeFanTrio>
                     focused: _focusedKey == _keyOf(shown[index]),
                     reduceMotion: reduceMotion,
                     posterBuilder: widget.posterBuilder,
-                    onTap: () => widget.onTap(shown[index]),
+                    rotationInProgress: _rotating,
+                    onTap: (item) {
+                      if (_rotating) return;
+                      widget.onTap(item);
+                    },
                     onFocusChange: (focused) {
                       setState(() {
                         _focusedKey = focused ? _keyOf(shown[index]) : null;
@@ -302,6 +325,7 @@ class _HomeFanTrioState extends State<HomeFanTrio>
             behavior: HitTestBehavior.translucent,
             onHorizontalDragStart: (_) {
               _settle.stop();
+              _dragging = true;
               _dragDistance = 0;
               _dragStartPosition = _position;
             },
@@ -317,6 +341,7 @@ class _HomeFanTrioState extends State<HomeFanTrio>
               setState(() => _position = _dragStartPosition + travelled);
             },
             onHorizontalDragEnd: (details) {
+              _dragging = false;
               if (shown.length < 3) return;
               final velocity = details.primaryVelocity ?? 0;
               final start = _dragStartPosition.round().toDouble();
@@ -333,6 +358,13 @@ class _HomeFanTrioState extends State<HomeFanTrio>
               _dragDistance = 0;
             },
             onHorizontalDragCancel: () {
+              // A tap also cancels this recogniser, without a drag
+              // ever starting. Springing back then would rotate the
+              // fan to the stale drag-start slot of some earlier
+              // swipe — the fan visibly jumping away from the card
+              // just tapped. Only a real, started drag springs back.
+              if (!_dragging) return;
+              _dragging = false;
               if (shown.length >= 3) {
                 _animateTo(_dragStartPosition.round().toDouble());
               }
@@ -382,7 +414,7 @@ class _FanEntrance extends StatelessWidget {
   }
 }
 
-class _FanCard extends StatelessWidget {
+class _FanCard extends StatefulWidget {
   final MultimediaItem item;
   final int index;
 
@@ -398,7 +430,13 @@ class _FanCard extends StatelessWidget {
   final bool focused;
   final bool reduceMotion;
   final HomeFanPosterBuilder? posterBuilder;
-  final VoidCallback onTap;
+
+  /// Opens [item] — the item bound at tap-down, not whatever item
+  /// this card happens to show by tap-up.
+  final ValueChanged<MultimediaItem> onTap;
+
+  /// Whether the fan was rotating when last built; read at tap-down.
+  final bool rotationInProgress;
   final ValueChanged<bool> onFocusChange;
 
   const _FanCard({
@@ -413,11 +451,33 @@ class _FanCard extends StatelessWidget {
     required this.reduceMotion,
     required this.posterBuilder,
     required this.onTap,
+    required this.rotationInProgress,
     required this.onFocusChange,
   });
 
   @override
+  State<_FanCard> createState() => _FanCardState();
+}
+
+class _FanCardState extends State<_FanCard> {
+  /// Identity captured at tap-down. A rotation (or a home refresh
+  /// swapping items) between down and up must not retarget the tap
+  /// to a different title.
+  MultimediaItem? _tapDownItem;
+  bool _tapDownDuringRotation = false;
+
+  @override
   Widget build(BuildContext context) {
+    final item = widget.item;
+    final index = widget.index;
+    final slot = widget.slot;
+    final angle = widget.angle;
+    final subtreeKey = widget.subtreeKey;
+    final showTitleOnCard = widget.showTitleOnCard;
+    final focused = widget.focused;
+    final reduceMotion = widget.reduceMotion;
+    final posterBuilder = widget.posterBuilder;
+    final onFocusChange = widget.onFocusChange;
     // 3.0.0 values, unchanged: 18 dp card radius, side tilt 0.10 rad,
     // centre tilt 0.02 rad (interpolated between slots by the fan).
     const radius = YumeDesign.cardRadius;
@@ -427,7 +487,7 @@ class _FanCard extends StatelessWidget {
         posterBuilder?.call(context, item) ??
         LayoutBuilder(
           builder: (context, constraints) {
-            return CachedNetworkImage(
+            return ArtworkImage(
               imageUrl: item.posterImageUrl,
               fit: BoxFit.cover,
               width: double.infinity,
@@ -438,9 +498,8 @@ class _FanCard extends StatelessWidget {
                 height: constraints.maxHeight,
                 sourceAspectRatio: ImageUtils.posterAspectRatio,
               ),
-              placeholder: (context, url) =>
-                  ShimmerPlaceholder(borderRadius: 18),
-              errorWidget: (context, url, error) => const ColoredBox(
+              placeholder: (context) => ShimmerPlaceholder(borderRadius: 18),
+              errorWidget: (context) => const ColoredBox(
                 color: YumeDesign.surfaceRaised,
                 child: Icon(
                   Icons.movie_outlined,
@@ -486,7 +545,23 @@ class _FanCard extends StatelessWidget {
                 child: Material(
                   color: Colors.transparent,
                   child: InkWell(
-                    onTap: onTap,
+                    onTapDown: (_) {
+                      _tapDownItem = widget.item;
+                      _tapDownDuringRotation = widget.rotationInProgress;
+                    },
+                    onTapCancel: () => _tapDownItem = null,
+                    onTap: () {
+                      final tapped = _tapDownItem ?? widget.item;
+                      final duringRotation = _tapDownDuringRotation;
+                      _tapDownItem = null;
+                      _tapDownDuringRotation = false;
+                      // Cards were moving when the finger landed: the
+                      // painted card and the hit card can disagree by
+                      // release, so this tap opens nothing. The next
+                      // tap, on a settled fan, opens exactly its card.
+                      if (duringRotation) return;
+                      widget.onTap(tapped);
+                    },
                     onFocusChange: onFocusChange,
                     borderRadius: radius,
                     focusColor: Colors.transparent,
@@ -503,7 +578,7 @@ class _FanCard extends StatelessWidget {
                             child: poster,
                           ),
                           // Rating chip, exactly as the 3.0.0 card.
-                          if (item.score != null)
+                          if (isDisplayableRating(item.score))
                             Positioned(
                               top: 10,
                               left: 10,
@@ -587,6 +662,7 @@ class _FanCard extends StatelessWidget {
   }
 
   String? _metaLine() {
+    final item = widget.item;
     final parts = <String>[];
     if (item.year != null) parts.add(item.year.toString());
     final minutes = item.duration;

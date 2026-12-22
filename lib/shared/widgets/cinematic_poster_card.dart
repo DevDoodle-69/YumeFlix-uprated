@@ -1,4 +1,5 @@
-import 'package:cached_network_image/cached_network_image.dart';
+import 'artwork_image.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -107,7 +108,7 @@ class CinematicPosterCard extends ConsumerWidget {
           tag: heroTag,
           child: ClipRRect(
             borderRadius: YumeDesign.cardRadius,
-            child: CachedNetworkImage(
+            child: ArtworkImage(
               imageUrl: imageUrl ?? '',
               fit: BoxFit.cover,
               width: double.infinity,
@@ -119,9 +120,9 @@ class CinematicPosterCard extends ConsumerWidget {
                     ? ImageUtils.posterAspectRatio
                     : ImageUtils.backdropAspectRatio,
               ),
-              placeholder: (context, url) =>
+              placeholder: (context) =>
                   ShimmerPlaceholder(borderRadius: YumeDesign.radiusCard),
-              errorWidget: (_, _, _) => ThumbnailErrorPlaceholder(label: title),
+              errorWidget: (context) => ThumbnailErrorPlaceholder(label: title),
             ),
           ),
         );
@@ -161,11 +162,13 @@ class CinematicPosterCard extends ConsumerWidget {
   }
 
   Widget? _chipsRow() {
-    if (rating == null && typeLabel == null) return null;
+    // 0.0 means unrated/unreleased, not a real score: no chip.
+    final showRating = isDisplayableRating(rating);
+    if (!showRating && typeLabel == null) return null;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        if (rating != null)
+        if (showRating)
           GlassChip.rating(rating!.toStringAsFixed(1))
         else
           const SizedBox.shrink(),

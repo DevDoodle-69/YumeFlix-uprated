@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:cached_network_image/cached_network_image.dart';
+import '../../../../shared/widgets/artwork_image.dart';
+
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:yumeflix/features/library/presentation/history_provider.dart';
@@ -341,11 +342,11 @@ class _ContinueWatchingCardState extends ConsumerState<ContinueWatchingCard> {
                   child: Container(
                     color: Theme.of(context).colorScheme.surfaceContainer,
                     child: bannerUrl != null
-                        ? CachedNetworkImage(
+                        ? ArtworkImage(
                             imageUrl: bannerUrl,
                             fit: BoxFit.cover,
-                            placeholder: (_, _) => const SizedBox.shrink(),
-                            errorWidget: (_, _, _) => const SizedBox.shrink(),
+                            placeholder: (context) => const SizedBox.shrink(),
+                            errorWidget: (context) => const SizedBox.shrink(),
                           )
                         : null,
                   ),

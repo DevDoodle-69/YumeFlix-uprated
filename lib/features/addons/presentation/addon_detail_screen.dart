@@ -411,7 +411,7 @@ class _AddonDetailScreenState extends ConsumerState<AddonDetailScreen> {
                                 Icons.calendar_today_rounded,
                                 year,
                               ),
-                            if (rating.isNotEmpty)
+                            if (isDisplayableRatingText(rating))
                               _buildIconInfo(
                                 context,
                                 Icons.star_rounded,
@@ -738,7 +738,7 @@ class _AddonDetailScreenState extends ConsumerState<AddonDetailScreen> {
                         Icons.calendar_today_rounded,
                         year,
                       ),
-                    if (rating.isNotEmpty)
+                    if (isDisplayableRatingText(rating))
                       _buildIconInfo(
                         context,
                         Icons.star_rounded,

@@ -1,8 +1,10 @@
 import 'dart:async';
+
+import '../../../../shared/widgets/artwork_image.dart';
+
 import 'dart:io';
 
 import 'package:background_downloader/background_downloader.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yumeflix/core/utils/image_fallbacks.dart';
@@ -263,7 +265,7 @@ class _GroupedDownloadTile extends ConsumerWidget {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
-              child: CachedNetworkImage(
+              child: ArtworkImage(
                 imageUrl:
                     AppImageFallbacks.poster(
                       firstItem.item.posterUrl,
@@ -273,7 +275,7 @@ class _GroupedDownloadTile extends ConsumerWidget {
                 width: 80,
                 height: 120,
                 fit: BoxFit.cover,
-                errorWidget: (context, url, error) => Container(
+                errorWidget: (context) => Container(
                   width: 80,
                   height: 120,
                   color: theme.dividerColor,
@@ -456,7 +458,7 @@ class _DownloadItemTile extends ConsumerWidget {
         // Poster
         ClipRRect(
           borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
-          child: CachedNetworkImage(
+          child: ArtworkImage(
             imageUrl:
                 AppImageFallbacks.poster(
                   item.item.posterUrl,
@@ -466,7 +468,7 @@ class _DownloadItemTile extends ConsumerWidget {
             width: 80,
             height: 120,
             fit: BoxFit.cover,
-            errorWidget: (context, url, error) => Container(
+            errorWidget: (context) => Container(
               width: 80,
               height: 120,
               color: theme.dividerColor,

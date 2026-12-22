@@ -15,6 +15,7 @@ import '../../../shared/widgets/text_input_dialog.dart';
 import '../../../core/router/app_router.dart';
 import '../../../shared/focus/app_focus.dart';
 import '../../../core/theme/design_tokens.dart';
+import '../../../shared/widgets/custom_bottom_nav.dart';
 import '../../../shared/widgets/glass_card.dart';
 import '../../../shared/widgets/section_header.dart';
 
@@ -347,7 +348,15 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
 
     if (state.installedPlugins.isEmpty) {
       return ListView(
-        padding: const EdgeInsets.all(LayoutConstants.spacingLg),
+        // Dock-aware bottom: on a short screen this card can reach
+        // the floating dock, and a flat spacingLg left its button
+        // half under the glass at max scroll.
+        padding: EdgeInsets.fromLTRB(
+          LayoutConstants.spacingLg,
+          LayoutConstants.spacingLg,
+          LayoutConstants.spacingLg,
+          CustomBottomNavBar.contentBottomPadding(context),
+        ),
         children: [
           const SizedBox(height: LayoutConstants.spacingLg),
           _FocusableCard(
@@ -406,8 +415,11 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
     }
 
     return ListView(
-      padding: const EdgeInsets.only(
-        bottom: 100,
+      // Dock-aware, not a flat 100: with a tall system nav inset
+      // (3-button bar) the dock's top edge sits above 100 dp, so
+      // the last rows stayed half under it at max scroll.
+      padding: EdgeInsets.only(
+        bottom: CustomBottomNavBar.contentBottomPadding(context),
         top: LayoutConstants.spacingMd,
       ),
       addAutomaticKeepAlives: false,
@@ -438,7 +450,15 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
 
     if (isEmpty) {
       return ListView(
-        padding: const EdgeInsets.all(LayoutConstants.spacingLg),
+        // Dock-aware bottom: on a short screen this card can reach
+        // the floating dock, and a flat spacingLg left its button
+        // half under the glass at max scroll.
+        padding: EdgeInsets.fromLTRB(
+          LayoutConstants.spacingLg,
+          LayoutConstants.spacingLg,
+          LayoutConstants.spacingLg,
+          CustomBottomNavBar.contentBottomPadding(context),
+        ),
         children: [
           const SizedBox(height: LayoutConstants.spacingLg),
           _FocusableCard(
@@ -497,8 +517,12 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
     }
 
     return ListView.builder(
-      padding: const EdgeInsets.only(
-        bottom: 100,
+      // Dock-aware, not a flat 100: with a tall system nav inset
+      // the dock's top edge sits above 100 dp, so the Add Repo row
+      // at the end of this list stayed half-hidden (and its tap
+      // eaten) under the dock at max scroll.
+      padding: EdgeInsets.only(
+        bottom: CustomBottomNavBar.contentBottomPadding(context),
         top: LayoutConstants.spacingMd,
       ),
       addAutomaticKeepAlives: false,

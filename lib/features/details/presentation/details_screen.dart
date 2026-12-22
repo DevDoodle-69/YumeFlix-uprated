@@ -1,4 +1,5 @@
-import 'package:cached_network_image/cached_network_image.dart';
+import '../../../shared/widgets/artwork_image.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -21,6 +22,7 @@ import '../../library/presentation/library_state.dart';
 import '../../player/domain/back_navigation.dart';
 import 'details_controller.dart';
 import 'playback_launcher.dart';
+import "widgets/details_collapsed_bar_fade.dart";
 import "widgets/details_layout_widgets.dart";
 import "widgets/details_desktop_hero.dart";
 import "widgets/premium_details_widgets.dart";
@@ -47,6 +49,24 @@ class DetailsScreen extends ConsumerStatefulWidget {
 class _DetailsScreenState extends ConsumerState<DetailsScreen> {
   bool _didTriggerAutoPlay = false;
   bool _didPrewarm = false;
+
+  /// Mobile scroll position, only to drive the dissolve strip under
+  /// the collapsed bar (see [DetailsCollapsedBarFade]). A notifier
+  /// so scrolling rebuilds the strip, not the whole page.
+  final ScrollController _mobileScrollController = ScrollController();
+  final ValueNotifier<double> _barFadeOpacity = ValueNotifier<double>(0);
+
+  void _onMobileScroll() {
+    if (!_mobileScrollController.hasClients) return;
+    final opacity = detailsBarFadeOpacity(
+      offset: _mobileScrollController.offset,
+      expandedHeight: LayoutConstants.detailsExpandedHeightMobile,
+      collapsedHeight: MediaQuery.paddingOf(context).top + kToolbarHeight,
+    );
+    if (opacity != _barFadeOpacity.value) {
+      _barFadeOpacity.value = opacity;
+    }
+  }
 
   /// One press, one pop: an echoed TV Back (or a double-tapped back arrow)
   /// during the exit transition used to pop this route and then the shell
@@ -94,11 +114,20 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
   @override
   void initState() {
     super.initState();
+    _mobileScrollController.addListener(_onMobileScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref
           .read(detailsControllerProvider(widget.item.url).notifier)
           .loadDetails(widget.item, autoPlay: widget.autoPlay);
     });
+  }
+
+  @override
+  void dispose() {
+    _mobileScrollController.removeListener(_onMobileScroll);
+    _mobileScrollController.dispose();
+    _barFadeOpacity.dispose();
+    super.dispose();
   }
 
   @override
@@ -176,193 +205,228 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
         bottomNavigationBar: selectedEpisodeCount == 0
             ? null
             : _buildEpisodeSelectionBar(context, selectedEpisodeCount),
-        body: CustomScrollView(
-          slivers: [
-            SliverAppBar(
-              pinned: true,
-              expandedHeight: LayoutConstants.detailsExpandedHeightMobile,
-              stretch: true,
-              // No bar, no band: the backdrop runs to the top edge and
-              // only the glass back/bookmark pills float over it. A
-              // scaffold-coloured pinned bar left a hard-edged dark
-              // strip over the artwork (and over scrolling content
-              // once collapsed).
-              backgroundColor: Colors.transparent,
-              elevation: 0,
-              scrolledUnderElevation: 0,
-              surfaceTintColor: Colors.transparent,
-              shadowColor: Colors.transparent,
-              flexibleSpace: FlexibleSpaceBar(
-                stretchModes: const [
-                  StretchMode.zoomBackground,
-                  StretchMode.blurBackground,
-                ],
-                background: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Hero(
-                      tag: 'banner_${item.url}',
-                      child: CachedNetworkImage(
-                        imageUrl:
-                            AppImageFallbacks.optional(item.bannerUrl) ??
-                            AppImageFallbacks.poster(
-                              item.posterUrl,
+        body: Stack(
+          children: [
+            CustomScrollView(
+              controller: _mobileScrollController,
+              slivers: [
+                SliverAppBar(
+                  pinned: true,
+                  expandedHeight: LayoutConstants.detailsExpandedHeightMobile,
+                  stretch: true,
+                  // Opaque canvas backing, hidden behind the backdrop
+                  // while expanded. It must not be transparent:
+                  // FlexibleSpaceBar fades its background (backdrop +
+                  // collapse wash) to zero over the last toolbar-height
+                  // of the collapse, so a transparent bar let section
+                  // headers ('Synopsis', 'Episodes') slide visibly
+                  // under/through the floating glass back/bookmark
+                  // circles, half-obscured. The canvas colour matches
+                  // the wash the backdrop melts into, so the handover
+                  // is seamless and no strip shows over the artwork;
+                  // the dissolve strip below the bar (Stack overlay)
+                  // softens the bar's bottom edge over scrolling
+                  // content.
+                  backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+                  elevation: 0,
+                  scrolledUnderElevation: 0,
+                  surfaceTintColor: Colors.transparent,
+                  shadowColor: Colors.transparent,
+                  flexibleSpace: FlexibleSpaceBar(
+                    stretchModes: const [
+                      StretchMode.zoomBackground,
+                      StretchMode.blurBackground,
+                    ],
+                    background: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Hero(
+                          tag: 'banner_${item.url}',
+                          child: ArtworkImage(
+                            imageUrl:
+                                AppImageFallbacks.optional(item.bannerUrl) ??
+                                AppImageFallbacks.poster(
+                                  item.posterUrl,
+                                  label: item.title,
+                                ) ??
+                                '',
+                            fit: BoxFit.cover,
+                            alignment: Alignment.topCenter,
+                            // Bound decoded bitmap; plugin backdrops are often at
+                            // source resolution. Without this, 4K-source posters
+                            // burn ~33 MB per detail page.
+                            //
+                            // The box is the window width by the sliver's expanded
+                            // extent — the same constant handed to `expandedHeight`
+                            // above, which is what FlexibleSpaceBar lays the
+                            // background out at (`settings.maxExtent`). Not read
+                            // from a LayoutBuilder here on purpose: with
+                            // StretchMode.zoomBackground the background grows with
+                            // an overscroll bounce, so constraints here change every
+                            // frame of the stretch and the decode bound would churn
+                            // the image cache with them.
+                            memCacheWidth: ImageUtils.coverDecodeWidth(
+                              context,
+                              width: MediaQuery.sizeOf(context).width,
+                              height:
+                                  LayoutConstants.detailsExpandedHeightMobile,
+                              sourceAspectRatio: ImageUtils.backdropAspectRatio,
+                            ),
+                            // Coherent shimmer in canvas tones while the
+                            // backdrop loads, not a flat divider-colour
+                            // slab that read as an empty black hero.
+                            placeholder: (context) =>
+                                ShimmerPlaceholder(borderRadius: 0),
+                            errorWidget: (context) => ThumbnailErrorPlaceholder(
                               label: item.title,
-                            ) ??
-                            '',
-                        fit: BoxFit.cover,
-                        alignment: Alignment.topCenter,
-                        // Bound decoded bitmap; plugin backdrops are often at
-                        // source resolution. Without this, 4K-source posters
-                        // burn ~33 MB per detail page.
-                        //
-                        // The box is the window width by the sliver's expanded
-                        // extent — the same constant handed to `expandedHeight`
-                        // above, which is what FlexibleSpaceBar lays the
-                        // background out at (`settings.maxExtent`). Not read
-                        // from a LayoutBuilder here on purpose: with
-                        // StretchMode.zoomBackground the background grows with
-                        // an overscroll bounce, so constraints here change every
-                        // frame of the stretch and the decode bound would churn
-                        // the image cache with them.
-                        memCacheWidth: ImageUtils.coverDecodeWidth(
-                          context,
-                          width: MediaQuery.sizeOf(context).width,
-                          height: LayoutConstants.detailsExpandedHeightMobile,
-                          sourceAspectRatio: ImageUtils.backdropAspectRatio,
-                        ),
-                        fadeInDuration: const Duration(milliseconds: 300),
-                        // Coherent shimmer in canvas tones while the
-                        // backdrop loads, not a flat divider-colour
-                        // slab that read as an empty black hero.
-                        placeholder: (context, url) =>
-                            ShimmerPlaceholder(borderRadius: 0),
-                        errorWidget: (_, _, _) => ThumbnailErrorPlaceholder(
-                          label: item.title,
-                          isBackdrop: true,
-                        ),
-                      ),
-                    ),
-                    // Top shade so the glass back/bookmark pills read over
-                    // bright artwork, then the backdrop melts into the
-                    // canvas (dark) / scaffold (light) with no seam.
-                    if (Theme.of(context).brightness == Brightness.dark) ...[
-                      // Bottom melt first, then a feathered top shade
-                      // confined to the pill strip: stretching the top
-                      // scrim over the full hero darkened the whole
-                      // top third into a visible band.
-                      const DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: YumeDesign.heroBottomScrim,
-                        ),
-                      ),
-                      const Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        height: 168,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: YumeDesign.heroTopScrim,
+                              isBackdrop: true,
+                            ),
                           ),
                         ),
-                      ),
-                    ] else
-                      Container(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.black.withValues(alpha: 0.18),
-                              Colors.transparent,
-                              Colors.black.withValues(alpha: 0.35),
-                              Theme.of(context).scaffoldBackgroundColor,
-                            ],
-                            stops: const [0.0, 0.28, 0.8, 1.0],
+                        // Top shade so the glass back/bookmark pills read over
+                        // bright artwork, then the backdrop melts into the
+                        // canvas (dark) / scaffold (light) with no seam.
+                        if (Theme.of(context).brightness ==
+                            Brightness.dark) ...[
+                          // Bottom melt first, then a feathered top shade
+                          // confined to the pill strip: stretching the top
+                          // scrim over the full hero darkened the whole
+                          // top third into a visible band.
+                          const DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: YumeDesign.heroBottomScrim,
+                            ),
                           ),
+                          const Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            height: 168,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: YumeDesign.heroTopScrim,
+                              ),
+                            ),
+                          ),
+                        ] else
+                          Container(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.black.withValues(alpha: 0.18),
+                                  Colors.transparent,
+                                  Colors.black.withValues(alpha: 0.35),
+                                  Theme.of(context).scaffoldBackgroundColor,
+                                ],
+                                stops: const [0.0, 0.28, 0.8, 1.0],
+                              ),
+                            ),
+                          ),
+                        // Collapse fade: as the hero shrinks to the pinned
+                        // toolbar, wash the backdrop out to the canvas so
+                        // the remaining strip is not a hard-edged slice of
+                        // artwork behind the pills. A canvas-coloured
+                        // overlay (not Opacity) keeps this a plain fill.
+                        Builder(
+                          builder: (context) {
+                            final settings = context
+                                .dependOnInheritedWidgetOfExactType<
+                                  FlexibleSpaceBarSettings
+                                >();
+                            if (settings == null) {
+                              return const SizedBox.shrink();
+                            }
+                            final span =
+                                settings.maxExtent - settings.minExtent;
+                            final t = span <= 0
+                                ? 1.0
+                                : ((settings.currentExtent -
+                                              settings.minExtent) /
+                                          span)
+                                      .clamp(0.0, 1.0);
+                            final wash = (1 - ((t - 0.12) / 0.88)).clamp(
+                              0.0,
+                              1.0,
+                            );
+                            if (wash <= 0) return const SizedBox.shrink();
+                            return ColoredBox(
+                              color: Theme.of(context).scaffoldBackgroundColor
+                                  .withValues(alpha: wash),
+                            );
+                          },
                         ),
-                      ),
-                    // Collapse fade: as the hero shrinks to the pinned
-                    // toolbar, wash the backdrop out to the canvas so
-                    // the remaining strip is not a hard-edged slice of
-                    // artwork behind the pills. A canvas-coloured
-                    // overlay (not Opacity) keeps this a plain fill.
-                    Builder(
-                      builder: (context) {
-                        final settings = context
-                            .dependOnInheritedWidgetOfExactType<
-                              FlexibleSpaceBarSettings
-                            >();
-                        if (settings == null) {
-                          return const SizedBox.shrink();
-                        }
-                        final span = settings.maxExtent - settings.minExtent;
-                        final t = span <= 0
-                            ? 1.0
-                            : ((settings.currentExtent - settings.minExtent) /
-                                      span)
-                                  .clamp(0.0, 1.0);
-                        final wash = (1 - ((t - 0.12) / 0.88)).clamp(0.0, 1.0);
-                        if (wash <= 0) return const SizedBox.shrink();
-                        return ColoredBox(
-                          color: Theme.of(context).scaffoldBackgroundColor
-                              .withValues(alpha: wash),
-                        );
-                      },
+                      ],
                     ),
-                  ],
-                ),
-              ),
-              // Mobile: back/bookmark excluded from D-pad traversal.
-              // Users navigate back via hardware Back key on TV remotes.
-              leading: Focus(
-                descendantsAreTraversable: false,
-                child: Padding(
-                  // 12 dp left, matching the bookmark's 12 dp right
-                  // gap; 7+42+7 fills the 56 dp bar exactly.
-                  padding: const EdgeInsets.fromLTRB(12, 7, 0, 7),
-                  child: GlassIconButton(
-                    onArtwork: true,
-                    icon: Icons.arrow_back_rounded,
-                    tooltip: MaterialLocalizations.of(context)
-                        .backButtonTooltip,
-                    onTap: _popOnce,
                   ),
-                ),
-              ),
-              actions: [
-                if (!isTv)
-                  Focus(
+                  // Mobile: back/bookmark excluded from D-pad traversal.
+                  // Users navigate back via hardware Back key on TV remotes.
+                  leading: Focus(
                     descendantsAreTraversable: false,
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 7),
+                      // 12 dp left, matching the bookmark's 12 dp right
+                      // gap; 7+42+7 fills the 56 dp bar exactly.
+                      padding: const EdgeInsets.fromLTRB(12, 7, 0, 7),
                       child: GlassIconButton(
                         onArtwork: true,
-                        icon: isBookmarked
-                            ? Icons.bookmark_rounded
-                            : Icons.bookmark_border_rounded,
-                        highlighted: isBookmarked,
-                        onTap: () {
-                          if (isBookmarked) {
-                            libraryNotifier.removeItem(item.url);
-                          } else {
-                            libraryNotifier.addItem(item);
-                          }
-                        },
+                        icon: Icons.arrow_back_rounded,
+                        tooltip: MaterialLocalizations.of(context)
+                            .backButtonTooltip,
+                        onTap: _popOnce,
                       ),
                     ),
                   ),
-                if (!isTv) const SizedBox(width: 12),
+                  actions: [
+                    if (!isTv)
+                      Focus(
+                        descendantsAreTraversable: false,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 7),
+                          child: GlassIconButton(
+                            onArtwork: true,
+                            icon: isBookmarked
+                                ? Icons.bookmark_rounded
+                                : Icons.bookmark_border_rounded,
+                            highlighted: isBookmarked,
+                            onTap: () {
+                              if (isBookmarked) {
+                                libraryNotifier.removeItem(item.url);
+                              } else {
+                                libraryNotifier.addItem(item);
+                              }
+                            },
+                          ),
+                        ),
+                      ),
+                    if (!isTv) const SizedBox(width: 12),
+                  ],
+                ),
+                ..._buildMobileSlivers(
+                  context,
+                  item,
+                  details,
+                  detailsAsync,
+                  isMovie,
+                  l10n,
+                ),
               ],
             ),
-            ..._buildMobileSlivers(
-              context,
-              item,
-              details,
-              detailsAsync,
-              isMovie,
-              l10n,
+            // Dissolve strip under the collapsed bar: section headers
+            // fade into the canvas before reaching the floating
+            // circles. Painted over the scroll view but below the
+            // bar's bottom edge, so it never washes the buttons.
+            Positioned(
+              top: MediaQuery.paddingOf(context).top + kToolbarHeight,
+              left: 0,
+              right: 0,
+              child: ValueListenableBuilder<double>(
+                valueListenable: _barFadeOpacity,
+                builder: (context, opacity, _) => DetailsCollapsedBarFade(
+                  opacity: opacity,
+                  color: Theme.of(context).scaffoldBackgroundColor,
+                ),
+              ),
             ),
           ],
         ),
@@ -742,7 +806,7 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                       ),
                       child: ClipRRect(
                         borderRadius: YumeDesign.cardRadius,
-                        child: CachedNetworkImage(
+                        child: ArtworkImage(
                           imageUrl:
                               AppImageFallbacks.poster(
                                 item.posterUrl,
@@ -752,13 +816,12 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                           width: 100,
                           height: 150,
                           fit: BoxFit.cover,
-                          fadeInDuration: const Duration(milliseconds: 300),
-                          placeholder: (_, _) => ShimmerPlaceholder(
+                          placeholder: (context) => ShimmerPlaceholder(
                             width: 100,
                             height: 150,
                             borderRadius: 0,
                           ),
-                          errorWidget: (_, _, _) =>
+                          errorWidget: (context) =>
                               ThumbnailErrorPlaceholder(label: item.title),
                         ),
                       ),
@@ -781,17 +844,14 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                           // loaded. The real title is always readable;
                           // the logo cross-fades in over it.
                           child: item.logoUrl != null
-                              ? CachedNetworkImage(
+                              ? ArtworkImage(
                                   imageUrl: item.logoUrl!,
                                   height: 50,
                                   fit: BoxFit.contain,
                                   alignment: Alignment.centerLeft,
-                                  fadeInDuration: const Duration(
-                                    milliseconds: 300,
-                                  ),
-                                  placeholder: (_, _) =>
+                                  placeholder: (context) =>
                                       _mobileTitle(context, item.title),
-                                  errorWidget: (_, _, _) =>
+                                  errorWidget: (context) =>
                                       _mobileTitle(context, item.title),
                                 )
                               : _mobileTitle(context, item.title),

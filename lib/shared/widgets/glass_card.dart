@@ -28,6 +28,18 @@ import '../focus/app_focus.dart';
 /// * [GlassCard] — a glass panel over artwork.
 /// * [GlassChip] — the single chip language: icon + label in a pill.
 /// * [GlassIconButton] — the single round icon-button language.
+/// Whether a rating is worth showing. Providers report an unrated /
+/// unreleased title as 0.0 (or omit the score), and a "star 0.0" chip
+/// reads as a real, terrible rating — so null, zero, negative and
+/// non-finite ratings render no chip anywhere.
+bool isDisplayableRating(double? rating) =>
+    rating != null && rating.isFinite && rating > 0;
+
+/// String form of [isDisplayableRating] for providers that carry the
+/// rating as text (e.g. an add-on's `imdbRating: "0.0"`).
+bool isDisplayableRatingText(String? rating) =>
+    isDisplayableRating(double.tryParse(rating?.trim() ?? ''));
+
 enum GlassQuality {
   /// BackdropFilter blur at a static sigma.
   real,
@@ -278,13 +290,18 @@ class GlassChip extends StatelessWidget {
   }
 
   /// A rating chip: white star + value, e.g. "8.4", in neutral glass.
-  /// No amber, no coloured badge.
+  /// No amber, no coloured badge. A non-positive / unparseable value
+  /// renders nothing (see [isDisplayableRating]) — the central guard,
+  /// so no call site can show "star 0.0" by forgetting its own check.
   factory GlassChip.rating(String value, {Key? key}) {
     return GlassChip(key: key, label: value, icon: Icons.star_rounded);
   }
 
   @override
   Widget build(BuildContext context) {
+    if (icon == Icons.star_rounded && !isDisplayableRatingText(label)) {
+      return const SizedBox.shrink();
+    }
     final tint = accent ?? Colors.white;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return GlassSurface(

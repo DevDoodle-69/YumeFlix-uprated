@@ -730,7 +730,7 @@ class _ExploreCarouselState extends ConsumerState<ExploreCarousel>
           spacing: 8.0,
           runSpacing: 8.0,
           children: [
-            if (movie.score != null)
+            if (isDisplayableRating(movie.score))
               GlassChip.rating(movie.score!.toStringAsFixed(1)),
             if (provider != null && provider.isNotEmpty) ...[
               _buildMiniBadge(

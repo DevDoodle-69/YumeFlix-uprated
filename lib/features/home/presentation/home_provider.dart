@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../../../core/domain/entity/multimedia_item.dart';
+import '../../../../core/extensions/default_extension_selector.dart';
 import '../../../../core/extensions/extension_manager.dart';
 import '../../../../core/storage/storage_service.dart';
 import '../../../../core/extensions/base_provider.dart';
@@ -19,6 +21,15 @@ class HomeData extends _$HomeData {
   /// lands on top of the grid the user is already looking at.
   int _fetchToken = 0;
 
+  /// Home rows already fetched while probing fallback candidates,
+  /// keyed by provider package. Switching the active provider to the
+  /// working candidate rebuilds this notifier; without this the new
+  /// provider's home would be fetched a second time (and could even
+  /// answer empty on the retry, re-entering the fallback). Consumed
+  /// by the first fetch for that provider.
+  String? _prefetchedProviderId;
+  Map<String, List<MultimediaItem>>? _prefetchedItems;
+
   @override
   HomeState build() {
     _fetchToken++;
@@ -29,6 +40,11 @@ class HomeData extends _$HomeData {
 
     // Start initial fetch
     Future.microtask(() => fetch());
+    final prefetched = _prefetchedItems;
+    if (prefetched != null &&
+        _prefetchedProviderId == activeProvider.packageName) {
+      return HomeSuccess(prefetched);
+    }
     return const HomeLoading();
   }
 
@@ -42,12 +58,37 @@ class HomeData extends _$HomeData {
       return;
     }
 
+    // Rows probed during a fallback switch are used as-is, once.
+    final prefetched = _prefetchedItems;
+    if (prefetched != null &&
+        _prefetchedProviderId == activeProvider.packageName) {
+      _prefetchedItems = null;
+      _prefetchedProviderId = null;
+      state = HomeSuccess(prefetched);
+      return;
+    }
+
     // No reachability probe runs ahead of this: the request is the only honest
     // signal, it reports its own failure a moment later, and a hardcoded public
     // resolver is simply unreachable on networks that block one.
     try {
       final items = await activeProvider.getHome();
       if (!_isCurrent(token)) return;
+      if (shouldAutoFallbackHome(
+        selectionIsAutomatic: ref
+            .read(activeProviderProvider.notifier)
+            .selectionIsAutomatic,
+        contentIsEmpty: homeContentIsEmpty(items),
+      )) {
+        final switched = await _tryFallbackProviders(
+          token,
+          from: activeProvider,
+        );
+        // A switch rebuilds this notifier (new active provider), which
+        // retires this fetch and loads the prefetched rows; only an
+        // exhausted fallback falls through to the honest empty state.
+        if (switched || !_isCurrent(token)) return;
+      }
       state = HomeSuccess(items);
     } catch (e) {
       if (!_isCurrent(token)) return;
@@ -55,6 +96,58 @@ class HomeData extends _$HomeData {
       // a raw exception string, which is all the probe used to buy us.
       state = _looksOffline(e) ? const HomeOffline() : HomeError(e.toString());
     }
+  }
+
+  /// The automatically chosen provider answered with no home rows:
+  /// probe up to three other installed providers (All-in-one first)
+  /// and switch to — and remember — the first that returns content.
+  /// Bounded and one-shot per fetch: candidates are tried once each,
+  /// a switch only happens to a provider already proven non-empty
+  /// (its rows are prefetched, so the rebuild cannot re-enter this),
+  /// and when every candidate is empty or failing nothing changes —
+  /// the caller shows the original provider's empty state. A manual
+  /// selection never reaches here (see [shouldAutoFallbackHome]).
+  /// Returns true when a switch was made.
+  Future<bool> _tryFallbackProviders(
+    int token, {
+    required NovaFlixProvider from,
+  }) async {
+    final manager = ref.read(extensionManagerProvider.notifier);
+    final candidateIds = homeFallbackProviderIds(
+      ref
+          .read(extensionManagerProvider)
+          .map(
+            (provider) => (
+              packageName: provider.packageName,
+              name: provider.name,
+              isDebug: provider.isDebug,
+            ),
+          ),
+      currentProviderId: from.packageName,
+    );
+    for (final candidateId in candidateIds) {
+      final candidate = manager.getProvider(candidateId);
+      if (candidate == null) continue;
+      final Map<String, List<MultimediaItem>> items;
+      try {
+        items = await candidate.getHome();
+      } catch (_) {
+        continue; // A failing candidate is just another empty answer.
+      }
+      if (!_isCurrent(token)) return false;
+      // The user switched providers while we probed: their pick wins.
+      if (ref.read(activeProviderProvider)?.packageName != from.packageName) {
+        return false;
+      }
+      if (homeContentIsEmpty(items)) continue;
+      _prefetchedProviderId = candidate.packageName;
+      _prefetchedItems = items;
+      await ref
+          .read(activeProviderProvider.notifier)
+          .set(candidate, automatic: true);
+      return true;
+    }
+    return false;
   }
 
   /// False once this fetch has been superseded, or once the provider has been

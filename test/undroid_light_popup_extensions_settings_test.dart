@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yumeflix/core/extensions/base_provider.dart';
 import 'package:yumeflix/core/extensions/extension_manager.dart';
 import 'package:yumeflix/core/extensions/models/extension_plugin.dart';
+import 'package:yumeflix/core/extensions/models/extension_repository.dart';
+import 'package:yumeflix/features/details/presentation/widgets/details_collapsed_bar_fade.dart';
+import 'package:yumeflix/shared/widgets/custom_bottom_nav.dart';
 import 'package:yumeflix/core/storage/settings_repository.dart';
 import 'package:yumeflix/core/storage/storage_service.dart';
 import 'package:yumeflix/core/theme/app_theme.dart';
@@ -386,6 +388,10 @@ void main() {
           (box.decoration as BoxDecoration).gradient! as LinearGradient;
       expect(gradient.colors.first.a, 1);
       expect(gradient.colors.last.a, 0);
+      // Opaque plateau, not a bare ramp: the 32 dp ramp left row
+      // text half-visible under the title. First ~45% fully opaque.
+      expect(gradient.stops, [0.0, 0.45, 1.0]);
+      expect(gradient.colors[1].a, 1);
       expect(
         find.ancestor(of: fade, matching: find.byType(IgnorePointer)),
         findsWidgets,
@@ -393,7 +399,193 @@ void main() {
       // It hugs the top of the body, directly under the sticky bar.
       final listTop = tester.getTopLeft(find.byType(ListView)).dy;
       expect(tester.getTopLeft(fade).dy, listTop);
-      expect(tester.getSize(fade).height, 32);
+      expect(tester.getSize(fade).height, 56);
+      // The bar itself is opaque now (body-top colour), so nothing
+      // scrolls readable under the Settings title.
+      final appBar = tester.widget<AppBar>(find.byType(AppBar));
+      expect(appBar.backgroundColor, isNot(Colors.transparent));
+      expect(appBar.backgroundColor!.a, 1);
+      // At rest the fade is off — the first group title sits inside
+      // the fade zone and must not be washed. Scrolling turns it on.
+      Opacity fadeOpacity() => tester.widget<Opacity>(
+        find.ancestor(of: fade, matching: find.byType(Opacity)).first,
+      );
+      expect(fadeOpacity().opacity, 0);
+      await tester.drag(find.byType(ListView), const Offset(0, -300));
+      await tester.pumpAndSettle();
+      expect(fadeOpacity().opacity, 1);
+    });
+  });
+
+  group('layout fixes: status backdrop, details fade, dock clearance', () {
+    test('status icons are light over hero artwork in both themes', () {
+      // Light theme + hero at top: light icons (dark ones vanished
+      // on the hero gradient); scrolled past / no hero: dark icons.
+      expect(
+        AppTheme.systemOverlayStyleForBackdrop(
+          Brightness.light,
+          overHeroArtwork: true,
+        ).statusBarIconBrightness,
+        Brightness.light,
+      );
+      expect(
+        AppTheme.systemOverlayStyleForBackdrop(
+          Brightness.light,
+          overHeroArtwork: false,
+        ).statusBarIconBrightness,
+        Brightness.dark,
+      );
+      // Dark theme unchanged either way.
+      for (final overHero in [true, false]) {
+        expect(
+          AppTheme.systemOverlayStyleForBackdrop(
+            Brightness.dark,
+            overHeroArtwork: overHero,
+          ).statusBarIconBrightness,
+          Brightness.light,
+        );
+      }
+    });
+
+    test('details bar fade ramps in only as collapse completes', () {
+      double opacity(double offset) => detailsBarFadeOpacity(
+        offset: offset,
+        expandedHeight: 400,
+        collapsedHeight: 80,
+      );
+      expect(opacity(0), 0, reason: 'hero expanded: no wash over artwork');
+      expect(opacity(292), 0, reason: 'collapse end is 320; ramp is last 28');
+      expect(opacity(306), closeTo(0.5, 0.001));
+      expect(opacity(320), 1, reason: 'collapsed: fully dissolving');
+      expect(opacity(900), 1, reason: 'stays on while content scrolls under');
+    });
+
+    testWidgets('details fade strip paints canvas-to-transparent', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Stack(
+              children: [
+                Positioned(
+                  top: 80,
+                  left: 0,
+                  right: 0,
+                  child: DetailsCollapsedBarFade(
+                    opacity: 1,
+                    color: Color(0xFF101010),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      final fade = find.byKey(const ValueKey('details-collapsed-bar-fade'));
+      expect(fade, findsOneWidget);
+      expect(tester.getSize(fade).height, DetailsCollapsedBarFade.height);
+      final gradient =
+          (tester.widget<DecoratedBox>(fade).decoration as BoxDecoration)
+                  .gradient!
+              as LinearGradient;
+      expect(gradient.colors.first.a, 1);
+      expect(gradient.colors.last.a, 0);
+    });
+
+    testWidgets('Add Repo clears the dock at max scroll', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      // Shell-like MediaQuery: system nav inset 48 (3-button bar)
+      // puts the dock top 102 dp above the screen bottom, and the
+      // shell injects system + reserved (150) as bottom padding.
+      // The old flat 100 dp list padding left Add Repo half under
+      // the dock in exactly this configuration.
+      const dockTopFromBottom = 102.0;
+      final repos = [
+        for (var i = 0; i < 8; i++)
+          ExtensionRepository(
+            name: 'Repo $i',
+            url: 'https://example.com/repo$i.json',
+            pluginLists: const [],
+          ),
+      ];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            extensionsControllerProvider.overrideWith(
+              () => _FakeExtensionsController(
+                ExtensionsSuccess(
+                  installedPlugins: const [],
+                  repositories: repos,
+                  availablePlugins: const {},
+                  availableUpdates: const {},
+                ),
+              ),
+            ),
+            extensionManagerProvider.overrideWith(
+              () => _FakeExtensionManager(),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.createLightTheme(null),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('en'),
+            home: Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  padding: const EdgeInsets.only(bottom: 150),
+                  viewPadding: const EdgeInsets.only(bottom: 150),
+                ),
+                child: const ExtensionsScreen(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Repositories'));
+      await tester.pumpAndSettle();
+
+      // The repositories list carries dock-aware bottom padding.
+      final list = tester.widget<ListView>(
+        find
+            .descendant(
+              of: find.byType(TabBarView),
+              matching: find.byType(ListView),
+            )
+            .last,
+      );
+      expect(
+        (list.padding! as EdgeInsets).bottom,
+        greaterThan(dockTopFromBottom),
+        reason: 'padding must exceed the dock top edge, not a flat 100',
+      );
+      expect(
+        (list.padding! as EdgeInsets).bottom,
+        150 + 24, // contentBottomPadding: injected padding + breathing room
+      );
+      expect(CustomBottomNavBar.height, 62);
+
+      await tester.scrollUntilVisible(
+        find.text('Add Repo'),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(TabBarView),
+              matching: find.byType(Scrollable),
+            )
+            .last,
+      );
+      await tester.pumpAndSettle();
+      // Fully above the dock zone, so visible and tappable.
+      expect(
+        tester.getBottomLeft(find.text('Add Repo')).dy,
+        lessThan(800 - dockTopFromBottom),
+      );
     });
   });
 

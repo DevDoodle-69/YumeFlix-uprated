@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import '../../../../shared/widgets/artwork_image.dart';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:yumeflix/core/domain/entity/multimedia_item.dart';
@@ -81,7 +83,7 @@ class MetadataBar extends ConsumerWidget {
             borderRadius: YumeDesign.radiusPill,
           ),
 
-        if (item.score != null)
+        if (isDisplayableRating(item.score))
           _buildIconInfo(
             context,
             Icons.star_rounded,
@@ -416,11 +418,11 @@ class TrailersSection extends StatelessWidget {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        CachedNetworkImage(
+                        ArtworkImage(
                           imageUrl:
                               "https://img.youtube.com/vi/${_extractYoutubeId(trailer.url)}/mqdefault.jpg",
                           fit: BoxFit.cover,
-                          errorWidget: (_, _, _) =>
+                          errorWidget: (context) =>
                               const Center(child: Icon(Icons.movie_rounded)),
                         ),
                         const DecoratedBox(
