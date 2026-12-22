@@ -1,9 +1,12 @@
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
+
+import '../../../../core/theme/design_tokens.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/explore_language_provider.dart';
+import '../../../../shared/widgets/glass_card.dart';
 
 class LanguageSelectorDialog extends ConsumerWidget {
   const LanguageSelectorDialog({super.key});
@@ -14,8 +17,7 @@ class LanguageSelectorDialog extends ConsumerWidget {
     final languages = ref.watch(languageListProvider);
     final currentLang = ref.watch(languageProvider);
 
-    return BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+    return GlassBackdrop(
       child: Dialog(
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.all(20),
@@ -24,7 +26,7 @@ class LanguageSelectorDialog extends ConsumerWidget {
           constraints: const BoxConstraints(maxHeight: 600, maxWidth: 500),
           decoration: BoxDecoration(
             color: theme.colorScheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: YumeDesign.panelRadius,
             border: Border.all(color: theme.dividerColor, width: 1),
             boxShadow: [
               BoxShadow(
@@ -94,7 +96,7 @@ class LanguageSelectorDialog extends ConsumerWidget {
                               .setLanguage(lang.code);
                           Navigator.of(context).pop();
                         },
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: YumeDesign.cardRadius,
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           decoration: BoxDecoration(
@@ -103,7 +105,7 @@ class LanguageSelectorDialog extends ConsumerWidget {
                                     alpha: 0.2,
                                   )
                                 : theme.colorScheme.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(16),
+                            borderRadius: YumeDesign.cardRadius,
                             border: Border.all(
                               color: isSelected
                                   ? theme.colorScheme.primary

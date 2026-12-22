@@ -105,36 +105,29 @@ class _SearchScopeSwitcherState extends State<SearchScopeSwitcher> {
       width: 310,
       height: widget.height,
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(
-          alpha: 0.25,
-        ),
-        borderRadius: BorderRadius.circular(widget.height / 2),
+        color: theme.colorScheme.onSurface.withValues(alpha: 0.06),
+        borderRadius: YumeDesign.pillRadius,
         border: Border.all(
-          color: theme.colorScheme.onSurface.withValues(alpha: 0.08),
+          color: isDark
+              ? YumeDesign.glassBorder
+              : theme.colorScheme.outlineVariant,
         ),
       ),
       child: Stack(
         children: [
           // Sliding indicator pill
           AnimatedAlign(
-            duration: const Duration(milliseconds: 350),
-            curve: Curves.easeOutBack,
+            duration: YumeDesign.durationMedium,
+            curve: YumeDesign.curveEmphasized,
             alignment: isLive ? Alignment.centerRight : Alignment.centerLeft,
             child: FractionallySizedBox(
               widthFactor: 0.5,
               child: Container(
                 margin: const EdgeInsets.all(2),
-                decoration: BoxDecoration(
-                  // 2.7.0: flat muted accent fill — no gradient, no shadow.
-                  color: YumeDesign.accent,
-                  borderRadius: BorderRadius.circular(innerRadius),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.25),
-                      blurRadius: 5,
-                      offset: const Offset(0, 1.5),
-                    ),
-                  ],
+                decoration: const BoxDecoration(
+                  // Flat muted accent fill — no gradient, no glow.
+                  color: YumeDesign.accentFill,
+                  borderRadius: YumeDesign.pillRadius,
                 ),
               ),
             ),
@@ -158,7 +151,13 @@ class _SearchScopeSwitcherState extends State<SearchScopeSwitcher> {
                         children: [
                           Transform.translate(
                             offset: const Offset(0, -1.5),
-                            child: const Icon(Icons.movie_rounded, size: 14),
+                            child: Icon(
+                              Icons.movie_rounded,
+                              size: 14,
+                              color: !isLive
+                                  ? theme.colorScheme.onPrimary
+                                  : unselectedTextColor,
+                            ),
                           ),
                           const SizedBox(width: 6),
                           // The pill is a fixed 310 dp wide, so each half has
@@ -174,7 +173,7 @@ class _SearchScopeSwitcherState extends State<SearchScopeSwitcher> {
                               style: TextStyle(
                                 fontFamily: nativeFont,
                                 fontSize: 13.0,
-                                fontWeight: FontWeight.w400,
+                                fontWeight: FontWeight.w600,
                                 color: !isLive
                                     ? theme.colorScheme.onPrimary
                                     : unselectedTextColor,
@@ -217,7 +216,7 @@ class _SearchScopeSwitcherState extends State<SearchScopeSwitcher> {
                               style: TextStyle(
                                 fontFamily: nativeFont,
                                 fontSize: 13.0,
-                                fontWeight: FontWeight.w400,
+                                fontWeight: FontWeight.w600,
                                 color: isLive
                                     ? theme.colorScheme.onPrimary
                                     : unselectedTextColor,
@@ -356,15 +355,18 @@ class _SearchHeaderBarState extends ConsumerState<SearchHeaderBar> {
             child: Material(
               key: const ValueKey('searchFlyout'),
               elevation: 8,
+              shadowColor: Colors.black.withValues(alpha: 0.38),
               clipBehavior: Clip.antiAlias,
-              color: theme.colorScheme.surface,
+              color: isDark
+                  ? YumeDesign.surfaceRaised
+                  : theme.colorScheme.surface,
               // The radius goes on the shape alone; Material asserts if it
-              // is given borderRadius and shape together.
+              // is given borderRadius and shape at once.
               shape: RoundedRectangleBorder(
-                borderRadius: YumeDesign.cardRadius,
+                borderRadius: YumeDesign.panelRadius,
                 side: BorderSide(
                   color: isDark
-                      ? Colors.white.withValues(alpha: 0.12)
+                      ? YumeDesign.glassBorder
                       : theme.colorScheme.outlineVariant,
                 ),
               ),
@@ -423,19 +425,28 @@ class _SearchHeaderBarState extends ConsumerState<SearchHeaderBar> {
                         }
                       },
                       behavior: HitTestBehavior.opaque,
-                      child: Container(
-                        key: _fieldKey,
-                        height: SearchHeaderBar.kFieldHeight,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(24),
-                          color: theme.colorScheme.surfaceContainerHighest
-                              .withValues(alpha: 0.3),
-                          border: Border.all(
-                            color: isDark
-                                ? Colors.white.withValues(alpha: 0.12)
-                                : theme.colorScheme.outlineVariant,
-                            width: 1.2,
+                      child: AnimatedBuilder(
+                        animation: widget.searchFocusNode,
+                        builder: (context, child) => Container(
+                          key: _fieldKey,
+                          height: SearchHeaderBar.kFieldHeight,
+                          decoration: BoxDecoration(
+                            borderRadius: YumeDesign.pillRadius,
+                            color: theme.colorScheme.onSurface.withValues(
+                              alpha: 0.06,
+                            ),
+                            border: Border.all(
+                              color: widget.searchFocusNode.hasFocus
+                                  ? (isDark
+                                        ? YumeDesign.accentLight
+                                        : theme.colorScheme.primary)
+                                  : (isDark
+                                        ? YumeDesign.glassBorder
+                                        : theme.colorScheme.outlineVariant),
+                              width: widget.searchFocusNode.hasFocus ? 1.5 : 1,
+                            ),
                           ),
+                          child: child,
                         ),
                         child: ValueListenableBuilder<TextEditingValue>(
                           valueListenable: widget.textController,

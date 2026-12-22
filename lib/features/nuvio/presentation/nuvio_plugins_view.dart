@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../../../core/theme/design_tokens.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -114,12 +117,21 @@ class _NuvioPluginsViewState extends ConsumerState<NuvioPluginsView> {
                         height: 40,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: cs.primaryContainer.withValues(alpha: 0.5),
-                          borderRadius: BorderRadius.circular(10),
+                          color: cs.primaryContainer,
+                          borderRadius: BorderRadius.circular(
+                            YumeDesign.radiusControl,
+                          ),
+                          border: Border.all(
+                            color: theme.brightness == Brightness.dark
+                                ? YumeDesign.hairline
+                                : Colors.transparent,
+                          ),
                         ),
                         child: Icon(
                           Icons.extension_outlined,
-                          color: cs.primary,
+                          color: theme.brightness == Brightness.dark
+                              ? YumeDesign.accentLight
+                              : cs.primary,
                           size: 22,
                         ),
                       ),
@@ -130,9 +142,10 @@ class _NuvioPluginsViewState extends ConsumerState<NuvioPluginsView> {
                           children: [
                             Text(
                               'Nuvio Scrapers',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                                color: cs.primary,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
                             const SizedBox(height: 2),
@@ -818,7 +831,7 @@ class _ScraperTileState extends ConsumerState<_ScraperTile> {
                 color: _testResult!.startsWith('Test failed')
                     ? cs.errorContainer.withValues(alpha: 0.4)
                     : cs.secondaryContainer.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: YumeDesign.pillRadius,
               ),
               child: Text(
                 _testResult!,
@@ -975,20 +988,29 @@ class _ScraperLogo extends StatelessWidget {
       height: 40,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: cs.primaryContainer.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(10),
+        color: cs.primaryContainer,
+        borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
+        border: Border.all(
+          color: Theme.of(context).brightness == Brightness.dark
+              ? YumeDesign.hairline
+              : Colors.transparent,
+        ),
       ),
       child: Text(
         letter,
-        style: Theme.of(context).textTheme.titleSmall
-            ?.copyWith(color: cs.primary, fontWeight: FontWeight.bold),
+        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+          color: Theme.of(context).brightness == Brightness.dark
+              ? YumeDesign.accentLight
+              : cs.primary,
+          fontWeight: FontWeight.w800,
+        ),
       ),
     );
 
     final logo = url;
     if (logo == null || logo.isEmpty) return fallback;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
       child: Image.network(
         logo,
         width: 40,
@@ -1013,7 +1035,7 @@ class _Badge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: YumeDesign.pillRadius,
         border: Border.all(color: color.withValues(alpha: 0.4)),
       ),
       child: Text(
@@ -1061,7 +1083,9 @@ class _FocusableRow extends StatefulWidget {
 class _FocusableRowState extends State<_FocusableRow> {
   /// Tighter than the 16 dp card so the two curves stay roughly concentric
   /// once the row is inset by the ring's width.
-  static const BorderRadius _radius = BorderRadius.all(Radius.circular(12));
+  static const BorderRadius _radius = BorderRadius.all(
+    Radius.circular(YumeDesign.radiusCardSmall),
+  );
 
   bool _isFocused = false;
 
@@ -1168,27 +1192,26 @@ class _FocusableCardState extends State<_FocusableCard> {
           if (!focused) _focusedRow = null;
         }),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
+          duration: YumeDesign.durationFast,
+          curve: YumeDesign.curveEmphasized,
           margin:
               widget.margin ?? const EdgeInsets.all(LayoutConstants.spacingMd),
           decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(16),
+            color: theme.brightness == Brightness.dark
+                ? YumeDesign.surface
+                : theme.colorScheme.surfaceContainerLow,
+            borderRadius: YumeDesign.panelRadius,
             border: Border.all(
-              color: highlight
-                  ? theme.colorScheme.primary
-                  : theme.dividerColor.withValues(alpha: 0.5),
-              width: highlight ? 2.0 : 1.0,
+              color: highlight && showFocusIndicator(context, true)
+                  ? AppFocus.ringColor(context)
+                  : (theme.brightness == Brightness.dark
+                        ? YumeDesign.glassBorder
+                        : theme.colorScheme.outlineVariant),
+              width: highlight && showFocusIndicator(context, true)
+                  ? AppFocus.ringWidth
+                  : 1.0,
             ),
-            boxShadow: highlight
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.35),
-                      blurRadius: 8,
-                      spreadRadius: 1,
-                    ),
-                  ]
-                : null,
+            boxShadow: YumeDesign.glassShadow(blur: 14, y: 6),
           ),
           clipBehavior: Clip.antiAlias,
           child: Material(color: Colors.transparent, child: widget.child),

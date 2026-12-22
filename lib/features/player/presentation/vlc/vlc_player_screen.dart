@@ -29,16 +29,13 @@ import '../../../../core/storage/history_repository.dart';
 import '../../../../core/storage/settings_repository.dart';
 import '../../../../core/utils/app_utils.dart';
 import '../../../../l10n/generated/app_localizations.dart';
+import '../../domain/back_navigation.dart';
 import '../../domain/episode_navigator.dart';
 import '../../../skip/data/skip_service.dart';
 import '../../domain/clear_key.dart';
 import '../../domain/playback_progress.dart';
 import '../../domain/buffered_ahead.dart';
 import '../../../../core/logger/app_logger.dart';
-import '../../../together/together_player_hook.dart';
-import '../../../together/together_provider.dart';
-import '../../../together/together_service.dart';
-import '../../../together/presentation/together_chat_panel.dart';
 import '../../domain/network_buffer.dart';
 import '../../domain/smoothness.dart';
 import '../../domain/track_memory.dart';
@@ -75,7 +72,6 @@ class VlcPlayerScreen extends ConsumerStatefulWidget {
     required this.videoUrl,
     this.episode,
     this.preloadedStreams,
-    this.initialPositionMs,
     super.key,
   });
 
@@ -85,13 +81,6 @@ class VlcPlayerScreen extends ConsumerStatefulWidget {
   final String videoUrl;
 
   final Episode? episode;
-
-  /// Where playback starts, in milliseconds, when the opener knows
-  /// better than the stored resume point — the Together guest
-  /// auto-open, which starts at the host's current live position
-  /// instead of 0 and seeking after. Null means "use the normal
-  /// resume lookup". Clamped to >= 0; the engine clamps the top end.
-  final int? initialPositionMs;
 
   /// Sources already aggregated by a source sheet. When present, no plugin
   /// call is made.
@@ -394,7 +383,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   bool _attemptIsTorrent = false;
 
   /// How long the current attempt has been running, and how long since the
-  /// position last moved. Together they are the watchdog's whole input.
+  /// position last moved. Between them they are the watchdog's whole input.
   ///
   /// Counted by the watchdog's own tick rather than off the wall clock: a
   /// clock correction mid-play - NTP, a television leaving standby - would
@@ -406,16 +395,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// fires once. Cleared the moment the position moves.
   StallAction _lastStallAction = StallAction.none;
   Timer? _watchdog;
-
-  /// Together watch party, when a room exists: the one small seam between
-  /// this screen and the room. Created in initState (a no-op while no room
-  /// exists), fed every engine tick from [_onPlaybackValue], disposed with
-  /// the screen. The engine, the failover and the chrome never know it is
-  /// there — see together_player_hook.dart.
-  TogetherPlayerHook? _togetherHook;
-
-  /// Whether the Together chat panel is open over the video.
-  bool _togetherChatOpen = false;
 
   /// The current attempt's [kFirstFrameDeadline], armed as it starts opening
   /// and gone with its first picture. See [_armFirstFrameDeadline].
@@ -547,6 +526,13 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// The source sheet's own context while it is open, so Back has something to
   /// close. Null whenever the video is the only thing on screen.
   BuildContext? _sheetContext;
+
+  /// One press, one pop. This route stays in the tree for its whole exit
+  /// transition, and a television can deliver one Back press twice (key
+  /// event plus `popRoute`) or the viewer can press again into a slow
+  /// transition; unlatched, each delivery popped another route - player,
+  /// details, then the shell, closing the app. See [LeaveOnceGuard].
+  final LeaveOnceGuard _leaveGuard = LeaveOnceGuard();
 
   /// Whether this session ever started the torrent engine, so teardown only
   /// stops something it actually started.
@@ -736,7 +722,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
           // --network-caching is output latency, not read-ahead: every
           // elementary stream has to accumulate this much before it emits
           // anything. That cost is invisible at startup, where all the streams
-          // fill together, and very visible afterwards - selecting a different
+          // fill in step, and very visible afterwards - selecting a different
           // audio or subtitle track starts a stream from empty, so the picture
           // carries on while the new track stays silent for exactly one
           // caching interval. Measured at 60s when this carried a buffer
@@ -785,32 +771,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     );
 
     _controller.addListener(_onPlaybackValue);
-    // Attached even when no room exists yet: a guest can join a room while
-    // already watching the title, and the hook picks the session up the
-    // moment it appears. Cheap when idle — attachMedia is a no-op then.
-    // _currentEpisode, not the raw _episode: a film's dummy S1 E1 episode
-    // must never become the room title, and a series opened without an
-    // explicit episode still resolves to the episode its URL names.
-    _togetherHook = TogetherPlayerHook(
-      service: ref.read(togetherServiceProvider),
-      controller: _controller,
-      media: togetherMediaIdentityFor(
-        item: widget.item,
-        episode: _currentEpisode,
-        // 2.11.0: a film has no episode, so its episode URL is the URL the
-        // player was opened with — without it the guest could not resolve
-        // the host's exact source for a film.
-        videoUrl: _videoUrl,
-      ),
-    );
-    _togetherHook!.attach();
-    // The single root-mounted orb reads its chat action from the service
-    // while this player is open (its Start action is registered by the
-    // hook itself). Cleared in dispose, with the hook.
-    ref.read(togetherServiceProvider).registerOrbOpenChatAction(() {
-      ref.read(togetherServiceProvider).markChatRead();
-      if (mounted) setState(() => _togetherChatOpen = true);
-    });
     _chrome = ChromeVisibilityController(
       isPlaying: () => _controller.value.isPlaying,
     );
@@ -935,10 +895,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       if (_disposed) return;
       _resolved = resolved;
       _publishPanelData();
-      // 2.11.0 Together guest controls (delimited): the host's chosen
-      // source is now known — report it to the room so the guest opens the
-      // SAME source (see [_reportTogetherSource]).
-      _reportTogetherSource();
       // The race is over. A pick from here on is held for the first open -
       // see [_pickSource].
       _pick = null;
@@ -974,15 +930,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       // From here the resume point belongs to the session rather than to the
       // stored history entry: every later attempt, failover or hand-picked,
       // starts from wherever playback actually got to.
-      //
-      // A Together guest open overrides it: the host's current live
-      // position (see [initialPositionMs]) beats this phone's stored
-      // resume point — a guest who once watched this title alone must
-      // still land where the host is now, not where they stopped alone.
-      final forcedStartMs = widget.initialPositionMs;
-      _resumePosition = forcedStartMs != null
-          ? Duration(milliseconds: forcedStartMs < 0 ? 0 : forcedStartMs)
-          : (_initialResume?.position ?? Duration.zero);
+      _resumePosition = _initialResume?.position ?? Duration.zero;
       // Per session. The hint belongs to the resume point resolved just above
       // and the reconnect budget to the media about to be opened; carrying
       // either forward offers a stale position or refuses to reconnect a feed
@@ -2483,7 +2431,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// What "the same media" means to the panel: the episode being played and
   /// the URL this session was launched from.
   ///
-  /// Both move together on an advance and neither moves on a re-resolve, a
+  /// Both move in step on an advance and neither moves on a re-resolve, a
   /// failover or a hand-picked source, which is exactly the distinction the
   /// keep-previous rule in [_publishPanelData] has to make.
   Object get _panelMedia => (_currentEpisode, _videoUrl);
@@ -2545,57 +2493,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     );
   }
 
-  // ---- 2.11.0 Together guest controls (delimited) ----
-  //
-  // Everything in this section is the guest side of a Together room:
-  // reporting the host's chosen source to the room, and refusing
-  // guest-only changes (episode, source, language, title) that the UI
-  // already hides. The UI gating lives in [build] (panel tabs, episode
-  // buttons, startup rows); the guards here are defence in depth, so a
-  // path that reaches these methods anyway — a keyboard shortcut, a
-  // stale callback — still cannot move a guest. Worker B owns the
-  // loading / transition state in this file; nothing below touches it.
-
-  /// Reports the stream source this player is actually playing to the
-  /// room, through the hook: the label of the resolved stream at
-  /// [_attemptIndex] (or the resolution's selected index before the first
-  /// attempt). The hook re-publishes the room identity with the source
-  /// when the host is live, so every guest learns the host's pick at once
-  /// and the auto-open coordinator re-opens them on it.
-  ///
-  /// Host only: a guest's own resolution is never reported — the guest's
-  /// identity comes from the host's state, and reporting the guest's
-  /// failover would overwrite it. Called when resolution completes (in
-  /// [_start]) and when the host hand-picks another source (in
-  /// [_pickSource]). Never on automatic failover: a failover stays local
-  /// to the phone that failed over, so one phone's dead source does not
-  /// make every guest reload.
-  void _reportTogetherSource() {
-    final hook = _togetherHook;
-    final resolved = _resolved;
-    if (hook == null || resolved == null) return;
-    // Host only: a guest's own resolution is never reported — the guest's
-    // identity comes from the host's state, and reporting the guest's
-    // failover would overwrite it.
-    if (hook.service.role != TogetherRole.host) return;
-    final streams = resolved.streams;
-    if (streams.isEmpty) return;
-    final index = _attemptIndex >= 0 && _attemptIndex < streams.length
-        ? _attemptIndex
-        : resolved.index;
-    if (index < 0 || index >= streams.length) return;
-    hook.updateSource(streams[index].source);
-  }
-
-  /// True while this viewer is a guest in a live room whose host is still
-  /// there. The guest may pause/play locally, change brightness/volume,
-  /// and chat — everything else (episode, source, language, title) is
-  /// host-only and is refused here as well as hidden in the UI.
-  bool get _togetherGuestLocked =>
-      _togetherHook?.guestControlsLocked ?? false;
-
-  // ---- end 2.11.0 Together guest controls ----
-
   /// Moves off a source that plays but plays badly - failover only reacts to
   /// outright failure.
   ///
@@ -2604,9 +2501,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// should walk the failover ladder like any other candidate.
   void _pickSource(int index, {required bool onTrial}) {
     if (_disposed) return;
-    // 2.11.0 guest controls: a guest never changes the server — the panel
-    // and the startup rows hide the choice, and this refuses it outright.
-    if (_togetherGuestLocked) return;
     // Before this resolve has opened anything there is nothing to switch away
     // from, so a pick is this resolve's choice: it ends the probe race if the
     // race is still running, and [_start] opens it either way. Recorded as
@@ -2641,11 +2535,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       _attemptRetries = 0;
     }
     unawaited(_openAttempt(index, startAt: at));
-    // 2.11.0 Together guest controls: the host's hand-picked source is
-    // reported to the room at once (the attempt index is already set —
-    // [_openAttempt] sets it synchronously before its first await), so
-    // every guest follows the pick.
-    _reportTogetherSource();
   }
 
   /// A row selected on the startup view.
@@ -2669,9 +2558,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   Future<void> _applyTorrentFile(TorrentFile picked) async {
     final resolved = _resolved;
     if (resolved == null || _disposed) return;
-    // 2.11.0 Together guest controls: picking a different file in the
-    // torrent is a source change — host-only.
-    if (_togetherGuestLocked) return;
     if (picked.index == _torrentFileIndex) return;
 
     final url = await _read(torrentServiceProvider)
@@ -2724,11 +2610,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // outgoing engine delivers its `ended` late, and that call must not raise
     // a card over the episode already loading.
     if (_disposed || _advancing) return _Advance.playing;
-    // 2.11.0 Together guest controls: a guest never advances to the next
-    // episode on their own — the host moves the room, and the guest's
-    // auto-open follows. (A host advance re-shares the new title at
-    // position 0, and the guest switches with it.)
-    if (_togetherGuestLocked) return _Advance.playing;
     _advancing = true;
     try {
       final lookup = nextEpisodeFor(
@@ -2779,8 +2660,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// pressed.
   Future<void> _goToPreviousEpisode() async {
     if (_disposed || _advancing) return;
-    // 2.11.0 Together guest controls: episode navigation is host-only.
-    if (_togetherGuestLocked) return;
     final previous = _previousEpisode;
     if (previous == null) return;
     _advancing = true;
@@ -2915,21 +2794,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     _setStatus('');
 
     _episode = next;
-    // The room follows the episode in the same step: a live host
-    // re-shares the new episode at position 0, a pending host updates the
-    // picked title. Without this the hook kept the first episode's
-    // identity for the whole session and the guest never learned the
-    // episode changed. _currentEpisode (not the raw _episode) so a film
-    // never inherits a dummy S1 E1.
-    _togetherHook?.retargetMedia(
-      togetherMediaIdentityFor(
-        item: widget.item,
-        episode: _currentEpisode,
-        // 2.11.0: same as at construction — a film's episode URL is its
-        // open URL, so the re-share keeps the token the guest resolves.
-        videoUrl: _videoUrl,
-      ),
-    );
     _publishPanelData();
     // A downloaded episode plays from disk, exactly as the details screen
     // does when it launches the first one.
@@ -3028,18 +2892,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     if (_disposed) return;
     final value = _controller.value;
     _publishDiscordActivity(value);
-    // Together, if a room exists: the host publishes, the guest chases.
-    // A no-op while idle, and guarded against its own remote applies.
-    //
-    // 2.11.0: a guest's local pause flips the hook's flag without a service
-    // notify, so the "Paused — play jumps back to the host" pill only
-    // re-reads if this rebuilds on the flip.
-    final wasLocallyPaused = _togetherHook?.guestLocallyPaused ?? false;
-    _togetherHook?.onLocalPlayback(value);
-    if ((_togetherHook?.guestLocallyPaused ?? false) != wasLocallyPaused &&
-        mounted) {
-      setState(() {});
-    }
     _syncPlayingState(value);
     _syncOrientation();
     // Ahead of every early return below: a subtitle the media selected for
@@ -3155,29 +3007,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       _playedRows.add(_attemptIndex);
       _publishPanelData();
       _setFailReason(null);
-      // Together: this source proved it plays, so it is the host's chosen
-      // server/provider now. A host reports it to the room at once — the
-      // service re-publishes the live state with the source attached, at
-      // the current position (a server pick is not a title change, so
-      // nothing rewinds) — and every guest then resolves this same source
-      // instead of its own default. The service ignores the call for a
-      // guest (guests publish nothing), and reporting the same source
-      // twice is a no-op in attachMedia, so a failover landing back on
-      // the same row — or the hook's own source update — can never
-      // double-publish.
-      final togetherService = _togetherHook?.service;
-      final resolved = _resolved;
-      if (togetherService?.role == TogetherRole.host &&
-          resolved != null &&
-          _attemptIndex >= 0 &&
-          _attemptIndex < resolved.streams.length) {
-        final media = togetherService!.currentMedia;
-        if (media != null) {
-          togetherService.attachMedia(
-            media.withSource(sourceRowLabel(resolved.streams[_attemptIndex])),
-          );
-        }
-      }
       // A new picture, so the bars come up over it for a moment; on a
       // television that is also where focus lands.
       _chrome.poke();
@@ -3298,9 +3127,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// time, automatically" must not veto "yes, now, on purpose".
   void _offerNextEpisodeNow() {
     if (_disposed || !mounted) return;
-    // 2.11.0 Together guest controls: the up-next offer is never raised
-    // for a guest — the host decides when the room moves on.
-    if (_togetherGuestLocked) return;
     // The same two guards the automatic path opens with, for the same
     // reasons: an advance in flight already owns the transition and a card
     // raised into it would stand over the episode already loading, and a live
@@ -3389,9 +3215,36 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// nothing the screen could have open is reachable from behind a lock, and a
   /// press that got past it to pop the route would make the lock decorative.
   void _handleBack({bool fromChrome = false}) {
+    if (_leaveGuard.isLeaving) return;
     if (_locked.value && _lockedBack()) return;
     if (_dismissOverlay()) return;
     if (!fromChrome && _hideChromeForBack()) return;
+    if (!_leaveGuard.tryLeave()) return;
+    unawaited(_leave());
+  }
+
+  /// Leaves playback: quiesce first, pop second.
+  ///
+  /// The pop used to be issued with the engine still playing, so the exit
+  /// transition animated a live Android platform view and [dispose] then
+  /// stopped and released libVLC at the same moment the surface was being
+  /// destroyed - the teardown race behind the Fire Stick back-to-home
+  /// crash. Stopping here, while the route and its surface are definitely
+  /// alive, makes dispose a release of an already-stopped player. The wait
+  /// is capped: a wedged engine must not turn Back into a dead button, and
+  /// dispose still runs the full teardown either way.
+  Future<void> _leave() async {
+    // Nothing async may land after this: a resolve or open attempt that
+    // completes during the exit transition would hand media to an engine
+    // that is being stopped, or setState into a leaving route. Bumping both
+    // generations invalidates every in-flight callback, and abandoning the
+    // resolve stops the probe race it armed.
+    _generation++;
+    _resolveGeneration++;
+    _abandonPendingResolve();
+    // Write progress from the last observed sample before the stop zeroes
+    // the engine's position - the same order dispose uses.
+    _flushProgress();
     // Restore before the pop, while the route and its platform channel are
     // definitely alive: a restore left to dispose alone depended on
     // teardown timing, and a playback tick landing during the pop transition
@@ -3399,6 +3252,15 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // terminal, so ticks during the transition cannot undo it, and dispose
     // re-issues it if this one failed at the channel.
     _orientation.onBack(_form);
+    if (_controller.isAttached) {
+      try {
+        await _controller.stop().timeout(const Duration(milliseconds: 600));
+      } catch (_) {
+        // A stop that fails or times out changes nothing about leaving:
+        // dispose releases the native player regardless.
+      }
+    }
+    if (!mounted) return;
     final navigator = Navigator.of(context);
     // The player is normally pushed over something. If it is not - a deep link
     // straight into playback - Back leaves the app, which is what it would
@@ -3525,12 +3387,18 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // the closing panel.
     if (!(ModalRoute.of(sheet)?.isCurrent ?? false)) return false;
     _sheetContext = null;
+    // Arm the echo window: the same press arriving again as a `popRoute`
+    // during the panel's exit transition finds no panel to dismiss, and
+    // without this it would fall through and pop the player as well.
+    // [_hideChromeForBack] consults the window before anything else, so the
+    // echo is swallowed whatever stage playback is in.
+    _backEcho = Timer(_kBackEcho, () {});
     Navigator.of(sheet).pop();
     return true;
   }
 
   void _fail(String message) {
-    if (_disposed) return;
+    if (_disposed || !mounted || _leaveGuard.isLeaving) return;
     // Nothing is opening any more, so nothing has a first frame to be late for.
     _firstFrameDeadline?.cancel();
     // Same rule as [_showEnded] and [_setSawFrames]: the failed frame unmounts
@@ -3650,14 +3518,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // ValueListenableBuilder and have already gone by here.
     _locked.removeListener(_onUnlocked);
     _locked.dispose();
-    _togetherHook?.dispose();
-    _togetherHook = null;
-    // The hook's dispose is also the player-exit reset for the Live
-    // indicator (2.10.0, Bug 1): it clears the orb Start action, which
-    // clears the playing flag, so `isShowingLive` goes false the moment
-    // this screen goes away — no stale Live pill can survive the pop,
-    // on any exit path, because every exit runs through this dispose.
-    ref.read(togetherServiceProvider).registerOrbOpenChatAction(null);
     // After _disposed is set, so no late publisher writes to a dead notifier;
     // an open panel's builder may still unsubscribe, which a disposed
     // notifier allows.
@@ -3739,38 +3599,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       });
     }
     final isTv = _form == PlayerFormFactor.tv;
-
-    // Together room state, watched narrowly: only the fields the chrome
-    // reads (chat badge, phase, role, host-gone, media picked). The host
-    // state ticks once a second and the hook reads it straight off the
-    // service, so watching the whole service would rebuild this screen —
-    // video surface included — every second for nothing.
-    final togetherChrome = ref.watch(
-      togetherServiceProvider.select(
-        (s) => (
-          s.chatHasUnread,
-          s.phase,
-          s.role,
-          s.hostGone,
-          s.pendingMedia != null,
-        ),
-      ),
-    );
-    final togetherChatHasUnread = togetherChrome.$1;
-
-    // Together Live for the control panel, watched narrowly like the
-    // chrome above: the health (green / orange) only, and only while
-    // the session is actually showing live — a null here unmounts the
-    // indicator in the controls outright. The screen never decides
-    // liveness itself: [TogetherService.isShowingLive] requires the
-    // phase live, the host present, a player open and the shared title
-    // actually playing, so pausing, leaving the player or losing the
-    // host hides the chip in the same rebuild (2.10.0, Bug 1).
-    final togetherLiveHealth = ref.watch(
-      togetherServiceProvider.select(
-        (s) => s.isShowingLive ? s.liveHealth : null,
-      ),
-    );
 
     return PopScope(
       // One guarded path for Back: dismiss what the screen has open, and only
@@ -3854,32 +3682,20 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
                   // Each is null unless the thing it does is actually
                   // available, so the overlay never renders a button that
                   // would do nothing.
-                  //
-                  // 2.11.0 Together guest controls: episode navigation,
-                  // the skip-outro offer and the panel tabs are all
-                  // host-only — a guest gets no such button at all (not a
-                  // dead one), and the method-level guards refuse them
-                  // anyway. Play/pause is NOT null here: it is the guest's
-                  // own (a local pause; play catches up to the host).
-                  onNextEpisode: _hasNextEpisode && !_togetherGuestLocked
+                  onNextEpisode: _hasNextEpisode
                       ? () => unawaited(_advance())
                       : null,
                   // Null on a film and on the first episode, so the bar has no
                   // previous button to render rather than a dead one.
-                  onPreviousEpisode:
-                      _previousEpisode == null || _togetherGuestLocked
+                  onPreviousEpisode: _previousEpisode == null
                       ? null
                       : () => unawaited(_goToPreviousEpisode()),
                   // One panel, one callback: the controls render a button
                   // per tab in [panelTabs] and open the panel on it. The
                   // tabs come from the same helper the panel strip reads, so
                   // a button can never open a tab that does not exist.
-                  // 2.11.0: a guest gets no tabs at all — no sources,
-                  // audio, subtitles, episodes or files to pick from.
                   onOpenPanel: (tab) => _openPanel(tab),
-                  panelTabs: _togetherGuestLocked
-                      ? const <PlayerPanelTab>{}
-                      : _panelData.value.tabs,
+                  panelTabs: _panelData.value.tabs,
                   onEnterPip: _pipAvailable ? _enterPip : null,
                   onToggleFullscreen: _fullscreenAvailable
                       ? _toggleFullscreen
@@ -3890,9 +3706,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
                   // Null on a film and on the last episode, where the chip
                   // keeps its plain seek to the end of the credits because
                   // there is nothing to move on to.
-                  onSkipOutro: _hasNextEpisode && !_togetherGuestLocked
-                      ? _offerNextEpisodeNow
-                      : null,
+                  onSkipOutro: _hasNextEpisode ? _offerNextEpisodeNow : null,
                   // The skip chip and the up-next card are both bottom-right
                   // and the card is a later child of this Stack, so without
                   // this the chip stays underneath it: a tap that lands on
@@ -3906,25 +3720,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
                   // accidental surface and a mouse has no pocket.
                   locked: _form.isTouch ? _locked : null,
                   torrentStatus: _torrentStatus,
-                  // Together, phone only: the chat button appears while a
-                  // room exists, and a guest in a live room gets a locked
-                  // transport — the host owns seeks and episode / source /
-                  // language changes, while play/pause stays the guest's
-                  // own (a local pause; play catches up to the host).
-                  togetherGuestLocked:
-                      _togetherHook?.guestControlsLocked ?? false,
-                  onTogetherChat:
-                      (_togetherHook?.isSessionActive ?? false) && !isTv
-                      ? () {
-                          ref.read(togetherServiceProvider).markChatRead();
-                          setState(() => _togetherChatOpen = true);
-                        }
-                      : null,
-                  togetherChatHasUnread: togetherChatHasUnread,
-                  // Live, next to the chat button: green while healthy,
-                  // orange while degraded, absent whenever the session is
-                  // not showing live (see the select above).
-                  togetherLiveHealth: togetherLiveHealth,
                 ),
               ),
               // Both overlays position themselves against the chrome and sit
@@ -3952,83 +3747,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
                 Align(
                   alignment: Alignment.topCenter,
                   child: IgnorePointer(child: _statusPill(_status)),
-                ),
-              // Together overlays, above the chrome and below the ended card:
-              // the guest's wrong-title hint, the source-fallback notice for
-              // a guest whose host source was unavailable, the guest's
-              // "Host controls playback" pill, and the glass chat panel over
-              // the video. The floating orb itself is mounted once, above
-              // the router in main.dart — Start and chat reach this screen
-              // through the actions the hook / this screen register on the
-              // service.
-              if (_togetherHook?.guestNeedsSameTitle ?? false)
-                Align(
-                  alignment: Alignment.topCenter,
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 96),
-                    child: _statusPill(_togetherHook!.guestJoinHint!),
-                  ),
-                ),
-              if (_togetherHook?.guestSourceFallbackNotice != null)
-                Align(
-                  alignment: Alignment.topCenter,
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 96),
-                    child: _statusPill(
-                      _togetherHook!.guestSourceFallbackNotice!,
-                    ),
-                  ),
-                ),
-              if (_togetherHook?.guestControlsLocked ?? false)
-                Align(
-                  alignment: Alignment.topCenter,
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 56),
-                    child: IgnorePointer(
-                      child: _statusPill(
-                        // 2.11.0: the pill now says what the guest CAN do —
-                        // pause holds only them, play catches up — because
-                        // the locked transport no longer means "no control".
-                        _togetherHook!.guestLocallyPaused
-                            ? 'Paused — play jumps back to the host'
-                            : 'Host controls playback · pause holds only you',
-                      ),
-                    ),
-                  ),
-                ),
-              // 2.13.0 wait-together hold, above the controls pill: the
-              // host sees who is still loading ("Waiting for Sonali to
-              // join playback…"), and the guest sees the room is waiting
-              // for everyone to be ready. The hold is the reason the
-              // player is paused here — not a stall, not a failure.
-              if (_togetherHook?.service.hostPlaybackHeld ?? false)
-                Align(
-                  alignment: Alignment.topCenter,
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 16),
-                    child: IgnorePointer(
-                      child: _statusPill(
-                        _togetherHook!.service.holdWaitingLabel,
-                      ),
-                    ),
-                  ),
-                ),
-              if (_togetherHook?.service.guestPlaybackHeld ?? false)
-                Align(
-                  alignment: Alignment.topCenter,
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 16),
-                    child: IgnorePointer(
-                      child: _statusPill(
-                        'Waiting for everyone to be ready…',
-                      ),
-                    ),
-                  ),
-                ),
-              if (_togetherChatOpen && _togetherHook != null)
-                TogetherChatPanel(
-                  service: _togetherHook!.service,
-                  onClose: () => setState(() => _togetherChatOpen = false),
                 ),
             ],
             // A sibling of the controls, never a child: see the gate above.
@@ -4092,9 +3810,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
           ? _declinedTitle(l10n, episode)
           : widget.item.title,
       nextLabel: next == null ? null : _nextEpisodeLabel(l10n, next),
-      // 2.11.0 Together guest controls: no next-episode button for a
-      // guest — the host decides when the room moves on.
-      onNextEpisode: next == null || _togetherGuestLocked
+      onNextEpisode: next == null
           ? null
           : () {
               setState(() => _ended = null);
@@ -4220,63 +3936,36 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     final current = _startupCurrentIndex;
     final hasCurrent = current != null && current < sources.length;
     final failed = _stage == _Stage.failed;
-    // Together, opened live as a guest: this player opened because the
-    // host went live, not because this phone picked something. Until the
-    // first frame lands, the loading state says so — "Joining the live
-    // session…" instead of the generic "Loading" — and shows the room's
-    // poster when the title itself has no logo or backdrop, so the guest
-    // never stares at a bare spinner while the stream resolves. A host's
-    // own open, and a guest opening before the host starts, keep the
-    // ordinary loading state: they are not joining anything.
-    final togetherService = _togetherHook?.service;
-    final liveOpened =
-        togetherService?.role == TogetherRole.guest &&
-        (togetherService?.isLive ?? false);
-    final livePosterUrl = liveOpened
-        ? togetherService?.currentMedia?.posterUrl
-        : null;
     return PlayerStartupView(
       key: openingOverlayKey,
       title: widget.item.title,
       episodeLine: _episodeLine(l10n),
-      logoUrl: widget.item.logoUrl ?? livePosterUrl,
+      logoUrl: widget.item.logoUrl,
       backdropUrl: widget.item.backdropImageUrl,
       sourceName:
           _torrentFileLabel ??
           (hasCurrent ? sourceRowLabel(sources[current]) : null),
-      status: liveOpened && sources.isEmpty
-          ? 'Joining the live session…'
-          : _startupStatus(l10n, sources: sources),
+      status: _startupStatus(l10n, sources: sources),
       reason: failed ? null : _failReason,
       attempt: hasCurrent ? (index: current + 1, total: sources.length) : null,
-      // 2.11.0 Together guest controls: a guest gets no source rows to
-      // pick from — the host's source is the one playing, and the
-      // startup view is a loading state for them, not a picker. (A guest
-      // opening before the host starts keeps the ordinary rows: they are
-      // not in a live room yet.)
-      rows: _togetherGuestLocked
-          ? const <StartupRow>[]
-          : <StartupRow>[
-              for (var i = 0; i < sources.length; i++)
-                StartupRow(
-                  label: sourceRowLabel(sources[i]),
-                  reachability: sourceReachabilityOf(
-                    sources[i],
-                    _probes[i],
-                    hasPlayed: _playedRows.contains(i),
-                  ),
-                  playState: sourcePlayStateOf(
-                    isCurrent: i == current,
-                    hasPicture: _sawFrames,
-                    failed: _failedRows.contains(i),
-                  ),
-                ),
-            ],
+      rows: <StartupRow>[
+        for (var i = 0; i < sources.length; i++)
+          StartupRow(
+            label: sourceRowLabel(sources[i]),
+            reachability: sourceReachabilityOf(
+              sources[i],
+              _probes[i],
+              hasPlayed: _playedRows.contains(i),
+            ),
+            playState: sourcePlayStateOf(
+              isCurrent: i == current,
+              hasPicture: _sawFrames,
+              failed: _failedRows.contains(i),
+            ),
+          ),
+      ],
       currentIndex: current,
       failed: failed,
-      // The rows are empty for a guest (above), so there is nothing to
-      // pick — and [_pickFromStartup] routes through [_pickSource], which
-      // refuses a guest outright.
       onPick: _pickFromStartup,
       onBack: _handleBack,
       onRetry: _retry,

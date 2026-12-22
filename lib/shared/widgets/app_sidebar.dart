@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yumeflix/l10n/generated/app_localizations.dart';
 import 'package:yumeflix/core/utils/layout_constants.dart';
 
+import '../../core/theme/design_tokens.dart';
 import '../focus/app_focus.dart';
 
 /// Global provider to track whether the D-pad/keyboard navigation mode is active.
@@ -22,14 +23,10 @@ final isDpadActiveProvider = NotifierProvider<DpadActiveNotifier, bool>(
   DpadActiveNotifier.new,
 );
 
-/// Number of destinations rendered by [AppSidebar] on TV.
+/// Number of destinations rendered by [AppSidebar]: Home, Search and
+/// Settings, on TV and tablet alike. AppScaffold owns one focus node per
+/// destination.
 const int kSidebarDestinationCount = 3;
-
-/// Number of destinations rendered by [AppSidebar] on a tablet, where the
-/// Together entry joins Home/Search/Settings. AppScaffold owns one focus
-/// node per destination in the larger layout and hands TV only the first
-/// three.
-const int kSidebarDestinationCountWithTogether = 4;
 
 /// Piecewise linear mapping for the container size (distance -150 to 150 maps to 40 to 80 to 40)
 double calculateContainerSize(double distance) {
@@ -56,17 +53,11 @@ class AppSidebar extends ConsumerStatefulWidget {
   final ValueChanged<int> onItemTapped;
   final List<FocusNode> focusNodes;
 
-  /// True on tablets, where Together joins the dock between Search and
-  /// Settings. False on TV, where the dock stays Home/Search/Settings and
-  /// Together has no entry at all.
-  final bool showTogether;
-
   const AppSidebar({
     super.key,
     required this.currentIndex,
     required this.onItemTapped,
     required this.focusNodes,
-    this.showTogether = false,
   });
 
   @override
@@ -143,22 +134,16 @@ class _AppSidebarState extends ConsumerState<AppSidebar> {
     final isDpadMode = ref.watch<bool>(isDpadActiveProvider);
 
     // Downloads and bookmarks are intentionally phone-only. TV navigation
-    // stays focused on discovery and playback, like a true ten-foot UI.
-    // Together is a tablet dock entry (phone uses the bottom nav); TV gets
-    // neither it nor Library.
+    // stays focused on discovery and playback, like a true ten-foot UI,
+    // and the tablet dock carries the same three entries.
     final destinations = [
       (Icons.home_outlined, Icons.home, l10n.home),
       (Icons.search, Icons.search, l10n.search),
-      if (widget.showTogether)
-        (Icons.group_outlined, Icons.group, 'Together'),
       (Icons.settings_outlined, Icons.settings, l10n.settings),
     ];
     assert(
-      destinations.length ==
-          (widget.showTogether
-              ? kSidebarDestinationCountWithTogether
-              : kSidebarDestinationCount),
-      'Sidebar destination count must match the showTogether layout',
+      destinations.length == kSidebarDestinationCount,
+      'Sidebar destination count must match the dock layout',
     );
     assert(
       widget.focusNodes.length == destinations.length,
@@ -170,16 +155,16 @@ class _AppSidebarState extends ConsumerState<AppSidebar> {
 
     // Static unscaled Y coordinates of the item centers for calculating distance
     // Top padding = 16.0, Item base size = 40.0, Gap = 16.0
-    final unscaledCenters = widget.showTogether
-        ? const [36.0, 92.0, 148.0, 204.0]
-        : const [36.0, 92.0, 148.0];
+    const unscaledCenters = [36.0, 92.0, 148.0];
 
-    // Outer container colors matching bg-gray-50 / dark:bg-neutral-900 verbatim
+    // Glass dock (fake glass: this rail lives on TV/tablet, where a real
+    // backdrop blur over scrolling rails is a frame-dropper). Translucent
+    // deep fill + hairline edge reads as glass over the hero art.
     final dockBgColor = isDark
-        ? const Color(0xFF171717)
-        : const Color(0xFFF9FAFB);
+        ? YumeDesign.fakeGlassFillStrong
+        : const Color(0xE6F9FAFB);
     final dockBorderColor = isDark
-        ? const Color(0xFF262626)
+        ? YumeDesign.glassBorder
         : const Color(0xFFE5E7EB);
 
     return Material(
@@ -336,20 +321,24 @@ class _SidebarDockItemState extends ConsumerState<_SidebarDockItem> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    // Background color of the items (bg-gray-200 / dark:bg-neutral-800 verbatim, no accent highlight)
-    final itemBgColor = isDark
-        ? const Color(0xFF262626)
-        : const Color(0xFFE5E7EB);
+    // Selected destination gets the sage container (poster dock language);
+    // the rest stay neutral glass circles.
+    final itemBgColor = widget.isSelected
+        ? (isDark
+              ? YumeDesign.accentContainer
+              : theme.colorScheme.primaryContainer)
+        : (isDark ? YumeDesign.glassFill : const Color(0xFFE5E7EB));
 
-    // Icon color of the items (high contrast in both dark and light modes)
-    final iconColor = isDark ? Colors.white : const Color(0xFF171717);
+    final iconColor = widget.isSelected && isDark
+        ? YumeDesign.accentLight
+        : (isDark ? Colors.white : const Color(0xFF171717));
 
     // Tooltip style color variables (bg-gray-100 / dark:bg-neutral-800 verbatim)
     final tooltipBgColor = isDark
-        ? const Color(0xFF262626)
+        ? YumeDesign.fakeGlassFillStrong
         : const Color(0xFFF3F4F6);
     final tooltipBorderColor = isDark
-        ? const Color(0xFF171717)
+        ? YumeDesign.glassBorder
         : const Color(0xFFE5E7EB);
     final tooltipTextColor = isDark
         ? const Color(0xFFFFFFFF)

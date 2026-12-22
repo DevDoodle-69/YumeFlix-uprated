@@ -242,6 +242,75 @@ class PluginStorageService {
     return plugin;
   }
 
+  /// Installs a plugin bundled in the app assets (first-run setup's
+  /// MovieSubLK) from its manifest map + JS source, without a `.sky` zip.
+  ///
+  /// Writes exactly the layout [installPlugin] produces from a zip —
+  /// `plugin.json`, `plugin.js`, and `meta.json` carrying the repository id
+  /// and the install-time SHA-256 — via the same staging-dir swap, so the
+  /// installed result is indistinguishable from a downloaded plugin:
+  /// integrity verification, listing, update checks, and uninstall all work
+  /// unchanged. The manifest is ours (shipped in the signed APK), but the
+  /// package name still goes through the same safety checks as an untrusted
+  /// `.sky`, because the path-building code should not have two standards.
+  Future<ExtensionPlugin> installBundledPlugin({
+    required Map<String, dynamic> manifest,
+    required String jsSource,
+    required String repositoryId,
+  }) async {
+    final packageName = (manifest['packageName'] ?? manifest['id']) as String?;
+    if (packageName == null || !isSafePluginPackageName(packageName)) {
+      throw Exception(
+        'Invalid bundled plugin: unsafe packageName "$packageName".',
+      );
+    }
+    final rootDir = await _pluginsDir;
+    final targetPath = resolvePluginPathWithin(rootDir.path, packageName);
+    if (targetPath == null) {
+      throw Exception(
+        'Invalid bundled plugin: packageName escapes the plugin directory',
+      );
+    }
+    final targetDir = Directory(targetPath);
+    final stagingDir = Directory(
+      p.join(
+        rootDir.path,
+        '.tmp-install-$packageName-${DateTime.now().millisecondsSinceEpoch}',
+      ),
+    );
+    if (await stagingDir.exists()) {
+      await stagingDir.delete(recursive: true);
+    }
+    await stagingDir.create(recursive: true);
+    try {
+      await File(p.join(stagingDir.path, 'plugin.json'))
+          .writeAsString(jsonEncode(manifest));
+      await File(p.join(stagingDir.path, 'plugin.js')).writeAsString(jsSource);
+
+      final metaData = Map<String, dynamic>.from(manifest);
+      metaData['repositoryId'] = repositoryId;
+      metaData['installSha256'] = crypto.sha256
+          .convert(utf8.encode(jsSource))
+          .toString();
+      metaData['installSha256At'] = DateTime.now().toIso8601String();
+      await File(p.join(stagingDir.path, 'meta.json'))
+          .writeAsString(jsonEncode(metaData));
+
+      if (await targetDir.exists()) {
+        await targetDir.delete(recursive: true);
+      }
+      await stagingDir.rename(targetDir.path);
+    } catch (e) {
+      try {
+        if (await stagingDir.exists()) {
+          await stagingDir.delete(recursive: true);
+        }
+      } catch (_) {}
+      rethrow;
+    }
+    return ExtensionPlugin.fromJson(manifest, repositoryId);
+  }
+
   /// Deletes a plugin directory (by Package Name).
   ///
   /// Containment-checked rather than format-checked: a plugin already on disk

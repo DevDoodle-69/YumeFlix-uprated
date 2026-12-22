@@ -14,6 +14,7 @@ import '../../../shared/widgets/text_input_dialog.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../shared/widgets/custom_widgets.dart';
 import '../../settings/presentation/widgets/settings_widgets.dart';
+import '../../../core/theme/design_tokens.dart';
 
 /// A plugin's own settings, in the app's dialog panel rather than on a route
 /// of its own.
@@ -500,7 +501,32 @@ class _PluginSettingsDialogState extends ConsumerState<PluginSettingsDialog> {
               children: definition.options
                   .map(
                     (option) => ListTile(
-                      title: Text(option.label),
+                      title: Text(
+                        option.label,
+                        style: TextStyle(
+                          fontWeight: option.value == current
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: option.value == current
+                              ? (Theme.of(dialogContext).brightness ==
+                                        Brightness.dark
+                                    ? YumeDesign.accentLight
+                                    : Theme.of(dialogContext)
+                                          .colorScheme
+                                          .primary)
+                              : null,
+                        ),
+                      ),
+                      selected: option.value == current,
+                      selectedTileColor: Theme.of(dialogContext)
+                          .colorScheme
+                          .primaryContainer
+                          .withValues(alpha: 0.55),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          YumeDesign.radiusControl,
+                        ),
+                      ),
                       leading: Radio<String>(value: option.value),
                       onTap: () {
                         if (!mounted) return;

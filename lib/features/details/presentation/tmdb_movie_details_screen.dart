@@ -1,7 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/models/tmdb_details.dart';
@@ -25,6 +25,7 @@ import 'widgets/movie_trailers_carousel.dart';
 import 'widgets/movie_production_companies.dart';
 import 'widgets/movie_seasons_list.dart';
 import 'widgets/episode_picker_sheet.dart';
+import '../../player/domain/back_navigation.dart';
 import '../../sources/presentation/plugin_sources_sheet.dart';
 import '../../../../shared/widgets/thumbnail_error_placeholder.dart';
 import '../../../../shared/widgets/shimmer_placeholder.dart';
@@ -54,6 +55,22 @@ class TmdbMovieDetailsScreen extends ConsumerStatefulWidget {
 class _TmdbMovieDetailsScreenState
     extends ConsumerState<TmdbMovieDetailsScreen> {
   AppLocalizations get l10n => AppLocalizations.of(context)!;
+
+  /// One press, one pop: an echoed TV Back during the exit transition used
+  /// to pop this route and then the shell under it, closing the app - the
+  /// no-sources back-to-search crash. See [LeaveOnceGuard].
+  final LeaveOnceGuard _leaveGuard = LeaveOnceGuard();
+
+  void _popOnce() {
+    if (!_leaveGuard.tryLeave()) return;
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop();
+    } else {
+      SystemNavigator.pop();
+    }
+  }
+
   bool _isDescriptionExpanded = false;
   late ScrollController _scrollController;
   final ValueNotifier<bool> _showAppBarTitle = ValueNotifier<bool>(false);
@@ -239,7 +256,13 @@ class _TmdbMovieDetailsScreenState
       body: content,
     );
 
-    return scaffold;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _popOnce();
+      },
+      child: scaffold,
+    );
   }
 
   Widget _buildDesktopLayout(TmdbDetails data, bool isHeavyLoading) {
@@ -262,7 +285,7 @@ class _TmdbMovieDetailsScreenState
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => context.pop(),
+          onPressed: _popOnce,
           style: IconButton.styleFrom(
             backgroundColor: isDark ? Colors.black45 : Colors.white54,
             foregroundColor: textColor,
@@ -392,7 +415,7 @@ class _TmdbMovieDetailsScreenState
                   size: 20,
                 ),
                 padding: EdgeInsets.zero,
-                onPressed: () => context.pop(),
+                onPressed: _popOnce,
               ),
             ),
           ),
@@ -513,7 +536,7 @@ class _TmdbMovieDetailsScreenState
                                                 .colorScheme
                                                 .onSurface,
                                             fontSize: 40,
-                                            fontFamily: 'RobotoCondensed',
+                                            fontFamily: 'Outfit',
                                             fontWeight: FontWeight.w900,
                                             letterSpacing: 1.0,
                                           ),
@@ -534,7 +557,7 @@ class _TmdbMovieDetailsScreenState
                                                 .colorScheme
                                                 .onSurface,
                                             fontSize: 40,
-                                            fontFamily: 'RobotoCondensed',
+                                            fontFamily: 'Outfit',
                                             fontWeight: FontWeight.w900,
                                             letterSpacing: 1.0,
                                           ),
@@ -549,7 +572,7 @@ class _TmdbMovieDetailsScreenState
                                             .colorScheme
                                             .onSurface,
                                         fontSize: 40,
-                                        fontFamily: 'RobotoCondensed',
+                                        fontFamily: 'Outfit',
                                         fontWeight: FontWeight.w900,
                                         letterSpacing: 1.0,
                                       ),

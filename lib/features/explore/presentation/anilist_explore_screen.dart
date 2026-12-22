@@ -7,6 +7,7 @@ import 'widgets/media_horizontal_list.dart';
 import '../../../../core/utils/layout_constants.dart';
 import '../../../../core/utils/responsive_breakpoints.dart';
 import '../../../../shared/widgets/shimmer_placeholder.dart';
+import '../../../../core/theme/design_tokens.dart';
 import '../../../../core/domain/entity/multimedia_item.dart';
 import 'view_all_screen.dart';
 
@@ -63,9 +64,15 @@ class _AnilistExploreScreenState extends ConsumerState<AnilistExploreScreen> {
                   bottom: LayoutConstants.spacingLg,
                 ),
                 decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest
-                      .withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(16),
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? YumeDesign.surface
+                      : Theme.of(context).colorScheme.surfaceContainerLow,
+                  borderRadius: YumeDesign.panelRadius,
+                  border: Border.all(
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? YumeDesign.glassBorder
+                        : Theme.of(context).colorScheme.outlineVariant,
+                  ),
                 ),
                 child: Center(
                   child: Column(
@@ -79,9 +86,10 @@ class _AnilistExploreScreenState extends ConsumerState<AnilistExploreScreen> {
                       const SizedBox(height: 16),
                       const Text(
                         "Could not load trending anime",
+                        textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 18,
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -192,7 +200,7 @@ class _AnilistExploreScreenState extends ConsumerState<AnilistExploreScreen> {
         child: SizedBox(
           height: heroHeight,
           width: double.infinity,
-          child: ShimmerPlaceholder(borderRadius: 18),
+          child: ShimmerPlaceholder(borderRadius: YumeDesign.radiusPanel),
         ),
       );
     } else {
@@ -232,7 +240,7 @@ class _AnilistExploreScreenState extends ConsumerState<AnilistExploreScreen> {
           child: ShimmerPlaceholder.rectangular(
             width: 150,
             height: 24,
-            borderRadius: 4,
+            borderRadius: YumeDesign.radiusPill,
           ),
         ),
         const SizedBox(height: LayoutConstants.spacingMd),
@@ -259,7 +267,7 @@ class _AnilistExploreScreenState extends ConsumerState<AnilistExploreScreen> {
                   ShimmerPlaceholder.rectangular(
                     width: cardWidth,
                     height: imageHeight,
-                    borderRadius: 12,
+                    borderRadius: YumeDesign.radiusCard,
                   ),
                 ],
               );

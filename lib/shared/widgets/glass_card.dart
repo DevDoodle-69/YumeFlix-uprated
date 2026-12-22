@@ -3,22 +3,159 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../../core/theme/design_tokens.dart';
+import '../focus/app_focus.dart';
 
-/// The 2.7.0 glass primitives. One card language for the whole app:
+/// The 3.0 glass primitives. One glass language for the whole app,
+/// centralised here because real glass is expensive:
 ///
-/// * [GlassCard] — a neutral translucent panel with a hairline border
-///   and a gentle black shadow. The blur is deliberately small
-///   ([sigma] defaults to 10) and the widget is wrapped in a
-///   [RepaintBoundary] by callers that sit over animated content; glass is
-///   used for panels and chips, never as a full-screen backdrop, and never
-///   with a coloured tint or halo.
-/// * [GlassChip] — the single chip language: icon + label in a pill, in
-///   monochrome neutral glass. No amber, no coloured badges.
-/// * [GlassIconButton] — the single round icon-button language for headers.
+/// A [BackdropFilter] forces a saveLayer and re-blurs everything under
+/// it whenever that content moves, so the rules are: small clipped
+/// areas only (pills, chips, panels — never a full-screen backdrop),
+/// a static sigma in the 8–14 range that is never animated, and a
+/// fake-glass fallback (translucent dark fill + 1 dp light hairline +
+/// soft black shadow, no blur at all) wherever the GPU cannot afford
+/// the real thing.
 ///
-/// All three are pure decoration over the caller's child — they own no
-/// navigation, no focus handling and no data. Focus/scale behaviour stays
-/// in [CardsWrapper] where it already lives.
+/// Which one renders is decided by [GlassQualityScope]: install it
+/// near the root (home already does, from the device profile) with
+/// [GlassQuality.fake] on TV and low-end devices and
+/// [GlassQuality.real] elsewhere. Without a scope the default is real
+/// glass, so a widget pumped on its own behaves as before. Any single
+/// surface can override with its `quality` parameter.
+///
+/// * [GlassSurface] — the one implementation everything else is built
+///   on. Decoration only: no navigation, no focus handling, no data.
+/// * [GlassCard] — a glass panel over artwork.
+/// * [GlassChip] — the single chip language: icon + label in a pill.
+/// * [GlassIconButton] — the single round icon-button language.
+enum GlassQuality {
+  /// BackdropFilter blur at a static sigma.
+  real,
+
+  /// Translucent fill + hairline + shadow. No saveLayer, no blur.
+  fake,
+}
+
+/// Publishes the [GlassQuality] for a subtree.
+///
+/// The decision belongs to whoever knows the device: home reads
+/// `deviceProfileProvider` and installs fake glass when the profile
+/// says TV or low-tier. TODO(coordinator): install this once at the
+/// app root (main.dart / app_scaffold, outside slice C ownership) so
+/// details/explore get the TV fallback too; until then they default
+/// to real glass in small areas only.
+class GlassQualityScope extends InheritedWidget {
+  final GlassQuality quality;
+
+  const GlassQualityScope({
+    super.key,
+    required this.quality,
+    required super.child,
+  });
+
+  static GlassQuality of(BuildContext context) {
+    final scope = context
+        .dependOnInheritedWidgetOfExactType<GlassQualityScope>();
+    return scope?.quality ?? GlassQuality.real;
+  }
+
+  @override
+  bool updateShouldNotify(GlassQualityScope oldWidget) =>
+      quality != oldWidget.quality;
+}
+
+/// The one glass surface. [fill] is the real-glass tint;
+/// [fakeFill] is used instead when the resolved quality is fake
+/// (defaults to a translucent canvas tint dark enough for white text
+/// over bright artwork). The border is always the 1 dp light
+/// hairline — over a varied backdrop it is what makes glass read.
+class GlassSurface extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+  final BorderRadius borderRadius;
+  final Color? fill;
+  final Color? fakeFill;
+  final Color? borderColor;
+  final double borderWidth;
+  final double sigma;
+  final bool shadow;
+  final GlassQuality? quality;
+
+  const GlassSurface({
+    super.key,
+    required this.child,
+    this.padding,
+    this.borderRadius = YumeDesign.cardRadius,
+    this.fill,
+    this.fakeFill,
+    this.borderColor,
+    this.borderWidth = 1,
+    this.sigma = YumeDesign.glassSigma,
+    this.shadow = true,
+    this.quality,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final resolved = quality ?? GlassQualityScope.of(context);
+    final isFake = resolved == GlassQuality.fake;
+
+    final panel = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: isFake
+            ? (fakeFill ?? YumeDesign.fakeGlassFill)
+            : (fill ?? YumeDesign.glassFill),
+        borderRadius: borderRadius,
+        border: Border.all(
+          color: borderColor ?? YumeDesign.glassBorder,
+          width: borderWidth,
+        ),
+        boxShadow: shadow ? YumeDesign.glassShadow() : null,
+      ),
+      child: child,
+    );
+
+    if (isFake) {
+      return ClipRRect(borderRadius: borderRadius, child: panel);
+    }
+    // Clip first, then blur: the filter only ever touches this
+    // surface's own small rect, never the screen behind it at large.
+    return ClipRRect(
+      borderRadius: borderRadius,
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+        child: panel,
+      ),
+    );
+  }
+}
+
+/// Backdrop blur for dialogs/toasts that respects [GlassQualityScope]:
+/// real blur on capable devices, plain child (fake glass) on TV/low-end,
+/// where a full-screen saveLayer is a frame-dropper.
+class GlassBackdrop extends StatelessWidget {
+  final Widget child;
+  final double sigma;
+  const GlassBackdrop({
+    super.key,
+    required this.child,
+    this.sigma = YumeDesign.glassSigma,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (GlassQualityScope.of(context) == GlassQuality.fake) return child;
+    return BackdropFilter(
+      filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+      child: child,
+    );
+  }
+}
+
+/// A glass panel over artwork: neutral translucent fill, hairline
+/// border, gentle black shadow. Used for panels and docks, never as
+/// a full-screen backdrop, and never with a coloured tint or halo.
 class GlassCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry? padding;
@@ -27,6 +164,7 @@ class GlassCard extends StatelessWidget {
   final double sigma;
   final bool showTopHighlight;
   final VoidCallback? onTap;
+  final GlassQuality? quality;
 
   const GlassCard({
     super.key,
@@ -34,55 +172,40 @@ class GlassCard extends StatelessWidget {
     this.padding,
     this.borderRadius,
     this.fill,
-    this.sigma = 10,
-    // Kept for call-site compatibility; the top highlight gradient is
-    // gone in 2.7.0 — glass is flat neutral, no highlight wash.
+    this.sigma = YumeDesign.glassSigma,
+    // Kept for call-site compatibility; glass is flat neutral, there
+    // is no top-highlight wash.
     this.showTopHighlight = false,
     this.onTap,
+    this.quality,
   });
 
   @override
   Widget build(BuildContext context) {
     final radius = borderRadius ?? YumeDesign.cardRadius;
-    final content = ClipRRect(
+    final content = GlassSurface(
+      padding: padding,
       borderRadius: radius,
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            color: fill ?? YumeDesign.glassFill,
-            borderRadius: radius,
-            border: Border.all(
-              color: YumeDesign.glassBorder,
-              width: 1,
-            ),
-            // 2.7.0: flat neutral glass — no top-highlight gradient.
-            boxShadow: YumeDesign.glassShadow(),
-          ),
-          child: child,
-        ),
-      ),
+      fill: fill,
+      sigma: sigma,
+      quality: quality,
+      child: child,
     );
 
     if (onTap == null) return content;
     return Material(
       color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: radius,
-        child: content,
-      ),
+      child: InkWell(onTap: onTap, borderRadius: radius, child: content),
     );
   }
 }
 
-/// One chip language for the whole app: a monochrome neutral-glass pill
-/// with an optional leading icon. Used for ratings, years, durations,
-/// types, providers and filter states — everywhere a small labelled badge
-/// used to be a one-off [Container]. The optional [accent] is the single
-/// muted slate-blue accent, used sparingly; the default is plain white
-/// on neutral glass.
+/// One chip language for the whole app: a glass pill with an optional
+/// leading icon. Used for ratings, years, durations, types, providers
+/// and filter states — everywhere a small labelled badge used to be a
+/// one-off [Container]. The optional [accent] is the single muted
+/// sage accent, used sparingly (the poster's outlined "MOVIE" badge);
+/// the default is plain white on neutral glass.
 class GlassChip extends StatelessWidget {
   final String label;
   final IconData? icon;
@@ -90,6 +213,7 @@ class GlassChip extends StatelessWidget {
   final bool filled;
   final TextStyle? labelStyle;
   final EdgeInsetsGeometry? padding;
+  final GlassQuality? quality;
 
   const GlassChip({
     super.key,
@@ -99,15 +223,17 @@ class GlassChip extends StatelessWidget {
     this.filled = false,
     this.labelStyle,
     this.padding,
+    this.quality,
   });
 
-  /// Accent chip: the single muted slate-blue accent, filled. Use for
-  /// the "primary" chip in a row (type, provider) so one chip leads.
+  /// Accent chip: the muted sage accent as an outlined glass badge,
+  /// like the "MOVIE" badge in the key art. Use for the one leading
+  /// chip in a row (type, provider).
   factory GlassChip.accent(
     String label, {
     Key? key,
     IconData? icon,
-    Color accent = YumeDesign.accent,
+    Color accent = YumeDesign.accentLight,
   }) {
     return GlassChip(
       key: key,
@@ -128,58 +254,56 @@ class GlassChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final tint = accent ?? Colors.white;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return ClipRRect(
+    return GlassSurface(
       borderRadius: YumeDesign.pillRadius,
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-        child: Container(
-          padding:
-              padding ??
-              const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            color: filled
-                ? tint.withValues(alpha: isDark ? 0.22 : 0.16)
-                : Colors.black.withValues(alpha: 0.45),
-            borderRadius: YumeDesign.pillRadius,
-            border: Border.all(
-              color: filled
-                  ? tint.withValues(alpha: 0.45)
-                  : Colors.white.withValues(alpha: 0.22),
-              width: 1,
-            ),
+      sigma: YumeDesign.glassSigmaSmall,
+      shadow: false,
+      quality: quality,
+      fill: filled
+          ? tint.withValues(alpha: isDark ? 0.16 : 0.14)
+          : Colors.black.withValues(alpha: 0.32),
+      fakeFill: filled
+          ? Color.alphaBlend(
+              tint.withValues(alpha: 0.22),
+              YumeDesign.fakeGlassFillStrong,
+            )
+          : YumeDesign.fakeGlassFillStrong,
+      borderColor: filled
+          ? tint.withValues(alpha: 0.55)
+          : Colors.white.withValues(alpha: 0.24),
+      padding:
+          padding ?? const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 12, color: tint),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style:
+                labelStyle ??
+                TextStyle(
+                  color: filled ? tint : Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.6,
+                ),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null) ...[
-                Icon(icon, size: 11, color: tint),
-                const SizedBox(width: 3),
-              ],
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style:
-                    labelStyle ??
-                    TextStyle(
-                      color: filled ? tint : Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.4,
-                    ),
-              ),
-            ],
-          ),
-        ),
+        ],
       ),
     );
   }
 }
 
-/// The single round icon-button language for header bars: a 36 dp glass
-/// circle with a centred icon. Replaces the assorted `CircleAvatar` +
-/// `surfaceContainerHighest` buttons that used to differ per screen.
-class GlassIconButton extends StatelessWidget {
+/// The single round icon-button language for header bars: a glass
+/// circle with a centred icon (the poster's search pill). Replaces
+/// the assorted `CircleAvatar` + `surfaceContainerHighest` buttons
+/// that used to differ per screen.
+class GlassIconButton extends StatefulWidget {
   final IconData icon;
   final VoidCallback? onTap;
   final String? tooltip;
@@ -190,45 +314,60 @@ class GlassIconButton extends StatelessWidget {
   /// (e.g. carousel arrows with no carousel loaded yet).
   final bool enabled;
 
+  final GlassQuality? quality;
+
   const GlassIconButton({
     super.key,
     required this.icon,
     this.onTap,
     this.tooltip,
     this.highlighted = false,
-    this.size = 36,
+    this.size = 40,
     this.enabled = true,
+    this.quality,
   });
+
+  @override
+  State<GlassIconButton> createState() => _GlassIconButtonState();
+}
+
+class _GlassIconButtonState extends State<GlassIconButton> {
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final button = ClipOval(
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-        child: Container(
-          width: size,
-          height: size,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: highlighted
-                ? theme.colorScheme.primary
-                : theme.colorScheme.onSurface.withValues(alpha: 0.08),
-            border: Border.all(
-              color: highlighted
-                  ? theme.colorScheme.primary
-                  : Colors.white.withValues(alpha: 0.14),
-              width: 1,
-            ),
-          ),
-          child: Icon(
-            icon,
-            size: 18,
-            color: highlighted
-                ? theme.colorScheme.onPrimary
-                : theme.colorScheme.onSurface,
-          ),
+    final size = widget.size;
+    final highlighted = widget.highlighted;
+    final quality = widget.quality;
+    final showFocus = showFocusIndicator(context, _focused);
+    final radius = BorderRadius.circular(size / 2);
+    final button = GlassSurface(
+      borderRadius: radius,
+      sigma: YumeDesign.glassSigmaSmall,
+      shadow: false,
+      quality: quality,
+      fill: highlighted
+          ? theme.colorScheme.primary.withValues(alpha: 0.85)
+          : theme.colorScheme.onSurface.withValues(alpha: 0.10),
+      fakeFill: highlighted
+          ? theme.colorScheme.primary.withValues(alpha: 0.9)
+          : YumeDesign.fakeGlassFill,
+      borderColor: showFocus
+          ? AppFocus.ringColor(context)
+          : highlighted
+          ? theme.colorScheme.primary
+          : Colors.white.withValues(alpha: 0.20),
+      borderWidth: showFocus ? 2.5 : 1,
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Icon(
+          widget.icon,
+          size: 19,
+          color: highlighted
+              ? theme.colorScheme.onPrimary
+              : theme.colorScheme.onSurface,
         ),
       ),
     );
@@ -237,15 +376,21 @@ class GlassIconButton extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         customBorder: const CircleBorder(),
-        onTap: enabled ? onTap : null,
+        onTap: widget.enabled ? widget.onTap : null,
+        onFocusChange: (focused) => setState(() => _focused = focused),
         child: Opacity(
-          opacity: enabled ? 1.0 : 0.35,
-          child: button,
+          opacity: widget.enabled ? 1.0 : 0.35,
+          child: AnimatedScale(
+            scale: showFocus ? 1.08 : 1.0,
+            duration: YumeDesign.durationFast,
+            curve: YumeDesign.curveEmphasized,
+            child: button,
+          ),
         ),
       ),
     );
 
-    if (tooltip == null) return tappable;
-    return Tooltip(message: tooltip, child: tappable);
+    if (widget.tooltip == null) return tappable;
+    return Tooltip(message: widget.tooltip!, child: tappable);
   }
 }

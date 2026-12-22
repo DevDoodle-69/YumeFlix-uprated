@@ -1,9 +1,15 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:go_router/go_router.dart';
+import 'package:yumeflix/features/first_run/first_run.dart';
 import 'package:yumeflix/features/home/presentation/home_screen.dart';
+
+import '../providers/device_info_provider.dart';
+
 import 'package:yumeflix/features/search/presentation/search_screen.dart';
 import 'package:yumeflix/features/library/presentation/library_screen.dart';
 import 'package:yumeflix/features/addons/presentation/addons_screen.dart';
@@ -11,7 +17,6 @@ import 'package:yumeflix/features/addons/presentation/addon_detail_screen.dart';
 import 'package:yumeflix/features/addons/presentation/addon_catalog_screen.dart';
 import 'package:yumeflix/features/settings/presentation/settings_screen.dart';
 import 'package:yumeflix/features/player/presentation/vlc/vlc_player_screen.dart';
-import 'package:yumeflix/features/together/presentation/together_screen.dart';
 
 import '../../features/extensions/screens/extensions_screen.dart';
 import '../../features/nuvio/presentation/nuvio_plugins_screen.dart';
@@ -46,11 +51,6 @@ part 'app_router.g.dart';
     ),
     TypedStatefulShellBranch<LibraryBranchData>(
       routes: [TypedGoRoute<LibraryRoute>(path: '/library')],
-    ),
-    // Phone/tablet only: the tab is hidden on TV (see CustomBottomNavBar
-    // showTogether + AppSidebar showTogether), so the TV keeps 4 tabs.
-    TypedStatefulShellBranch<TogetherBranchData>(
-      routes: [TypedGoRoute<TogetherRoute>(path: '/together')],
     ),
     TypedStatefulShellBranch<SettingsBranchData>(
       routes: [
@@ -89,7 +89,18 @@ class HomeBranchData extends StatefulShellBranchData {
 class HomeRoute extends GoRouteData with $HomeRoute {
   const HomeRoute();
   @override
-  Widget build(BuildContext context, GoRouterState state) => const HomeScreen();
+  Widget build(BuildContext context, GoRouterState state) => Consumer(
+    builder: (context, ref, _) => HomeScreen(
+      // First open (phone + TV): auto-download plugins/extensions behind
+      // the live-progress glass popup. Post-frame inside HomeScreen, so
+      // the first frame never waits on it; silent for existing users.
+      onFirstRunSetup: () {
+        final profile = ref.read(deviceProfileProvider).asData?.value;
+        final useBlur = profile != null && !profile.isTv && !profile.isLowEnd;
+        unawaited(showFirstRunSetupIfNeeded(context, ref, useBlur: useBlur));
+      },
+    ),
+  );
 }
 
 class SearchBranchData extends StatefulShellBranchData {
@@ -114,17 +125,6 @@ class LibraryRoute extends GoRouteData with $LibraryRoute {
   @override
   Widget build(BuildContext context, GoRouterState state) =>
       LibraryScreen(initialTab: tab ?? 0);
-}
-
-class TogetherBranchData extends StatefulShellBranchData {
-  const TogetherBranchData();
-}
-
-class TogetherRoute extends GoRouteData with $TogetherRoute {
-  const TogetherRoute();
-  @override
-  Widget build(BuildContext context, GoRouterState state) =>
-      const TogetherScreen();
 }
 
 class SettingsBranchData extends StatefulShellBranchData {
@@ -216,17 +216,10 @@ class PlayerRouteExtra {
     required this.videoUrl,
     this.episode,
     this.preloadedStreams,
-    this.initialPositionMs,
   });
   final MultimediaItem item;
   final String videoUrl;
   final Episode? episode;
-
-  /// Where the player starts, in milliseconds, when the opener knows
-  /// better than the stored resume point — the Together guest
-  /// auto-open, which starts at the host's current live position
-  /// instead of 0. Null means "use the normal resume lookup".
-  final int? initialPositionMs;
 
   /// Cross-plugin stream links aggregated before opening the player. When
   /// present, the player does not call loadStreams again for this item/episode.
@@ -283,8 +276,6 @@ class _RouteExtraEncoder extends Converter<Object?, Object?> {
           'preloadedStreams': input.preloadedStreams!
               .map((s) => s.toJson())
               .toList(),
-        if (input.initialPositionMs != null)
-          'initialPositionMs': input.initialPositionMs,
       };
     }
     if (input is ViewAllRouteExtra) {
@@ -338,7 +329,6 @@ class _RouteExtraDecoder extends Converter<Object?, Object?> {
                     )
                     .toList()
               : null,
-          initialPositionMs: (map['initialPositionMs'] as num?)?.toInt(),
         );
       case 'ViewAllRouteExtra':
         return ViewAllRouteExtra(
@@ -459,7 +449,6 @@ class PlayerRoute extends GoRouteData with $PlayerRoute {
       videoUrl: $extra.videoUrl,
       episode: $extra.episode,
       preloadedStreams: $extra.preloadedStreams,
-      initialPositionMs: $extra.initialPositionMs,
     );
   }
 }
@@ -512,7 +501,6 @@ const List<String> kShellBranchRoutes = [
   '/home',
   '/search',
   '/library',
-  '/together',
   '/settings',
 ];
 

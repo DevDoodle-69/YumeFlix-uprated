@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../../../core/theme/design_tokens.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yumeflix/features/explore/data/explore_mode_provider.dart';
@@ -154,7 +157,7 @@ class _ModeOptionTileState extends State<_ModeOptionTile> {
         duration: AppFocus.duration,
         margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: YumeDesign.cardRadius,
           // Selection keeps the accent; focus is neutral, so a row that is
           // both still says which is which.
           color: showFocus
@@ -174,7 +177,7 @@ class _ModeOptionTileState extends State<_ModeOptionTile> {
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: YumeDesign.cardRadius,
             onTap: widget.onTap,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -188,7 +191,9 @@ class _ModeOptionTileState extends State<_ModeOptionTile> {
                       color: active
                           ? cs.primary.withValues(alpha: 0.18)
                           : cs.surfaceContainerHighest.withValues(alpha: 0.5),
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(
+                        YumeDesign.radiusChip,
+                      ),
                     ),
                     child:
                         widget.customIcon ??

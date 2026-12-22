@@ -42,38 +42,56 @@ class SettingsGroup extends StatelessWidget {
             children: [
               Text(
                 title.toUpperCase(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  color: Theme.of(context).colorScheme.primary,
+                  // accentFill is too dark for small text on the canvas;
+                  // the light sage is the readable form of the accent.
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? YumeDesign.accentLight
+                      : Theme.of(context).colorScheme.primary,
                   fontWeight: FontWeight.w800,
                   letterSpacing: YumeDesign.overlineTracking,
                 ),
               ),
-              const SizedBox(height: 5),
+              const SizedBox(height: 6),
               Container(
-                width: 28,
-                height: 2,
+                width: 30,
+                height: 3,
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.35),
-                  borderRadius: BorderRadius.circular(1),
+                  color: YumeDesign.accent,
+                  borderRadius: BorderRadius.circular(2),
                 ),
               ),
             ],
           ),
         ),
-        Container(
-          margin: const EdgeInsets.symmetric(
+        Padding(
+          padding: const EdgeInsets.symmetric(
             horizontal: LayoutConstants.spacingMd,
           ),
-          decoration: filled
-              ? BoxDecoration(
-                  color: Theme.of(context).colorScheme.surface,
-                  borderRadius: YumeDesign.cardRadius,
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.10),
+          // 3.0: rows sit in one glass panel (panel radius, hairline,
+          // soft black shadow) rather than a canvas-coloured box that
+          // only a border separated from the page. Inside a dialog
+          // ([filled] false) the rows stay bare on the dialog surface.
+          child: filled
+              ? GlassSurface(
+                  borderRadius: YumeDesign.panelRadius,
+                  fill: Theme.of(context).brightness == Brightness.dark
+                      ? YumeDesign.glassFill
+                      : Theme.of(context).colorScheme.surfaceContainerLow,
+                  fakeFill: Theme.of(context).brightness == Brightness.dark
+                      ? YumeDesign.surface
+                      : Theme.of(context).colorScheme.surfaceContainerLow,
+                  borderColor: Theme.of(context).brightness == Brightness.dark
+                      ? YumeDesign.glassBorder
+                      : Theme.of(context).colorScheme.outlineVariant,
+                  child: ClipRRect(
+                    borderRadius: YumeDesign.panelRadius,
+                    child: Column(children: children),
                   ),
                 )
-              : null,
-          child: Column(children: children),
+              : Column(children: children),
         ),
       ],
     );
@@ -144,7 +162,7 @@ class _SettingsTileState extends State<SettingsTile> {
           child: AnimatedContainer(
             duration: AppFocus.duration,
             decoration: BoxDecoration(
-              borderRadius: YumeDesign.cardRadius,
+              borderRadius: YumeDesign.panelRadius,
               // A neutral wash and a neutral ring, and only for whoever is
               // driving the app without a pointer. What was here was a 22 %
               // accent fill and a 2 dp accent border that stayed on screen
@@ -162,14 +180,28 @@ class _SettingsTileState extends State<SettingsTile> {
               type: MaterialType.transparency,
               child: ListTile(
                 focusColor: Colors.transparent,
-                hoverColor: primary.withValues(alpha: 0.10),
+                hoverColor: Theme.of(context).colorScheme.onSurface
+                    .withValues(alpha: 0.06),
                 leading: Container(
                   padding: const EdgeInsets.all(LayoutConstants.spacingXs),
                   decoration: BoxDecoration(
-                    color: primary.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
+                    color: Theme.of(context).colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(
+                      YumeDesign.radiusControl,
+                    ),
+                    border: Border.all(
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? YumeDesign.hairline
+                          : Colors.transparent,
+                    ),
                   ),
-                  child: Icon(widget.icon, color: primary, size: 20),
+                  child: Icon(
+                    widget.icon,
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? YumeDesign.accentLight
+                        : primary,
+                    size: 20,
+                  ),
                 ),
                 title: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -225,8 +257,8 @@ class _SettingsTileState extends State<SettingsTile> {
                       )
                     : const Icon(Icons.chevron_right_rounded, size: 20),
                 onTap: widget.onTap,
-                shape: RoundedRectangleBorder(
-                  borderRadius: YumeDesign.cardRadius,
+                shape: const RoundedRectangleBorder(
+                  borderRadius: YumeDesign.panelRadius,
                 ),
               ),
             ),
@@ -237,7 +269,9 @@ class _SettingsTileState extends State<SettingsTile> {
             height: 1,
             indent: 56,
             endIndent: 16,
-            color: Theme.of(context).dividerColor.withValues(alpha: 0.8),
+            color: Theme.of(context).brightness == Brightness.dark
+                ? YumeDesign.hairline
+                : Theme.of(context).dividerColor.withValues(alpha: 0.8),
           ),
       ],
     );

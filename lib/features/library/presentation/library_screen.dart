@@ -9,6 +9,9 @@ import '../../../l10n/generated/app_localizations.dart';
 import 'widgets/bookmarks_tab.dart';
 import 'widgets/downloads_tab.dart';
 import '../../../shared/focus/app_focus.dart';
+import '../../../core/theme/design_tokens.dart';
+import '../../../shared/widgets/glass_card.dart';
+import '../../../shared/widgets/section_header.dart';
 
 class LibraryScreen extends ConsumerStatefulWidget {
   /// 0 = Downloads, 1 = Bookmarks. Settings opens the screen on a given tab
@@ -70,26 +73,43 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(48),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.phone_android_rounded,
-                  size: 56,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  'Library is available on mobile',
-                  style: Theme.of(context).textTheme.headlineSmall,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Downloads and bookmarks are hidden on TV so the remote-first experience stays focused on watching.',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-              ],
+            child: GlassCard(
+              borderRadius: YumeDesign.panelRadius,
+              padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 36),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primaryContainer,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.phone_android_rounded,
+                      size: 36,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? YumeDesign.accentLight
+                          : Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    'Library is available on mobile',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.headlineSmall
+                        ?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Downloads and bookmarks are hidden on TV so the remote-first experience stays focused on watching.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -111,12 +131,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                 ),
                 child: Row(
                   children: [
-                    Text(
-                      AppLocalizations.of(context)!.library,
-                      style: Theme.of(context).textTheme.titleLarge
-                          ?.copyWith(fontWeight: FontWeight.bold),
+                    Expanded(
+                      child: SectionHeader(
+                        title: AppLocalizations.of(context)!.library,
+                        isLarge: true,
+                      ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 16),
                     // Tab chips
                     _buildTabChips(context),
                   ],
@@ -141,11 +162,37 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     }
 
     // Mobile layout: existing AppBar with TabBar
+    final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: Text(AppLocalizations.of(context)!.library),
+        title: Text(
+          AppLocalizations.of(context)!.library,
+          style: const TextStyle(
+            fontSize: YumeDesign.headlineSize,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.3,
+          ),
+        ),
         bottom: TabBar(
           controller: _tabController,
+          indicatorSize: TabBarIndicatorSize.tab,
+          indicator: BoxDecoration(
+            color: theme.colorScheme.primaryContainer,
+            borderRadius: YumeDesign.pillRadius,
+            border: Border.all(
+              color: theme.brightness == Brightness.dark
+                  ? YumeDesign.hairline
+                  : Colors.transparent,
+            ),
+          ),
+          labelColor: theme.brightness == Brightness.dark
+              ? YumeDesign.accentLight
+              : theme.colorScheme.primary,
+          unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
+          labelStyle: const TextStyle(fontWeight: FontWeight.w700),
+          dividerColor: theme.brightness == Brightness.dark
+              ? YumeDesign.hairline
+              : theme.dividerColor,
           tabs: [
             Tab(
               text: AppLocalizations.of(context)!.downloads,
@@ -250,27 +297,27 @@ class _TabChipState extends State<_TabChip> {
         onTap: widget.onTap,
         child: AnimatedScale(
           scale: scale,
-          duration: const Duration(milliseconds: 150),
-          curve: Curves.easeOut,
+          duration: YumeDesign.durationFast,
+          curve: YumeDesign.curveSpring,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
+            duration: YumeDesign.durationMedium,
+            curve: YumeDesign.curveEmphasized,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             decoration: BoxDecoration(
               color: widget.selected
-                  ? theme.colorScheme.primary.withValues(alpha: 0.15)
-                  : theme.colorScheme.surfaceContainerHighest.withValues(
-                      alpha: 0.3,
-                    ),
-              borderRadius: BorderRadius.circular(LayoutConstants.radiusPill),
+                  ? YumeDesign.accentFill
+                  : theme.colorScheme.onSurface.withValues(alpha: 0.06),
+              borderRadius: YumeDesign.pillRadius,
               border: showHighlight
                   ? AppFocus.border(context, focused: true)
-                  : (widget.selected
-                        ? Border.all(
-                            color: theme.colorScheme.primary.withValues(
-                              alpha: 0.3,
-                            ),
-                          )
-                        : Border.all(color: Colors.transparent, width: 1)),
+                  : Border.all(
+                      color: widget.selected
+                          ? YumeDesign.accent
+                          : (theme.brightness == Brightness.dark
+                                ? YumeDesign.glassBorder
+                                : theme.colorScheme.outlineVariant),
+                      width: 1,
+                    ),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -279,19 +326,21 @@ class _TabChipState extends State<_TabChip> {
                   widget.icon,
                   size: 16,
                   color: widget.selected
-                      ? theme.colorScheme.primary
+                      ? YumeDesign.background
                       : theme.colorScheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: 6),
                 Text(
                   widget.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: widget.selected
-                        ? FontWeight.w600
-                        : FontWeight.normal,
+                        ? FontWeight.w700
+                        : FontWeight.w500,
                     color: widget.selected
-                        ? theme.colorScheme.primary
+                        ? YumeDesign.background
                         : theme.colorScheme.onSurfaceVariant,
                   ),
                 ),

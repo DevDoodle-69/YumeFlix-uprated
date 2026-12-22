@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/addons/data/addon_playback_launcher.dart';
+import '../../player/domain/back_navigation.dart';
 import '../../../core/addons/data/addon_repository.dart';
 import '../../../core/addons/data/addon_stream_service.dart';
 import '../../../core/addons/data/debrid_service.dart';
@@ -74,6 +75,10 @@ class _AddonSourcesSheetState extends ConsumerState<AddonSourcesSheet> {
   _KindFilter _kind = _KindFilter.all;
   String? _debridStatus;
 
+  /// One play handoff per sheet: a remote OK-repeat must not pop the
+  /// sheet, push the player, then pop the player and push a second one.
+  final LeaveOnceGuard _playGuard = LeaveOnceGuard();
+
   /// Whether the sheet was opened to download rather than to play. It is fixed
   /// for the lifetime of the sheet — both actions sit on every row, so the mode
   /// only picks the default action and hides links that cannot be saved.
@@ -132,8 +137,10 @@ class _AddonSourcesSheetState extends ConsumerState<AddonSourcesSheet> {
       _visible.where((s) => s.isPlayable).toList(growable: false);
 
   Future<void> _play(AddonStreamSource stream) async {
+    if (!_playGuard.tryLeave()) return;
     if (stream.isExternal) {
       await _openExternally(stream);
+      _playGuard.reset();
       return;
     }
 
@@ -176,6 +183,7 @@ class _AddonSourcesSheetState extends ConsumerState<AddonSourcesSheet> {
     final streams = converter.toStreamResults(ordered, selected: selected);
     if (!mounted) return;
     if (streams.isEmpty) {
+      _playGuard.reset();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('This source has no playable link.')),
       );
@@ -190,10 +198,13 @@ class _AddonSourcesSheetState extends ConsumerState<AddonSourcesSheet> {
     await ref.read(playerSettingsProvider.future);
     if (!mounted) return;
 
-    Navigator.of(context).pop();
+    // Hand over through the navigator's context, captured before the pop:
+    // this sheet's own context dies with it.
+    final navigator = Navigator.of(context);
+    navigator.pop();
     unawaited(
       launcher.playResolved(
-        context,
+        navigator.context,
         item: widget.item,
         videoUrl: converter.videoUrlFor(
           contentId: widget.request.contentId,

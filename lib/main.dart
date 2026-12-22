@@ -14,8 +14,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'core/theme/theme_provider.dart';
-import 'features/together/presentation/floating_together_orb.dart';
-import 'features/together/guest_auto_open.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/storage/storage_service.dart';
@@ -40,6 +38,7 @@ import 'core/config/tmdb_config.dart';
 import 'core/providers/bootstrap_provider.dart' show quietDesktopBrightness;
 import 'core/providers/device_info_provider.dart';
 import 'shared/focus/app_focus.dart';
+import 'shared/widgets/glass_card.dart';
 import 'shared/widgets/loading_indicator.dart';
 import 'shared/widgets/tv_logical_scale.dart';
 import 'core/widgets/m3_toast_overlay.dart';
@@ -229,7 +228,6 @@ class _MyAppState extends ConsumerState<MyApp> {
       // Fire-and-forget: the coordinator checks GitHub at most once a day,
       // in the background, and never blocks startup. Dialogs use the root
       // navigator's context (app_router.dart: rootNavigatorKey).
-      // Worker A: the Together orb mount lives in the builder below.
       unawaited(
         UpdateCoordinator.instance.attach(
           dialogContext: () => rootNavigatorKey.currentContext,
@@ -376,7 +374,6 @@ class _MyAppState extends ConsumerState<MyApp> {
               child: result,
             );
 
-
             if (!kIsWeb &&
                 (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
               final isMac = Platform.isMacOS;
@@ -396,31 +393,25 @@ class _MyAppState extends ConsumerState<MyApp> {
               }
             }
 
-            // Both of these stand down over the player, and both need the
-            // router to know it, so they sit together here - inside
+            // The toast overlay stands down over the player, and it needs
+            // the router to know it, so it sits here - inside
             // `MaterialApp.router`'s builder, i.e. around the Navigator that
             // builds the player route.
             result = M3ToastOverlay(child: result);
 
-            // The "Enjoy Together" orb, mounted ONCE above the router so it
-            // is visible the whole time a room is active and survives every
-            // route push — home / search branches, the details / view-all /
-            // addon routes that sit outside the app shell, and the player.
-            // It self-hides when no room is active, and never shows on TV
-            // (see the orb itself). One mount means one orb: the shell and
-            // the player must not mount their own. Start / chat actions
-            // come from the player via the service while one is open.
-            //
-            // The guest auto-open coordinator mounts here too, for the same
-            // reason: it has to watch the room and push the player from
-            // wherever the guest is, and it renders nothing itself.
-            result = Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Positioned.fill(child: result),
-                const FloatingTogetherOrb(),
-                const TogetherGuestAutoOpen(),
-              ],
+            // One glass-quality answer for the whole tree: real backdrop
+            // blur on capable phones/tablets/desktops, fake glass (no
+            // saveLayer) on TV and low-end devices, where BackdropFilter
+            // is the classic frame-dropper. Fake while the profile loads.
+            final glassProfile = profileAsync.asData?.value;
+            result = GlassQualityScope(
+              quality:
+                  (glassProfile == null ||
+                      glassProfile.isTv ||
+                      glassProfile.isLowEnd)
+                  ? GlassQuality.fake
+                  : GlassQuality.real,
+              child: result,
             );
 
             // Outermost, so every focus indicator in the app - the browsing

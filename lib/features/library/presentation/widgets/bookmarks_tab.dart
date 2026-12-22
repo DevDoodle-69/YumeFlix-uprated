@@ -12,7 +12,10 @@ import '../../../../shared/widgets/multimedia_card.dart';
 import '../library_provider.dart';
 
 import '../library_state.dart';
-import '../../../../shared/widgets/loading_indicator.dart';
+import '../../../../core/theme/design_tokens.dart';
+import '../../../../shared/widgets/glass_card.dart';
+import '../../../../shared/widgets/section_header.dart';
+import '../../../../shared/widgets/shimmer_placeholder.dart';
 
 /// Hands the D-pad highlight back to the cell a viewer opened, when they come
 /// back to a lazily built collection — a grid, or a rail.
@@ -166,7 +169,23 @@ class _BookmarksTabState extends ConsumerState<BookmarksTab>
     final double totalHeight = isLarge ? 180.0 : 150.0;
 
     return switch (libraryState) {
-      LibraryLoading() => const Center(child: AppLoadingIndicator()),
+      // Shimmer grid in the posters' own silhouette, not a bare spinner.
+      LibraryLoading() => GridView.builder(
+        padding: const EdgeInsets.fromLTRB(
+          LayoutConstants.spacingMd,
+          LayoutConstants.spacingMd,
+          LayoutConstants.spacingMd,
+          100,
+        ),
+        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: totalHeight,
+          childAspectRatio: 2 / 3.4,
+          crossAxisSpacing: LayoutConstants.spacingMd,
+          mainAxisSpacing: LayoutConstants.spacingMd,
+        ),
+        itemCount: 12,
+        itemBuilder: (_, _) => ShimmerPlaceholder(),
+      ),
       LibraryError(message: final msg) => Center(child: Text(msg)),
       LibraryEmpty() => _buildEmpty(context),
       LibrarySuccess(items: final items) => GridView.builder(
@@ -185,19 +204,22 @@ class _BookmarksTabState extends ConsumerState<BookmarksTab>
         itemCount: items.length,
         itemBuilder: (context, index) {
           final item = items[index];
-          return MultimediaCard(
-            key: ValueKey(item.url),
-            // Keyed by URL, not by index: the index is what moves when a
-            // bookmark is added or removed while the viewer is away.
-            focusNode: _focusReturn.nodeFor(item.url),
-            imageUrl:
-                AppImageFallbacks.poster(item.posterUrl, label: item.title) ??
-                '',
-            title: item.title,
-            heroTag: 'lib_bookmark_${item.url}_$index',
-            rating: item.score,
-            year: item.year,
-            onTap: () => _openDetails(item),
+          return StaggeredEntrance(
+            index: index,
+            child: MultimediaCard(
+              key: ValueKey(item.url),
+              // Keyed by URL, not by index: the index is what moves when a
+              // bookmark is added or removed while the viewer is away.
+              focusNode: _focusReturn.nodeFor(item.url),
+              imageUrl:
+                  AppImageFallbacks.poster(item.posterUrl, label: item.title) ??
+                  '',
+              title: item.title,
+              heroTag: 'lib_bookmark_${item.url}_$index',
+              rating: item.score,
+              year: item.year,
+              onTap: () => _openDetails(item),
+            ),
           );
         },
       ),
@@ -206,20 +228,38 @@ class _BookmarksTabState extends ConsumerState<BookmarksTab>
 
   Widget _buildEmpty(BuildContext context) {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.bookmark_outline_rounded,
-            size: 64,
-            color: Theme.of(context).dividerColor,
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: GlassCard(
+          borderRadius: YumeDesign.panelRadius,
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.primaryContainer,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.bookmark_outline_rounded,
+                  size: 36,
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? YumeDesign.accentLight
+                      : Theme.of(context).colorScheme.primary,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                AppLocalizations.of(context)!.libraryEmpty,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
-          Text(
-            AppLocalizations.of(context)!.libraryEmpty,
-            style: Theme.of(context).textTheme.bodyLarge,
-          ),
-        ],
+        ),
       ),
     );
   }

@@ -1,27 +1,21 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:yumeflix/l10n/generated/app_localizations.dart';
 
+import '../../core/theme/design_tokens.dart';
 import '../focus/app_focus.dart';
+import 'glass_card.dart';
 
 class CustomBottomNavBar extends StatelessWidget {
   final int currentIndex;
   final void Function(int) onTap;
 
-  /// False on TV, where the Together tab does not exist: the shell never
-  /// renders this bar there, but the flag keeps the destination list honest
-  /// if that ever changes. True on phones (and tablets, where the sidebar
-  /// carries its own copy — see AppSidebar showTogether).
-  final bool showTogether;
-
   const CustomBottomNavBar({
     super.key,
     required this.currentIndex,
     required this.onTap,
-    this.showTogether = true,
   });
 
   static const double height = 64;
@@ -49,14 +43,6 @@ class CustomBottomNavBar extends StatelessWidget {
         selectedIcon: Icons.video_library,
         label: localizations.library,
       ),
-      // Together sits between Library and Settings, phone/tablet only.
-      // Hidden on TV, where the shell branch does not exist as a tab.
-      if (showTogether)
-        const _BottomNavDestination(
-          icon: Icons.group_outlined,
-          selectedIcon: Icons.group,
-          label: 'Together',
-        ),
       _BottomNavDestination(
         icon: Icons.settings_outlined,
         selectedIcon: Icons.settings,
@@ -83,7 +69,9 @@ class CustomBottomNavBar extends StatelessWidget {
           child: Container(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular((height - 12) / 2),
-              color: colorScheme.primary.withValues(alpha: 0.15),
+              color: isDark
+                  ? YumeDesign.accentContainer
+                  : colorScheme.primaryContainer,
             ),
           ),
         ),
@@ -110,38 +98,26 @@ class CustomBottomNavBar extends StatelessWidget {
         return Align(
           alignment: Alignment.bottomCenter,
           heightFactor: 1,
-          child: Container(
+          child: SizedBox(
             width: fullWidth,
-            decoration: BoxDecoration(
+            child: GlassSurface(
               borderRadius: BorderRadius.circular(height / 2),
-              border: Border.all(
-                color: isDark
-                    ? theme.dividerColor.withValues(alpha: 0.3)
-                    : colorScheme.outline.withValues(alpha: 0.15),
-                width: 1,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.12),
-                  blurRadius: 24,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(height / 2),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                child: Container(
-                  height: height,
-                  color: colorScheme.surface.withValues(alpha: 0.8),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      highlight,
-                      Row(children: tabs),
-                    ],
-                  ),
+              // Poster dock: deep translucent fill so icons stay readable
+              // over bright hero art scrolling underneath.
+              fill: isDark
+                  ? YumeDesign.fakeGlassFillStrong
+                  : colorScheme.surface.withValues(alpha: 0.82),
+              fakeFill: isDark
+                  ? YumeDesign.fakeGlassFillStrong
+                  : colorScheme.surface.withValues(alpha: 0.94),
+              child: SizedBox(
+                height: height,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    highlight,
+                    Row(children: tabs),
+                  ],
                 ),
               ),
             ),
@@ -200,14 +176,21 @@ class _NavTabCellState extends State<_NavTabCell> {
               hoverColor: colorScheme.primary.withValues(alpha: 0.08),
               onTap: widget.onTap,
               child: Center(
-                child: Icon(
-                  widget.isSelected
-                      ? widget.destination.selectedIcon
-                      : widget.destination.icon,
-                  color: widget.isSelected
-                      ? colorScheme.primary
-                      : colorScheme.onSurfaceVariant,
-                  size: 24,
+                child: AnimatedScale(
+                  scale: widget.isSelected ? 1.12 : 1.0,
+                  duration: YumeDesign.durationMedium,
+                  curve: YumeDesign.curveSpring,
+                  child: Icon(
+                    widget.isSelected
+                        ? widget.destination.selectedIcon
+                        : widget.destination.icon,
+                    color: widget.isSelected
+                        ? (Theme.of(context).brightness == Brightness.dark
+                              ? YumeDesign.accentLight
+                              : colorScheme.primary)
+                        : colorScheme.onSurfaceVariant,
+                    size: 24,
+                  ),
                 ),
               ),
             ),

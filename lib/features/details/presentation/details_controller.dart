@@ -354,6 +354,9 @@ class DetailsController extends _$DetailsController {
           enrichedItem = await ref
               .read(metadataResolutionServiceProvider)
               .enrichWithIds(withProvider);
+          // Back may have disposed this autoDispose controller during the
+          // lookup; reading providers through a dead ref throws.
+          if (!ref.mounted) return;
           if (kDebugMode) {
             debugPrint(
               'DetailsController: Background resolution result -> tmdbId: ${enrichedItem.tmdbId}, imdbId: ${enrichedItem.imdbId}',

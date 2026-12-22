@@ -25,6 +25,8 @@ import '../../../../core/domain/entity/multimedia_item.dart';
 import '../../addons/presentation/addons_screen.dart';
 import 'widgets/explore_mode_selector_dialog.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../../core/theme/design_tokens.dart';
+import '../../../shared/widgets/glass_card.dart';
 import '../../../core/router/app_router.dart';
 
 import 'dart:async';
@@ -166,8 +168,9 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
               AppLocalizations.of(context)!.explore,
               style: TextStyle(
                 color: Theme.of(context).colorScheme.onSurface,
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
+                fontSize: YumeDesign.brandSize,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.4,
               ),
             ),
             centerTitle: false,
@@ -179,7 +182,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
                 ),
                 child: CardsWrapper(
                   onTap: () => showExploreModeSelectorDialog(context, ref),
-                  borderRadius: BorderRadius.circular(50),
+                  borderRadius: YumeDesign.pillRadius,
                   child: Consumer(
                     builder: (context, ref, _) {
                       final mode = ref.watch(exploreModeProvider);
@@ -222,19 +225,15 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
 
                       return Tooltip(
                         message: tooltipMsg,
-                        child: Container(
-                          width: 36,
-                          height: 36,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: onSurfaceColor.withValues(alpha: 0.08),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.14),
-                              width: 1,
-                            ),
+                        child: GlassSurface(
+                          borderRadius: YumeDesign.pillRadius,
+                          sigma: YumeDesign.glassSigmaSmall,
+                          shadow: false,
+                          child: SizedBox(
+                            width: 40,
+                            height: 40,
+                            child: Center(child: iconWidget),
                           ),
-                          child: iconWidget,
                         ),
                       );
                     },
@@ -256,6 +255,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
                         filters.selectedYear != null ||
                         filters.minRating != null;
 
+                    final filterActive = !isStremio && hasActiveFilter;
                     return CardsWrapper(
                       onTap: () {
                         if (isStremio) {
@@ -269,30 +269,28 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
                           );
                         }
                       },
-                      borderRadius: BorderRadius.circular(50),
+                      borderRadius: YumeDesign.pillRadius,
                       child: Tooltip(
                         message: isStremio ? 'Stremio Settings' : 'Filter',
-                        child: Container(
-                          width: 36,
-                          height: 36,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: (!isStremio && hasActiveFilter)
-                                ? Theme.of(context).colorScheme.primary
-                                : Theme.of(context).colorScheme.onSurface
-                                      .withValues(alpha: 0.08),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.14),
-                              width: 1,
+                        child: GlassSurface(
+                          borderRadius: YumeDesign.pillRadius,
+                          sigma: YumeDesign.glassSigmaSmall,
+                          shadow: false,
+                          fill: filterActive ? YumeDesign.accentFill : null,
+                          fakeFill: filterActive ? YumeDesign.accentFill : null,
+                          borderColor: filterActive ? YumeDesign.accent : null,
+                          child: SizedBox(
+                            width: 40,
+                            height: 40,
+                            child: Icon(
+                              isStremio
+                                  ? Icons.dashboard_customize_rounded
+                                  : Icons.tune,
+                              color: filterActive
+                                  ? YumeDesign.background
+                                  : Theme.of(context).colorScheme.onSurface,
+                              size: 18,
                             ),
-                          ),
-                          child: Icon(
-                            isStremio
-                                ? Icons.dashboard_customize_rounded
-                                : Icons.tune,
-                            color: Theme.of(context).colorScheme.onSurface,
-                            size: 18,
                           ),
                         ),
                       ),
@@ -316,24 +314,19 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
                       ),
                     );
                   },
-                  borderRadius: BorderRadius.circular(50),
-                  child: Container(
-                    width: 36,
-                    height: 36,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Theme.of(context).colorScheme.onSurface
-                          .withValues(alpha: 0.08),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.14),
-                        width: 1,
+                  borderRadius: YumeDesign.pillRadius,
+                  child: GlassSurface(
+                    borderRadius: YumeDesign.pillRadius,
+                    sigma: YumeDesign.glassSigmaSmall,
+                    shadow: false,
+                    child: SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: Icon(
+                        Icons.search_rounded,
+                        color: Theme.of(context).colorScheme.onSurface,
+                        size: 18,
                       ),
-                    ),
-                    child: Icon(
-                      Icons.search,
-                      color: Theme.of(context).colorScheme.onSurface,
-                      size: 18,
                     ),
                   ),
                 ),
@@ -545,68 +538,91 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 80, color: theme.colorScheme.error),
-            const SizedBox(height: 24),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyLarge?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            if (errorDetails != null && errorDetails.isNotEmpty) ...[
-              const SizedBox(height: 24),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(12),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: GlassCard(
+            borderRadius: YumeDesign.panelRadius,
+            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.error.withValues(alpha: 0.12),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: theme.colorScheme.error.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Icon(icon, size: 36, color: theme.colorScheme.error),
                 ),
-                child: SelectableText(
-                  errorDetails,
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 12,
+                const SizedBox(height: 20),
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  subtitle,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyLarge?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
-              ),
-            ],
-            const SizedBox(height: 32),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              alignment: WrapAlignment.center,
-              children: [
-                FilledButton.icon(
-                  onPressed: _refreshAll,
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: Text(l10n.retry),
-                ),
-                if (showApiKeyButton)
-                  ElevatedButton.icon(
-                    onPressed: () => showTmdbApiKeyDialog(context, ref),
-                    icon: const Icon(Icons.vpn_key_rounded),
-                    label: const Text('TMDB API Key'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: theme.colorScheme.secondaryContainer,
-                      foregroundColor: theme.colorScheme.onSecondaryContainer,
+                if (errorDetails != null && errorDetails.isNotEmpty) ...[
+                  const SizedBox(height: 24),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.onSurface.withValues(
+                        alpha: 0.06,
+                      ),
+                      borderRadius: BorderRadius.circular(
+                        YumeDesign.radiusControl,
+                      ),
+                      border: Border.all(
+                        color: theme.brightness == Brightness.dark
+                            ? YumeDesign.hairline
+                            : theme.colorScheme.outlineVariant,
+                      ),
+                    ),
+                    child: SelectableText(
+                      errorDetails,
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 12,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
+                ],
+                const SizedBox(height: 32),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: _refreshAll,
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: Text(l10n.retry),
+                    ),
+                    if (showApiKeyButton)
+                      OutlinedButton.icon(
+                        onPressed: () => showTmdbApiKeyDialog(context, ref),
+                        icon: const Icon(Icons.vpn_key_rounded),
+                        label: const Text('TMDB API Key'),
+                      ),
+                  ],
+                ),
               ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -639,9 +655,15 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
                   bottom: LayoutConstants.spacingLg,
                 ),
                 decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest
-                      .withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(16),
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? YumeDesign.surface
+                      : Theme.of(context).colorScheme.surfaceContainerLow,
+                  borderRadius: YumeDesign.panelRadius,
+                  border: Border.all(
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? YumeDesign.glassBorder
+                        : Theme.of(context).colorScheme.outlineVariant,
+                  ),
                 ),
                 child: Center(
                   child: Column(
@@ -655,9 +677,10 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
                       const SizedBox(height: 16),
                       Text(
                         AppLocalizations.of(context)!.couldNotLoadTrending,
+                        textAlign: TextAlign.center,
                         style: const TextStyle(
                           fontSize: 18,
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -787,7 +810,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
         child: SizedBox(
           height: heroHeight,
           width: double.infinity,
-          child: ShimmerPlaceholder(borderRadius: 22),
+          child: ShimmerPlaceholder(borderRadius: YumeDesign.radiusPanel),
         ),
       );
     } else {
@@ -827,7 +850,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
           child: ShimmerPlaceholder.rectangular(
             width: 150,
             height: 24,
-            borderRadius: 4,
+            borderRadius: YumeDesign.radiusPill,
           ),
         ),
         const SizedBox(height: LayoutConstants.spacingMd),
@@ -854,7 +877,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
                   ShimmerPlaceholder.rectangular(
                     width: cardWidth,
                     height: imageHeight,
-                    borderRadius: 22,
+                    borderRadius: YumeDesign.radiusCard,
                   ),
                 ],
               );

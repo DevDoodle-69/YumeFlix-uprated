@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/domain/entity/multimedia_item.dart';
@@ -34,6 +35,16 @@ class PlaybackLauncher {
   final Ref _ref;
 
   PlaybackLauncher(this._ref);
+
+  /// Whether a player route opened through here is still on the stack.
+  ///
+  /// The launcher is keepAlive, so this outlives every caller. A repeated
+  /// Play press - remote OK repeat, double tap, an echoed key - used to
+  /// push a second player route with a second libVLC instance behind it;
+  /// on a 1-2 GB Fire Stick that is an out-of-memory kill, and Back from
+  /// the top player revealed the other one still playing. One player at a
+  /// time, cleared when its route pops.
+  bool _playerOpen = false;
 
   Future<void> play(
     BuildContext context,
@@ -101,25 +112,34 @@ class PlaybackLauncher {
     Episode? episode,
     List<StreamResult> streams = const <StreamResult>[],
   }) async {
-    // Read through the snapshot when the provider is already warm. Callers pop
-    // themselves before handing over, and an await here would resume against a
-    // context on its way out.
+    // Capture the router before any await: callers pop themselves before
+    // handing over, so [context] is on its way out and may be defunct by
+    // the time settings resolve. The router outlives the sheet, and the
+    // internal player needs nothing else from the context - dropping the
+    // tap because the sheet finished closing first was a silent dead end.
+    final router = GoRouter.of(context);
+    // Read through the snapshot when the provider is already warm.
     final PlayerSettings settings =
         _ref.read(playerSettingsProvider).value ??
         await _ref.read(playerSettingsProvider.future);
-    if (!context.mounted) return;
 
     final playerId = settings.preferredPlayer;
     if (playerId == null) {
+      // Safe across the await: _openInternal pushes through the GoRouter
+      // captured above and only touches [context] when no router was
+      // captured — the caller's sheet may legitimately be gone by now.
       await _openInternal(
+        // ignore: use_build_context_synchronously
         context,
         item,
         videoUrl,
         episode: episode,
         preloadedStreams: streams,
+        router: router,
       );
       return;
     }
+    if (!context.mounted) return;
 
     await _launchStream(
       context,
@@ -144,15 +164,23 @@ class PlaybackLauncher {
     String videoUrl, {
     Episode? episode,
     List<StreamResult> preloadedStreams = const <StreamResult>[],
-  }) {
-    return PlayerRoute(
-      $extra: PlayerRouteExtra(
-        item: item,
-        videoUrl: videoUrl,
-        episode: episode,
-        preloadedStreams: preloadedStreams.isEmpty ? null : preloadedStreams,
-      ),
-    ).push<void>(context);
+    GoRouter? router,
+  }) async {
+    if (_playerOpen) return;
+    _playerOpen = true;
+    try {
+      await (router ?? GoRouter.of(context)).push<void>(
+        kPlayerRoutePath,
+        extra: PlayerRouteExtra(
+          item: item,
+          videoUrl: videoUrl,
+          episode: episode,
+          preloadedStreams: preloadedStreams.isEmpty ? null : preloadedStreams,
+        ),
+      );
+    } finally {
+      _playerOpen = false;
+    }
   }
 
   Future<void> _launchExternal(
@@ -178,7 +206,7 @@ class PlaybackLauncher {
           isCanceled = true;
           dialogDismissed = true;
         },
-      ),
+      ).whenComplete(() => dialogDismissed = true),
     );
 
     try {

@@ -34,8 +34,8 @@ class AppTheme {
     });
   }
 
-  // 2.7.0 minimal colours: near-black charcoal canvas, white/grey text,
-  // and one restrained muted slate-blue accent (see [YumeDesign]).
+  // 3.0 colours: deep charcoal-navy canvas, white/grey text, and one
+  // restrained muted sage-green accent (see [YumeDesign]).
   static const Color background = YumeDesign.background;
   static const Color surface = YumeDesign.surface;
   static const Color surfaceHighlight = YumeDesign.surfaceRaised;
@@ -54,7 +54,23 @@ class AppTheme {
   ); // surfaceContainerHigh
   static const Color lightTextPrimary = Color(0xFF2C2521); // onSurface
   static const Color lightTextSecondary = Color(0xFF5C5C5C); // onSurfaceVariant
-  static const Color lightCoral = Color(0xFF4E6478); // Muted slate-blue
+  static const Color lightCoral = Color(0xFF3F6B47); // Muted sage green
+
+  /// 3.0 page transition: fade + a short rise + a settle-scale on the
+  /// emphasized curve. One language for every route, no platform
+  /// default slide-from-the-edge. Reduce-motion is honoured by the
+  /// framework: [PageRoute] collapses the duration when the platform
+  /// asks for it, and the transforms below are all identity at rest.
+  static const PageTransitionsTheme pageTransitionsTheme = PageTransitionsTheme(
+    builders: {
+      TargetPlatform.android: _YumePageTransitionsBuilder(),
+      TargetPlatform.iOS: _YumePageTransitionsBuilder(),
+      TargetPlatform.macOS: _YumePageTransitionsBuilder(),
+      TargetPlatform.windows: _YumePageTransitionsBuilder(),
+      TargetPlatform.linux: _YumePageTransitionsBuilder(),
+      TargetPlatform.fuchsia: _YumePageTransitionsBuilder(),
+    },
+  );
 
   static SnackBarThemeData snackBarThemeFor(ColorScheme colorScheme) {
     final isDark = colorScheme.brightness == Brightness.dark;
@@ -118,9 +134,9 @@ class AppTheme {
   static ThemeData createDarkTheme(
     ColorScheme? dynamicScheme, {
     // Accepted for call-site compatibility and intentionally ignored:
-    // 2.7.0 never tints the canvas or surfaces with artwork colour. The
-    // canvas is always the single neutral [YumeDesign.background] and the
-    // only accent is the muted slate-blue in [YumeDesign.accent].
+    // the canvas is never tinted with artwork colour. It is always the
+    // single charcoal-navy [YumeDesign.background] and the only accent
+    // is the muted sage green in [YumeDesign.accent].
     Color? accent,
   }) {
     _registerFontLicence();
@@ -145,9 +161,15 @@ class AppTheme {
       surfaceContainer: surface,
       surfaceContainerHigh: surfaceHighlight,
       surfaceContainerHighest: YumeDesign.surfaceHighest,
-      primary: YumeDesign.accent,
-      onPrimary: Colors.white,
+      primary: YumeDesign.accentFill,
+      // Near-black on the muted green: white on this fill fails AA at
+      // button-label sizes, the canvas colour clears it easily.
+      onPrimary: YumeDesign.background,
+      primaryContainer: YumeDesign.accentContainer,
+      onPrimaryContainer: YumeDesign.accentLight,
       secondary: YumeDesign.accent,
+      secondaryContainer: YumeDesign.surfaceRaised,
+      onSecondaryContainer: YumeDesign.textPrimary,
       tertiary: YumeDesign.accent,
       onSurface: YumeDesign.textPrimary,
       onSurfaceVariant: YumeDesign.textSecondary,
@@ -159,15 +181,14 @@ class AppTheme {
       useMaterial3: true,
       brightness: Brightness.dark,
       fontFamily: fontFamily,
+      pageTransitionsTheme: pageTransitionsTheme,
       scaffoldBackgroundColor: appBackground,
-      // Dialog Theme — 2.7.0: restrained neutral radius.
-      dialogTheme: DialogThemeData(
+      // Dialog Theme — 3.0: restrained neutral radius.
+      dialogTheme: const DialogThemeData(
         backgroundColor: appSurface,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: YumeDesign.panelRadius,
-        ),
-        titleTextStyle: const TextStyle(
+        shape: RoundedRectangleBorder(borderRadius: YumeDesign.panelRadius),
+        titleTextStyle: TextStyle(
           fontFamily: fontFamily,
           fontSize: 20,
           fontWeight: FontWeight.w600,
@@ -175,27 +196,25 @@ class AppTheme {
         ),
       ),
 
-      // Bottom Sheet Theme — 2.7.0: restrained neutral radius.
-      bottomSheetTheme: BottomSheetThemeData(
+      // Bottom Sheet Theme — 3.0: restrained neutral radius.
+      bottomSheetTheme: const BottomSheetThemeData(
         backgroundColor: appSurface,
         surfaceTintColor: Colors.transparent,
         modalBackgroundColor: appSurface,
-        shape: const RoundedRectangleBorder(
+        shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
             top: Radius.circular(YumeDesign.radiusPanel),
           ),
         ),
       ),
 
-      // Card Theme — 2.7.0: one neutral card radius.
-      cardTheme: CardThemeData(
+      // Card Theme — 3.0: one neutral card radius.
+      cardTheme: const CardThemeData(
         color: appSurface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        shape: RoundedRectangleBorder(
-          borderRadius: YumeDesign.cardRadius,
-        ),
+        margin: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        shape: RoundedRectangleBorder(borderRadius: YumeDesign.cardRadius),
       ),
 
       // Material 3 Color Scheme
@@ -215,15 +234,22 @@ class AppTheme {
             ),
             displayMedium: const TextStyle(
               fontFamily: fontFamily,
-              fontSize: 28,
+              fontSize: 32,
               fontWeight: FontWeight.w800,
               letterSpacing: -0.3,
               color: YumeDesign.textPrimary,
             ),
             displaySmall: const TextStyle(
               fontFamily: fontFamily,
-              fontSize: 24,
+              fontSize: 28,
               fontWeight: FontWeight.w800,
+              color: YumeDesign.textPrimary,
+            ),
+            headlineLarge: const TextStyle(
+              fontFamily: fontFamily,
+              fontSize: 30,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.3,
               color: YumeDesign.textPrimary,
             ),
             headlineMedium: const TextStyle(
@@ -262,7 +288,7 @@ class AppTheme {
             bodySmall: const TextStyle(
               fontFamily: fontFamily,
               fontSize: 12,
-              color: Color(0xFF7B8393),
+              color: YumeDesign.textMuted,
             ),
             labelLarge: const TextStyle(
               fontFamily: fontFamily,
@@ -271,10 +297,17 @@ class AppTheme {
               letterSpacing: 0.1,
               color: Color(0xFFF9FAFB),
             ),
+            labelSmall: const TextStyle(
+              fontFamily: fontFamily,
+              fontSize: YumeDesign.overlineSize,
+              fontWeight: FontWeight.w700,
+              letterSpacing: YumeDesign.overlineTracking,
+              color: YumeDesign.textSecondary,
+            ),
           ),
 
       // AppBar
-      appBarTheme: AppBarTheme(
+      appBarTheme: const AppBarTheme(
         backgroundColor: appBackground,
         elevation: 0,
         centerTitle: false,
@@ -298,20 +331,20 @@ class AppTheme {
       // of Material's default inverse (light) surface.
       snackBarTheme: snackBarThemeFor(colorScheme),
 
-      // Input Decoration — 2.7.0: restrained 12 dp radius, hairline border.
+      // Input Decoration — 3.0: restrained 12 dp radius, hairline border.
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: appSurface,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
           borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
           borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
           borderSide: BorderSide(color: colorScheme.primary, width: 2),
         ),
         contentPadding: const EdgeInsets.symmetric(
@@ -320,7 +353,7 @@ class AppTheme {
         ),
       ),
 
-      // Chip Theme — 2.7.0: one pill language for filter chips.
+      // Chip Theme — 3.0: one pill language for filter chips.
       chipTheme: ChipThemeData(
         backgroundColor: appSurface,
         disabledColor: colorScheme.onSurface.withValues(alpha: 0.12),
@@ -341,7 +374,7 @@ class AppTheme {
       ),
 
       dividerColor: appHighlight,
-      dividerTheme: DividerThemeData(
+      dividerTheme: const DividerThemeData(
         thickness: 1,
         space: 1,
         color: appHighlight,
@@ -379,45 +412,42 @@ class AppTheme {
   static ThemeData createLightTheme(
     ColorScheme? dynamicScheme, {
     // Accepted for call-site compatibility and intentionally ignored:
-    // 2.7.0 never tints the light theme with artwork colour either.
+    // the light theme is never tinted with artwork colour either.
     Color? accent,
   }) {
     _registerFontLicence();
-    final colorScheme =
-        const ColorScheme.light(
-          primary: Color(0xFF4E6478),
-          onPrimary: Colors.white,
-          primaryContainer: Color(0xFFDDE3E8),
-          onPrimaryContainer: Color(0xFF1A2530),
-          secondary: Color(0xFF4E6478),
-          onSecondary: Colors.white,
-          secondaryContainer: lightSurfaceHighlight,
-          onSecondaryContainer: Color(0xFF1A2530),
-          tertiary: Color(0xFF4E6478),
-          onTertiary: Colors.white,
-          tertiaryContainer: Color(0xFFDDE3E8),
-          onTertiaryContainer: Color(0xFF1A2530),
-          surface: lightBackground,
-          onSurface: lightTextPrimary,
-          onSurfaceVariant: lightTextSecondary,
-          outline: Color(0xFFC9BBA6), // Warm sand outline
-          outlineVariant: Color(0xFFD9C9AE), // Soft warm tan outlineVariant
-          error: Color(0xFFBA1A1A),
-          onError: Colors.white,
-          surfaceContainerLowest: lightSurface,
-          surfaceContainerLow: Color(0xFFF7F3EE),
-          surfaceContainer: Color(0xFFEFEAE2),
-          surfaceContainerHigh: lightSurfaceHighlight,
-          surfaceContainerHighest: Color(0xFFE4D9C8),
-        ).copyWith(
-          primary: const Color(0xFF4E6478),
-          onPrimary: Colors.white,
-        );
+    final colorScheme = const ColorScheme.light(
+      primary: Color(0xFF3F6B47),
+      onPrimary: Colors.white,
+      primaryContainer: Color(0xFFDCE8DD),
+      onPrimaryContainer: Color(0xFF16241A),
+      secondary: Color(0xFF3F6B47),
+      onSecondary: Colors.white,
+      secondaryContainer: lightSurfaceHighlight,
+      onSecondaryContainer: Color(0xFF16241A),
+      tertiary: Color(0xFF3F6B47),
+      onTertiary: Colors.white,
+      tertiaryContainer: Color(0xFFDDE3E8),
+      onTertiaryContainer: Color(0xFF16241A),
+      surface: lightBackground,
+      onSurface: lightTextPrimary,
+      onSurfaceVariant: lightTextSecondary,
+      outline: Color(0xFFC9BBA6), // Warm sand outline
+      outlineVariant: Color(0xFFD9C9AE), // Soft warm tan outlineVariant
+      error: Color(0xFFBA1A1A),
+      onError: Colors.white,
+      surfaceContainerLowest: lightSurface,
+      surfaceContainerLow: Color(0xFFF7F3EE),
+      surfaceContainer: Color(0xFFEFEAE2),
+      surfaceContainerHigh: lightSurfaceHighlight,
+      surfaceContainerHighest: Color(0xFFE4D9C8),
+    ).copyWith(primary: const Color(0xFF3F6B47), onPrimary: Colors.white);
 
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.light,
       fontFamily: fontFamily,
+      pageTransitionsTheme: pageTransitionsTheme,
       scaffoldBackgroundColor: colorScheme.surface,
 
       // Dialog Theme
@@ -445,9 +475,7 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 1,
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        shape: RoundedRectangleBorder(
-          borderRadius: YumeDesign.cardRadius,
-        ),
+        shape: const RoundedRectangleBorder(borderRadius: YumeDesign.cardRadius),
       ),
 
       // Material 3 Color Scheme
@@ -527,11 +555,11 @@ class AppTheme {
         filled: true,
         fillColor: colorScheme.surfaceContainerHigh,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
           borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
           borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
         ),
         contentPadding: const EdgeInsets.symmetric(
@@ -549,7 +577,7 @@ class AppTheme {
         labelStyle: TextStyle(color: colorScheme.onSurface),
         secondaryLabelStyle: TextStyle(color: colorScheme.primary),
         checkmarkColor: colorScheme.primary,
-        shape: RoundedRectangleBorder(
+        shape: const RoundedRectangleBorder(
           borderRadius: YumeDesign.pillRadius,
           side: BorderSide.none,
         ),
@@ -617,6 +645,41 @@ class AppTheme {
       // Every bare [InkWell] and [ListTile] in the app reads this one, so a
       // row that is not a button still shows where the remote is.
       focusColor: colorScheme.onSurface.withValues(alpha: 0.16),
+    );
+  }
+}
+
+/// Fade + rise + settle-scale, driven by the route animation.
+/// Approximates M3 Expressive spatial motion with a curve; no new
+/// dependencies and no blur anywhere near a route transition.
+class _YumePageTransitionsBuilder extends PageTransitionsBuilder {
+  const _YumePageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: YumeDesign.curveEmphasized,
+      reverseCurve: YumeDesign.curveEmphasized.flipped,
+    );
+    return FadeTransition(
+      opacity: curved,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, 0.025),
+          end: Offset.zero,
+        ).animate(curved),
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.985, end: 1.0).animate(curved),
+          child: child,
+        ),
+      ),
     );
   }
 }

@@ -393,8 +393,7 @@ class _AddonDetailScreenState extends ConsumerState<AddonDetailScreen> {
                             style: TextStyle(
                               color: textColor,
                               fontSize: 48,
-                              fontFamily: 'RobotoCondensed',
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w800,
                               height: 1.1,
                             ),
                           ),
@@ -692,9 +691,8 @@ class _AddonDetailScreenState extends ConsumerState<AddonDetailScreen> {
                                       style: TextStyle(
                                         color: theme.colorScheme.onSurface,
                                         fontSize: 36,
-                                        fontFamily: 'RobotoCondensed',
-                                        fontWeight: FontWeight.w900,
-                                        letterSpacing: 1.0,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: -0.5,
                                       ),
                                     ),
                                   const SizedBox(height: 8),
@@ -935,8 +933,7 @@ class _AddonDetailScreenState extends ConsumerState<AddonDetailScreen> {
           style: TextStyle(
             color: textColor,
             fontSize: isDesktop ? 48 : 36,
-            fontFamily: 'RobotoCondensed',
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w800,
           ),
         ),
       );
@@ -952,8 +949,7 @@ class _AddonDetailScreenState extends ConsumerState<AddonDetailScreen> {
         style: TextStyle(
           color: textColor,
           fontSize: isDesktop ? 48 : 36,
-          fontFamily: 'RobotoCondensed',
-          fontWeight: FontWeight.w900,
+          fontWeight: FontWeight.w800,
         ),
       ),
     );
@@ -973,7 +969,7 @@ class _AddonDetailScreenState extends ConsumerState<AddonDetailScreen> {
         style: TextStyle(
           color: primary,
           fontSize: 11,
-          fontWeight: FontWeight.w900,
+          fontWeight: FontWeight.w800,
           letterSpacing: 0.5,
         ),
       ),

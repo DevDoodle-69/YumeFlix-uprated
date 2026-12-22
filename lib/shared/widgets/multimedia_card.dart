@@ -7,9 +7,9 @@ import 'cinematic_poster_card.dart';
 /// The app's poster card, kept as the stable public API every rail, grid
 /// and search result already uses.
 ///
-/// 2.6.0: the rendering moved into [CinematicPosterCard] — 22 dp corners,
-/// a gradient scrim with the title and meta on the card, and glass chips
-/// for rating / type. This widget now only resolves the user's
+/// The rendering lives in [CinematicPosterCard] — 18 dp corners, a
+/// legibility scrim with the title and meta on the card, and glass
+/// chips for rating / type. This widget only resolves the user's
 /// `titlePosition` setting (`inside` vs `below`) and forwards the new
 /// optional metadata through.
 class MultimediaCard extends ConsumerWidget {
@@ -20,7 +20,7 @@ class MultimediaCard extends ConsumerWidget {
   final bool isPortrait;
   final FocusNode? focusNode;
 
-  /// Rating out of 10, shown as a gold glass chip. Null hides the chip.
+  /// Rating out of 10, shown as a neutral glass chip. Null hides it.
   final double? rating;
 
   /// Release year, shown in the meta line under the title.

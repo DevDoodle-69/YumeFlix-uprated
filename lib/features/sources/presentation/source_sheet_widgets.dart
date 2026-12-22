@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 
 import '../../../core/network/link_probe_service.dart';
 import '../../../shared/focus/app_focus.dart';
+import '../../../shared/widgets/glass_card.dart';
 
 /// The sheets' accent is [ColorScheme.primary]: it is what the rest of the
 /// app is drawn with, and it follows dynamic colour. It used to be the
@@ -221,7 +222,7 @@ class GlassSheetScaffold extends StatelessWidget {
   static const double radius = 28;
 
   /// Blur behind the pane.
-  static const double blurSigma = 22;
+  static const double blurSigma = 14;
 
   /// Height of one line of the header's title, measured off `titleMedium` at
   /// the weight below. The close button is centred against this rather than
@@ -248,7 +249,10 @@ class GlassSheetScaffold extends StatelessWidget {
       elevation: 0,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => Navigator.of(context).pop(),
+        // Through onClose when the owner latched its close: a barrier
+        // double-tap (or a tap racing Back) must not pop the route under
+        // the sheet as well.
+        onTap: onClose ?? () => Navigator.of(context).pop(),
         child: SafeArea(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
@@ -281,17 +285,32 @@ class GlassSheetScaffold extends StatelessWidget {
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          // Translucent obsidian base behind a backdrop blur.
+                          // Translucent obsidian base behind a backdrop
+                          // blur — except on TV/low-end (Fire Stick),
+                          // where a full-sheet saveLayer over video is a
+                          // frame-dropper: fake glass, same pane, no blur.
                           Positioned.fill(
-                            child: BackdropFilter(
-                              filter: ui.ImageFilter.blur(
-                                sigmaX: blurSigma,
-                                sigmaY: blurSigma,
-                              ),
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(color: palette.pane),
-                              ),
-                            ),
+                            child:
+                                GlassQualityScope.of(context) ==
+                                    GlassQuality.fake
+                                ? DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: palette.pane.withValues(
+                                        alpha: 0.94,
+                                      ),
+                                    ),
+                                  )
+                                : BackdropFilter(
+                                    filter: ui.ImageFilter.blur(
+                                      sigmaX: blurSigma,
+                                      sigmaY: blurSigma,
+                                    ),
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: palette.pane,
+                                      ),
+                                    ),
+                                  ),
                           ),
                           // Hairline edge on the glass. It used to be wrapped
                           // in a full-bleed ShaderMask that faded the line out

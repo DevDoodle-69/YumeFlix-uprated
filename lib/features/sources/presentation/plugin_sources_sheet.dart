@@ -13,6 +13,7 @@ import '../../../core/services/download_service.dart';
 import '../../../core/utils/source_text.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../details/presentation/playback_launcher.dart';
+import '../../player/domain/back_navigation.dart';
 import '../../settings/presentation/player_settings_provider.dart';
 import 'source_sheet_widgets.dart';
 import '../../../shared/focus/app_focus.dart';
@@ -267,10 +268,21 @@ class _PluginSourcesSheetState extends ConsumerState<PluginSourcesSheet> {
   bool _verifiedOnly = false;
   bool _disposed = false;
 
+  /// One press, one pop - and one player. A remote OK repeat or a double
+  /// tap used to run [_play] twice: the first pop closed this sheet and
+  /// pushed a player, the second popped whatever was then on top and
+  /// pushed a second player, leaving two libVLC instances fighting over a
+  /// 1-2 GB stick. Back has the same shape: an echoed press pops the sheet
+  /// and then the details route under it. See [LeaveOnceGuard].
+  final LeaveOnceGuard _leaveGuard = LeaveOnceGuard();
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Back can beat the first frame; starting scrapers for a dead sheet
+      // would setState into it and burn the search for nothing.
+      if (!mounted || _disposed) return;
       _startNuvio();
     });
   }
@@ -289,6 +301,7 @@ class _PluginSourcesSheetState extends ConsumerState<PluginSourcesSheet> {
       (_tmdbOverride ?? widget.target.tmdbId?.toString() ?? '').trim();
 
   void _startNuvio() {
+    if (!mounted || _disposed) return;
     final tmdbId = _searchId;
     if (tmdbId.isEmpty) {
       setState(() => _nuvioResult = const NuvioProgress(isLoading: false));
@@ -307,11 +320,28 @@ class _PluginSourcesSheetState extends ConsumerState<PluginSourcesSheet> {
           season: widget.episode?.season,
           episode: widget.episode?.episode,
         )
-        .listen((progress) {
-          if (_disposed) return;
-          setState(() => _nuvioResult = progress);
-          _scheduleProbes();
-        });
+        .listen(
+          (progress) {
+            if (_disposed || !mounted) return;
+            setState(() => _nuvioResult = progress);
+            _scheduleProbes();
+          },
+          onError: (Object _) {
+            // A scraper stream that dies must land on the empty state, not
+            // as an unhandled error over a sheet stuck on "searching" -
+            // that sheet is exactly the one Back has to escape from.
+            if (_disposed || !mounted) return;
+            setState(
+              () => _nuvioResult = NuvioProgress(
+                streams: _nuvioResult.streams,
+                statuses: _nuvioResult.statuses,
+                completedCount: _nuvioResult.completedCount,
+                totalCount: _nuvioResult.totalCount,
+                isLoading: false,
+              ),
+            );
+          },
+        );
   }
 
   /// Re-runs the search with a title or TMDB id the user types.
@@ -345,6 +375,7 @@ class _PluginSourcesSheetState extends ConsumerState<PluginSourcesSheet> {
       _focusedRowKey = null;
     });
     await _nuvioSub?.cancel();
+    if (!mounted || _disposed) return;
     _startNuvio();
   }
 
@@ -359,14 +390,24 @@ class _PluginSourcesSheetState extends ConsumerState<PluginSourcesSheet> {
       if (_probes.containsKey(url) || _probing.contains(url)) continue;
       _probing.add(url);
       unawaited(
-        service.probe(url, headers: row.headers).then((result) {
-          if (_disposed) return;
-          setState(() {
-            _probes[url] = result;
-            _probing.remove(url);
-          });
-          _scheduleProbes();
-        }),
+        service
+            .probe(url, headers: row.headers)
+            .then((result) {
+              if (_disposed || !mounted) return;
+              setState(() {
+                _probes[url] = result;
+                _probing.remove(url);
+              });
+              _scheduleProbes();
+            })
+            .catchError((Object _) {
+              // A failed probe is an unavailable row, not an unhandled
+              // error; and the slot must be handed back or probing stalls
+              // at the parallel cap for the rest of the sheet's life.
+              if (_disposed || !mounted) return;
+              setState(() => _probing.remove(url));
+              _scheduleProbes();
+            }),
       );
     }
   }
@@ -426,7 +467,16 @@ class _PluginSourcesSheetState extends ConsumerState<PluginSourcesSheet> {
     };
   }
 
+  /// Closes the sheet exactly once, however Back was delivered. Returns
+  /// whether this call claimed the close.
+  bool _closeOnce() {
+    if (!_leaveGuard.tryLeave()) return false;
+    if (mounted) Navigator.of(context).pop();
+    return true;
+  }
+
   Future<void> _play(_Row row) async {
+    if (!_leaveGuard.tryLeave()) return;
     final ordered = <_Row>[row, ..._visible.where((r) => r.key != row.key)];
     final streams = [for (final r in ordered) r.toStreamResult()];
 
@@ -444,10 +494,16 @@ class _PluginSourcesSheetState extends ConsumerState<PluginSourcesSheet> {
     await ref.read(playerSettingsProvider.future);
     if (!mounted) return;
 
-    Navigator.of(context).pop();
+    // Hand over through the Navigator's own context, captured before the
+    // pop: this sheet's context is defunct once its exit transition ends,
+    // and a player pushed from it races that teardown. The Navigator
+    // outlives both routes. (EpisodePickerSheet learned the same lesson
+    // and carries a hostContext for it.)
+    final navigator = Navigator.of(context);
+    navigator.pop();
     unawaited(
       launcher.playResolved(
-        context,
+        navigator.context,
         item: item,
         videoUrl: videoUrl,
         episode: episode,
@@ -465,6 +521,10 @@ class _PluginSourcesSheetState extends ConsumerState<PluginSourcesSheet> {
       return;
     }
 
+    // Same latch as play: a repeated press must not start the download
+    // twice. Handed back below if nothing started, so the sheet stays
+    // usable after a failure.
+    if (!_leaveGuard.tryLeave()) return;
     final service = ref.read(downloadServiceProvider);
     final item = widget.target;
     final episode = widget.episode;
@@ -503,8 +563,13 @@ class _PluginSourcesSheetState extends ConsumerState<PluginSourcesSheet> {
           ),
         ),
       );
-      if (started && mounted) unawaited(Navigator.of(context).maybePop());
+      if (started) {
+        if (mounted) Navigator.of(context).pop();
+      } else {
+        _leaveGuard.reset();
+      }
     } catch (error) {
+      _leaveGuard.reset();
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(content: Text('Download failed: $error')),
@@ -696,160 +761,194 @@ class _PluginSourcesSheetState extends ConsumerState<PluginSourcesSheet> {
         if (entries[i] case _RowEntry(:final row)) ValueKey(row.key): i,
     };
 
-    return GlassSheetScaffold(
-      title: 'Nuvio Sources',
-      subtitle: subtitleText,
-      actions: [
-        // Manual search, for a title whose name the scrapers did not match.
-        Container(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: cs.primary.withValues(alpha: 0.15),
-          ),
-          child: IconButton(
-            tooltip: 'Search manually',
-            // Standard density, like the close button beside it: compact is
-            // the desktop default and gives a 40 dp target.
-            visualDensity: VisualDensity.standard,
-            icon: Icon(
-              Icons.search_rounded,
-              size: kSourceSheetHeaderIcon,
-              color: cs.primary,
+    // Back is latched through [_closeOnce]: this dialog stays in the tree
+    // for its exit transition, and an echoed press would otherwise pop the
+    // details route underneath as well - the no-sources back-to-search
+    // crash. canPop is false so the pop is ours to issue exactly once.
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _closeOnce();
+      },
+      child: GlassSheetScaffold(
+        title: 'Nuvio Sources',
+        subtitle: subtitleText,
+        onClose: _closeOnce,
+        actions: [
+          // Manual search, for a title whose name the scrapers did not match.
+          Container(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: cs.primary.withValues(alpha: 0.15),
             ),
-            onPressed: () => unawaited(_searchManually()),
-          ),
-        ),
-      ],
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Telemetry Status Strip
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              kSourceSheetGutter,
-              4,
-              kSourceSheetGutter,
-              4,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _isLoading
-                        ? 'Searching scrapers… '
-                              '${_nuvioResult.completedCount}/${_nuvioResult.totalCount}'
-                        : '$nuvioCount links found',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: _isLoading ? cs.primary : cs.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                if (_isLoading)
-                  SizedBox(
-                    width: 80,
-                    child: LinearProgressIndicator(
-                      value: _nuvioResult.totalCount == 0
-                          ? null
-                          : _nuvioResult.completedCount /
-                                _nuvioResult.totalCount,
-                      minHeight: 2.5,
-                      backgroundColor: palette.tint(0.1),
-                      valueColor: AlwaysStoppedAnimation(cs.primary),
-                    ),
-                  )
-                else if (_nuvioResult.hasWork)
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      padding: EdgeInsets.zero,
-                      minimumSize: const Size(50, 26),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    onPressed: () =>
-                        setState(() => _showDiagnostics = !_showDiagnostics),
-                    child: Text(
-                      _showDiagnostics ? 'Hide' : 'Details',
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-
-          if (_showDiagnostics) _diagnosticsPanel(theme, cs),
-
-          // Filter Chips Rail
-          SizedBox(
-            height: 34,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(
-                horizontal: kSourceSheetGutter,
+            child: IconButton(
+              tooltip: 'Search manually',
+              // Standard density, like the close button beside it: compact is
+              // the desktop default and gives a 40 dp target.
+              visualDensity: VisualDensity.standard,
+              icon: Icon(
+                Icons.search_rounded,
+                size: kSourceSheetHeaderIcon,
+                color: cs.primary,
               ),
-              children: [
-                _chip(
-                  palette,
-                  text: '1080p+',
-                  selected: _hdOnly,
-                  onSelected: (value) => setState(() => _hdOnly = value),
-                ),
-                _chip(
-                  palette,
-                  text: 'Tested',
-                  selected: _verifiedOnly,
-                  onSelected: (value) => setState(() => _verifiedOnly = value),
-                ),
-                for (final provider in providers)
-                  _chip(
-                    palette,
-                    text: provider,
-                    selected: _providerFilter.contains(provider),
-                    onSelected: (value) => setState(() {
-                      if (value) {
-                        _providerFilter.add(provider);
-                      } else {
-                        _providerFilter.remove(provider);
-                      }
-                    }),
-                  ),
-              ],
+              onPressed: () => unawaited(_searchManually()),
             ),
-          ),
-
-          const SizedBox(height: 6),
-
-          // Stream Source List (Structured with Top Pick, Ready, and Unavailable)
-          Expanded(
-            child: visible.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text(
-                        _emptyMessage(context),
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(
-                      kSourceSheetGutter,
-                      4,
-                      kSourceSheetGutter,
-                      16,
-                    ),
-                    itemCount: entries.length,
-                    // Keeps a reordered row's element — and with it
-                    // its State and focus nodes — attached to the
-                    // same source as probes reshuffle the list.
-                    findChildIndexCallback: (key) => rowIndexByKey[key],
-                    itemBuilder: (context, index) =>
-                        _buildEntry(entries[index], cs),
-                  ),
           ),
         ],
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Telemetry Status Strip
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                kSourceSheetGutter,
+                4,
+                kSourceSheetGutter,
+                4,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _isLoading
+                          ? 'Searching scrapers… '
+                                '${_nuvioResult.completedCount}/${_nuvioResult.totalCount}'
+                          : '$nuvioCount links found',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: _isLoading ? cs.primary : cs.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (_isLoading)
+                    SizedBox(
+                      width: 80,
+                      child: LinearProgressIndicator(
+                        value: _nuvioResult.totalCount == 0
+                            ? null
+                            : _nuvioResult.completedCount /
+                                  _nuvioResult.totalCount,
+                        minHeight: 2.5,
+                        backgroundColor: palette.tint(0.1),
+                        valueColor: AlwaysStoppedAnimation(cs.primary),
+                      ),
+                    )
+                  else if (_nuvioResult.hasWork)
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(50, 26),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () =>
+                          setState(() => _showDiagnostics = !_showDiagnostics),
+                      child: Text(
+                        _showDiagnostics ? 'Hide' : 'Details',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+
+            if (_showDiagnostics) _diagnosticsPanel(theme, cs),
+
+            // Filter Chips Rail
+            SizedBox(
+              height: 34,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: kSourceSheetGutter,
+                ),
+                children: [
+                  _chip(
+                    palette,
+                    text: '1080p+',
+                    selected: _hdOnly,
+                    onSelected: (value) => setState(() => _hdOnly = value),
+                  ),
+                  _chip(
+                    palette,
+                    text: 'Tested',
+                    selected: _verifiedOnly,
+                    onSelected: (value) =>
+                        setState(() => _verifiedOnly = value),
+                  ),
+                  for (final provider in providers)
+                    _chip(
+                      palette,
+                      text: provider,
+                      selected: _providerFilter.contains(provider),
+                      onSelected: (value) => setState(() {
+                        if (value) {
+                          _providerFilter.add(provider);
+                        } else {
+                          _providerFilter.remove(provider);
+                        }
+                      }),
+                    ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 6),
+
+            // Stream Source List (Structured with Top Pick, Ready, and Unavailable)
+            Expanded(
+              child: visible.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _emptyMessage(context),
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                            // The empty state had no focusable element at all:
+                            // on a remote, focus fell to the scope root with
+                            // no ring anywhere and the only way out was a
+                            // blind Back. Once searching settles with nothing
+                            // to play, give the D-pad a live landing spot that
+                            // closes the sheet - one press, one pop.
+                            if (!_isLoading) ...[
+                              const SizedBox(height: 16),
+                              FilledButton.icon(
+                                autofocus: true,
+                                onPressed: _closeOnce,
+                                icon: const Icon(Icons.arrow_back_rounded),
+                                label: Text(
+                                  AppLocalizations.of(context)!.goBack,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(
+                        kSourceSheetGutter,
+                        4,
+                        kSourceSheetGutter,
+                        16,
+                      ),
+                      itemCount: entries.length,
+                      // Keeps a reordered row's element — and with it
+                      // its State and focus nodes — attached to the
+                      // same source as probes reshuffle the list.
+                      findChildIndexCallback: (key) => rowIndexByKey[key],
+                      itemBuilder: (context, index) =>
+                          _buildEntry(entries[index], cs),
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -519,9 +519,8 @@ class PlayerPlatformService {
 ///
 /// It holds no state of its own: the form factor stays the screen's cached
 /// `_form`, passed in per call, and the pin/release state lives in the
-/// service, where the channel queue can enforce it. It takes no Together
-/// input, so popping the player while a room is live follows exactly the
-/// same path as popping it alone. TV behaviour is unchanged: the service
+/// service, where the channel queue can enforce it. TV behaviour is
+/// unchanged: the service
 /// pins landscape on any Android/iOS device and releases it on exit, and
 /// this controller never overrides that.
 class PlayerOrientationController {

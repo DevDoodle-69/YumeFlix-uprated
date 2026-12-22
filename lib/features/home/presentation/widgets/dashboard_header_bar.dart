@@ -1,30 +1,35 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:yumeflix/core/extensions/extension_manager.dart';
 import 'package:yumeflix/core/theme/design_tokens.dart';
 import 'package:yumeflix/core/utils/layout_constants.dart';
-import 'package:yumeflix/core/extensions/extension_manager.dart';
+import 'package:yumeflix/features/home/presentation/delegates/home_search_delegate.dart';
+import 'package:yumeflix/features/home/presentation/home_provider.dart';
 import 'package:yumeflix/l10n/generated/app_localizations.dart';
 import 'package:yumeflix/shared/widgets/cards_wrapper.dart';
 import 'package:yumeflix/shared/widgets/glass_card.dart';
-import 'package:yumeflix/features/home/presentation/delegates/home_search_delegate.dart';
-import 'package:yumeflix/features/home/presentation/home_provider.dart';
-import 'package:yumeflix/features/explore/presentation/widgets/hover_border_gradient.dart';
 
-import 'dart:async';
-
-/// A custom header bar for the widescreen dashboard layout.
+/// The widescreen (tablet / TV / desktop) home header, 3.0 layout:
 ///
-/// 2.6.0: glass icon buttons, a glass search capsule and the gradient-border
-/// provider chip — one header language shared with [ExploreHeaderBar].
-/// Contains: carousel prev/next arrows, capsule search, provider chip.
+/// Big YumeFlix branding grouped left with a safe margin (poster),
+/// then hero prev/next glass circles, a glass search capsule, a
+/// refresh circle and the glass provider pill top-right. It stays
+/// fixed above the scroll view so search and the provider selector
+/// are always one D-pad move up from the hero — the hero's
+/// `onNavigateUp` lands on [searchFocusNode].
+///
+/// No fixed height: the row sizes to its tallest pill, so large text
+/// scaling grows the bar instead of clipping it.
 class DashboardHeaderBar extends ConsumerWidget {
   final FocusNode searchFocusNode;
   final VoidCallback onShowProviderSelector;
 
-  /// Called when the user taps the left arrow (carousel previous).
+  /// Called when the user taps the left arrow (hero previous).
   final VoidCallback? onPrevious;
 
-  /// Called when the user taps the right arrow (carousel next).
+  /// Called when the user taps the right arrow (hero next).
   final VoidCallback? onNext;
 
   const DashboardHeaderBar({
@@ -40,124 +45,157 @@ class DashboardHeaderBar extends ConsumerWidget {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
     final activeProvider = ref.watch(activeProviderProvider);
-
     final hasCarousel = onPrevious != null && onNext != null;
 
-    return Container(
-      height: LayoutConstants.dashboardHeaderHeight,
-      padding: const EdgeInsets.symmetric(
-        horizontal: LayoutConstants.dashboardContentPadding,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        LayoutConstants.dashboardContentPadding,
+        14,
+        LayoutConstants.dashboardContentPadding,
+        10,
       ),
       child: Row(
         children: [
-          // Carousel prev / next arrows — glass icon buttons.
+          // Branding, poster position: big, left, safe margin.
+          Text(
+            l10n.appTitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: YumeDesign.brandSizeLarge,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.5,
+              color: theme.colorScheme.onSurface,
+              height: 1.1,
+            ),
+          ),
+          const SizedBox(width: 28),
+
+          // Hero prev / next — glass circles.
           GlassIconButton(
-            icon: Icons.arrow_back_ios_new,
+            icon: Icons.arrow_back_ios_new_rounded,
             tooltip: 'Previous',
             enabled: hasCarousel,
             onTap: onPrevious,
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 8),
           GlassIconButton(
-            icon: Icons.arrow_forward_ios,
+            icon: Icons.arrow_forward_ios_rounded,
             tooltip: 'Next',
             enabled: hasCarousel,
             onTap: onNext,
           ),
-
           const SizedBox(width: 16),
 
-          // Capsule search bar — glass.
+          // Glass search capsule.
           Expanded(
-            child: CardsWrapper(
-              scaleFactor: 1.01,
-              focusNode: searchFocusNode,
-              onTap: () {
-                unawaited(
-                  showSearch<void>(
-                    context: context,
-                    delegate: HomeSearchDelegate(),
-                    useRootNavigator: false,
-                    maintainState: true,
-                  ),
-                );
-              },
-              borderRadius: YumeDesign.pillRadius,
-              child: Container(
-                height: 38,
-                constraints: const BoxConstraints(maxWidth: 500),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.08),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: CardsWrapper(
+                  scaleFactor: 1.01,
+                  focusNode: searchFocusNode,
+                  onTap: () {
+                    unawaited(
+                      showSearch<void>(
+                        context: context,
+                        delegate: HomeSearchDelegate(),
+                        useRootNavigator: false,
+                        maintainState: true,
+                      ),
+                    );
+                  },
                   borderRadius: YumeDesign.pillRadius,
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.12),
-                    width: 1,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.search,
-                      size: 18,
-                      color: theme.colorScheme.onSurfaceVariant,
+                  child: GlassSurface(
+                    borderRadius: YumeDesign.pillRadius,
+                    sigma: YumeDesign.glassSigmaSmall,
+                    shadow: false,
+                    fill: theme.colorScheme.onSurface.withValues(alpha: 0.08),
+                    fakeFill: YumeDesign.fakeGlassFill,
+                    borderColor: Colors.white.withValues(alpha: 0.16),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 12,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '${l10n.search}...',
-                        style: TextStyle(
-                          fontSize: 13,
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.search_rounded,
+                          size: 19,
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
-                      ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            '${l10n.search}...',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
           ),
-
           const SizedBox(width: 16),
 
-          // Refresh button — glass icon button.
+          // Refresh — glass circle.
           GlassIconButton(
-            icon: Icons.refresh,
+            icon: Icons.refresh_rounded,
             tooltip: l10n.retry,
             onTap: () => ref.read(homeDataProvider.notifier).fetch(),
           ),
+          const SizedBox(width: 10),
 
-          const SizedBox(width: 12),
-
+          // Provider / extensions pill — glass, poster top-right.
           Tooltip(
             message: l10n.selectProvider,
             child: Semantics(
               button: true,
               label:
                   '${l10n.selectProvider}: ${activeProvider?.name ?? l10n.none}',
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
-                child: HoverBorderGradient(
-                  onTap: onShowProviderSelector,
+              child: CardsWrapper(
+                scaleFactor: 1.02,
+                onTap: onShowProviderSelector,
+                borderRadius: YumeDesign.pillRadius,
+                child: GlassSurface(
+                  borderRadius: YumeDesign.pillRadius,
+                  sigma: YumeDesign.glassSigmaSmall,
+                  shadow: false,
+                  fill: theme.colorScheme.onSurface.withValues(alpha: 0.08),
+                  fakeFill: YumeDesign.fakeGlassFill,
+                  borderColor: Colors.white.withValues(alpha: 0.16),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 11,
+                  ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        Icons.extension,
-                        color: Theme.of(context).brightness == Brightness.dark
-                            ? Colors.white
-                            : Colors.black,
-                        size: 16,
+                        Icons.extension_rounded,
+                        color: theme.colorScheme.onSurface,
+                        size: 17,
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        activeProvider?.name ?? l10n.none,
-                        style: TextStyle(
-                          color: Theme.of(context).brightness == Brightness.dark
-                              ? Colors.white
-                              : Colors.black,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 180),
+                        child: Text(
+                          activeProvider?.name ?? l10n.none,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: theme.colorScheme.onSurface,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],

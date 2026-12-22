@@ -169,6 +169,12 @@ class EpisodePickerSheet extends ConsumerWidget {
                         : '${minutes}m';
 
                     void selectEpisode() {
+                      // One press, one pop: a repeated OK during the exit
+                      // transition would pop the route under the picker
+                      // and open a second sources sheet.
+                      if (!(ModalRoute.of(context)?.isCurrent ?? false)) {
+                        return;
+                      }
                       final episode = Episode(
                         name: displayTitle,
                         url: '',

@@ -1,9 +1,9 @@
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yumeflix/core/router/app_router.dart';
 import 'package:yumeflix/core/services/notification_service.dart';
+import 'package:yumeflix/shared/widgets/glass_card.dart';
 
 /// Exact Material 3 Expressive animation curves & timings.
 class ToastCurves {
@@ -357,8 +357,8 @@ class _M3ToastCardState extends State<_M3ToastCard>
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(22),
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                    child: GlassBackdrop(
+                      sigma: 12,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 16,

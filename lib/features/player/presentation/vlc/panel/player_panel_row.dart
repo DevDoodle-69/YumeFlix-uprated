@@ -31,7 +31,7 @@ import '../../../../../shared/focus/app_focus.dart';
 /// header of player_panel_shell.dart, and the compositing rules in
 /// vlc_player_controls.dart.
 ///
-/// The number has to be read together with the route's barrier, which is drawn
+/// The number has to be read alongside the route's barrier, which is drawn
 /// behind the drawer as well as beside it: at a 45 % barrier this leaves about
 /// 14 % of the picture coming through, which is the most the glass can take and
 /// still hold its text. The worst case is a white frame, where a row's label

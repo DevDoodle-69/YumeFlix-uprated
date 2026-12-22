@@ -9,6 +9,8 @@ import '../../../../core/utils/responsive_breakpoints.dart';
 
 import '../../../../shared/widgets/multimedia_card.dart';
 import '../../../../shared/widgets/shimmer_placeholder.dart';
+import '../../../../core/theme/design_tokens.dart';
+import '../../../../shared/widgets/section_header.dart';
 import '../../../../core/domain/entity/multimedia_item.dart';
 import '../../../../core/utils/image_utils.dart';
 import 'controllers/view_all_controller.dart';
@@ -145,7 +147,13 @@ class _ViewAllScreenState extends ConsumerState<ViewAllScreen> {
       appBar: AppBar(
         title: Text(
           widget.title,
-          style: const TextStyle(fontWeight: FontWeight.bold),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: YumeDesign.headlineSize,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.3,
+          ),
         ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded),
@@ -153,42 +161,36 @@ class _ViewAllScreenState extends ConsumerState<ViewAllScreen> {
         ),
         elevation: 0,
       ),
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Theme.of(context).scaffoldBackgroundColor.withValues(alpha: 0.8),
-              Theme.of(context).scaffoldBackgroundColor,
-            ],
-            stops: const [0.0, 0.3],
-          ),
+      body: GridView.builder(
+        controller: _scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(
+          YumeDesign.pageInset,
+          YumeDesign.pageInset,
+          YumeDesign.pageInset,
+          100,
         ),
-        child: GridView.builder(
-          controller: _scrollController,
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16),
-          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: maxExtent,
-            childAspectRatio: childAspectRatio,
-            crossAxisSpacing: 16,
-            mainAxisSpacing: 16,
-          ),
-          itemCount:
-              state.items.length + (state.isLoading ? crossAxisCount : 0),
-          itemBuilder: (context, index) {
-            if (index >= state.items.length) {
-              return ShimmerPlaceholder(borderRadius: 22);
-            }
+        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: maxExtent,
+          childAspectRatio: childAspectRatio,
+          crossAxisSpacing: YumeDesign.railGap,
+          mainAxisSpacing: YumeDesign.railGap,
+        ),
+        itemCount: state.items.length + (state.isLoading ? crossAxisCount : 0),
+        itemBuilder: (context, index) {
+          if (index >= state.items.length) {
+            return ShimmerPlaceholder(borderRadius: YumeDesign.radiusCard);
+          }
 
-            final item = state.items[index];
-            final imageUrl = item.posterImageUrl;
-            final itemTitle = item.title;
-            final uniqueTag =
-                'view_all_${widget.category.name}_${item.id}_$index';
+          final item = state.items[index];
+          final imageUrl = item.posterImageUrl;
+          final itemTitle = item.title;
+          final uniqueTag =
+              'view_all_${widget.category.name}_${item.id}_$index';
 
-            return MultimediaCard(
+          return StaggeredEntrance(
+            index: index,
+            child: MultimediaCard(
               imageUrl: imageUrl,
               title: itemTitle,
               heroTag: uniqueTag,
@@ -209,9 +211,9 @@ class _ViewAllScreenState extends ConsumerState<ViewAllScreen> {
                   ).push<void>(context);
                 }
               },
-            );
-          },
-        ),
+            ),
+          );
+        },
       ),
     );
 

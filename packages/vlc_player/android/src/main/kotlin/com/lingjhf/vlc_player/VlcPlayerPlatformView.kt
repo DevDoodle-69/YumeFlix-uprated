@@ -863,6 +863,13 @@ internal class VlcPlayerPlatformView(
     }
 
     private fun releaseViews() {
+        // Idempotent: onFlutterViewDetached, surface-destroyed and dispose()
+        // can all land here for one teardown, and a second native detach
+        // has crashed the process on Android TV / Fire Stick drivers.
+        if (!viewsAttached) {
+            attachedSurface = null
+            return
+        }
         detachingViews = true
         try {
             // MediaPlayer.detachViews() delegates to the same IVLCVout used by

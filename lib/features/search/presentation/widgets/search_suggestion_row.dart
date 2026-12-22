@@ -185,12 +185,16 @@ class _SearchSuggestionRowState extends State<SearchSuggestionRow> {
         _isButtonHovered || showFocusIndicator(context, _buttonNode.hasFocus);
 
     final highlightColor = isDark
-        ? YumeDesign.accent
+        ? YumeDesign.accentLight
         : theme.colorScheme.primary;
-    final rowHighlightBg = highlightColor.withValues(
-      alpha: isDark ? 0.22 : 0.10,
+    // Neutral wash for the row (focus is where the remote points, not a
+    // selected state); sage only on the glyph/chip.
+    final rowHighlightBg = theme.colorScheme.onSurface.withValues(
+      alpha: isDark ? 0.08 : 0.06,
     );
-    final buttonChipBg = highlightColor.withValues(alpha: isDark ? 0.45 : 0.22);
+    final buttonChipBg = YumeDesign.accent.withValues(
+      alpha: isDark ? 0.35 : 0.18,
+    );
     final iconColor = theme.colorScheme.onSurfaceVariant;
 
     // A poster is its own left edge. The 12 dp inset that sits well under a
@@ -208,13 +212,18 @@ class _SearchSuggestionRowState extends State<SearchSuggestionRow> {
       // than as a row being pointed at. The row is what the user is on; the
       // button, when it is the target, says so with a chip inside it.
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        curve: Curves.easeInOut,
+        duration: YumeDesign.durationFast,
+        curve: YumeDesign.curveEmphasized,
         decoration: BoxDecoration(
           color: (isBodyHighlighted || isButtonHighlighted)
               ? rowHighlightBg
               : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
+          border: Border.all(
+            color: (isBodyHighlighted || isButtonHighlighted) && isDark
+                ? YumeDesign.hairline
+                : Colors.transparent,
+          ),
         ),
         child: Row(
           children: [
@@ -320,15 +329,15 @@ class _SearchSuggestionRowState extends State<SearchSuggestionRow> {
                         // the cross, not on the row" without cutting the row's
                         // own highlight in two.
                         child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
-                          curve: Curves.easeInOut,
+                          duration: YumeDesign.durationFast,
+                          curve: YumeDesign.curveEmphasized,
                           width: 32,
                           height: 32,
                           decoration: BoxDecoration(
                             color: isButtonHighlighted
                                 ? buttonChipBg
                                 : Colors.transparent,
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: YumeDesign.pillRadius,
                           ),
                           child: Icon(
                             widget.trailingIcon,

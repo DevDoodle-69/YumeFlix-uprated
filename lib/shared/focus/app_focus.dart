@@ -22,7 +22,7 @@
 /// itself and falls back to the highlight mode only where no scope is
 /// installed (a widget test pumping one widget on its own).
 ///
-/// WHAT. A **neutral ring**, two logical pixels, drawn outside the shape it
+/// WHAT. A **neutral ring**, two and a half logical pixels, drawn outside the shape it
 /// belongs to, plus a soft black shadow to lift it off whatever is behind.
 /// Cards add a small scale. That is the Netflix and Prime Video convention and
 /// it is the convention for a reason: an accent-coloured ring competes with
@@ -159,11 +159,11 @@ bool showFocusIndicator(BuildContext context, bool hasFocus) =>
 abstract final class AppFocus {
   /// Ring thickness. Two logical pixels reads from a sofa at the 960 dp a
   /// television lays out in and is unremarkable on a phone.
-  static const double ringWidth = 2;
+  static const double ringWidth = 2.5;
 
   /// How long the ring takes to appear. Short enough to feel attached to the
   /// key press; long enough not to strobe when a D-pad is held down.
-  static const Duration duration = Duration(milliseconds: 120);
+  static const Duration duration = Duration(milliseconds: 150);
 
   /// The ring colour: the theme's own foreground, so it is near-white on the
   /// dark theme and near-black on the light one, and never competes with the
@@ -178,7 +178,7 @@ abstract final class AppFocus {
   /// The focus ring as Material's button styles want it.
   ///
   /// Drawn OUTSIDE the button's shape. A filled button is already accent
-  /// coloured, so a ring inside it would be a near-white line on a light blue
+  /// coloured, so a ring inside it would be a near-white line on a muted-green
   /// pill - technically present and useless from a sofa. Outside, the same
   /// line sits on the page's own background and reads at ten feet.
   ///

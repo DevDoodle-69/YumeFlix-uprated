@@ -4,7 +4,7 @@
 /// (`1080p WEB-DL x264 [SERVER 3]`), Nuvio scrapers return emoji-laden,
 /// multi-line titles, and several pad them with zero-width characters to force
 /// their own sort order. Sending all of that straight to the list is why the
-/// sources sheet looked like two different apps stitched together.
+/// sources sheet looked like two different apps stitched into one.
 library;
 
 final RegExp _zeroWidth = RegExp(r'[\u200b-\u200f\ufeff]');

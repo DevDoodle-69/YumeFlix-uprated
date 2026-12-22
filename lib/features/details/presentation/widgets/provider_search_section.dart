@@ -105,6 +105,7 @@ class _ProviderSearchSectionState extends ConsumerState<ProviderSearchSection> {
     super.initState();
     _scrollController = ScrollController();
     _scrollController.addListener(() {
+      if (!mounted) return;
       final canRight =
           _scrollController.hasClients &&
           _scrollController.position.extentAfter > 10;

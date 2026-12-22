@@ -14,6 +14,9 @@ import '../../../shared/widgets/loading_indicator.dart';
 import '../../../shared/widgets/text_input_dialog.dart';
 import '../../../core/router/app_router.dart';
 import '../../../shared/focus/app_focus.dart';
+import '../../../core/theme/design_tokens.dart';
+import '../../../shared/widgets/glass_card.dart';
+import '../../../shared/widgets/section_header.dart';
 
 import 'package:yumeflix/l10n/generated/app_localizations.dart';
 
@@ -208,10 +211,14 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
         fontWeight: FontWeight.w500,
         fontSize: 15,
       ),
-      labelColor: Theme.of(context).colorScheme.primary,
+      labelColor: Theme.of(context).brightness == Brightness.dark
+          ? YumeDesign.accentLight
+          : Theme.of(context).colorScheme.primary,
       unselectedLabelColor: Theme.of(context).colorScheme.onSurfaceVariant,
-      indicatorColor: Theme.of(context).colorScheme.primary,
-      dividerColor: Theme.of(context).dividerColor.withValues(alpha: 0.2),
+      indicatorColor: YumeDesign.accent,
+      dividerColor: Theme.of(context).brightness == Brightness.dark
+          ? YumeDesign.hairline
+          : Theme.of(context).dividerColor.withValues(alpha: 0.2),
       tabs: [
         Tab(text: l10n.installed),
         Tab(text: l10n.repositories),
@@ -272,7 +279,14 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
             }
           },
         ),
-        title: const Text('YumeFlix Providers'),
+        title: const Text(
+          'YumeFlix Providers',
+          style: TextStyle(
+            fontSize: YumeDesign.headlineSize,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.3,
+          ),
+        ),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(48),
           child: Center(
@@ -343,10 +357,24 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    Icons.extension_outlined,
-                    size: 48,
-                    color: Theme.of(context).colorScheme.primary,
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primaryContainer,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? YumeDesign.hairline
+                            : Colors.transparent,
+                      ),
+                    ),
+                    child: Icon(
+                      Icons.extension_outlined,
+                      size: 40,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? YumeDesign.accentLight
+                          : Theme.of(context).colorScheme.primary,
+                    ),
                   ),
                   const SizedBox(height: LayoutConstants.spacingMd),
                   Text(
@@ -420,10 +448,24 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    Icons.snippet_folder_outlined,
-                    size: 48,
-                    color: Theme.of(context).colorScheme.primary,
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primaryContainer,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? YumeDesign.hairline
+                            : Colors.transparent,
+                      ),
+                    ),
+                    child: Icon(
+                      Icons.snippet_folder_outlined,
+                      size: 40,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? YumeDesign.accentLight
+                          : Theme.of(context).colorScheme.primary,
+                    ),
                   ),
                   const SizedBox(height: LayoutConstants.spacingMd),
                   Text(
@@ -465,7 +507,17 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
         if (index < state.repositories.length) {
           final repo = state.repositories[index];
           final plugins = state.availablePlugins[repo.url] ?? [];
-          return _buildRepositoryCard(context, ref, state, repo, plugins, l10n);
+          return StaggeredEntrance(
+            index: index,
+            child: _buildRepositoryCard(
+              context,
+              ref,
+              state,
+              repo,
+              plugins,
+              l10n,
+            ),
+          );
         }
 
         // The extra item: an add-repository row pinned below the list.
@@ -476,23 +528,25 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
           ),
           child: _FocusableCard(
             margin: EdgeInsets.zero,
-            borderColor: Theme.of(context).colorScheme.primary
-                .withValues(alpha: 0.3),
+            borderColor: YumeDesign.accent.withValues(alpha: 0.45),
             // A card holding one row still hands the focus affordance to the
             // row, so this is marked like every other row in the list.
             child: _FocusableRow(
               child: ListTile(
-                focusColor: Theme.of(context).colorScheme.primary
-                    .withValues(alpha: 0.15),
+                focusColor: Colors.transparent,
                 leading: Icon(
                   Icons.add_circle_outline,
-                  color: Theme.of(context).colorScheme.primary,
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? YumeDesign.accentLight
+                      : Theme.of(context).colorScheme.primary,
                 ),
                 title: Text(
                   l10n.addRepo,
                   style: TextStyle(
-                    color: Theme.of(context).colorScheme.primary,
-                    fontWeight: FontWeight.bold,
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? YumeDesign.accentLight
+                        : Theme.of(context).colorScheme.primary,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 onTap: () => _showAddRepoDialog(context, ref),
@@ -528,15 +582,19 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
               children: [
                 Icon(
                   Icons.check_circle_outline,
-                  color: Theme.of(context).colorScheme.primary,
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? YumeDesign.accentLight
+                      : Theme.of(context).colorScheme.primary,
                   size: 22,
                 ),
                 const SizedBox(width: LayoutConstants.spacingSm),
-                Text(
-                  'Installed Extensions',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.primary,
-                    fontWeight: FontWeight.bold,
+                Expanded(
+                  child: Text(
+                    'Installed Extensions',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w800),
                   ),
                 ),
               ],
@@ -589,15 +647,19 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
                   children: [
                     Icon(
                       Icons.extension_outlined,
-                      color: Theme.of(context).colorScheme.primary,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? YumeDesign.accentLight
+                          : Theme.of(context).colorScheme.primary,
                       size: 22,
                     ),
                     const SizedBox(width: LayoutConstants.spacingSm),
-                    Text(
-                      l10n.extensionsNotInRepos,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.primary,
-                        fontWeight: FontWeight.bold,
+                    Expanded(
+                      child: Text(
+                        l10n.extensionsNotInRepos,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w800),
                       ),
                     ),
                   ],
@@ -642,8 +704,7 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
         horizontal: LayoutConstants.spacingMd,
         vertical: LayoutConstants.spacingXs,
       ),
-      borderColor: Theme.of(context).colorScheme.tertiary
-          .withValues(alpha: 0.5),
+      borderColor: Theme.of(context).colorScheme.error.withValues(alpha: 0.4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -655,7 +716,7 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
             child: Text(
               l10n.debugExtensions,
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                color: Theme.of(context).colorScheme.tertiary,
+                color: Theme.of(context).colorScheme.error,
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -724,10 +785,10 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
           children: [
             Text(
               repo.name,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                color: Theme.of(context).colorScheme.primary,
-                fontWeight: FontWeight.bold,
-              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w800),
             ),
             if (repo.description?.isNotEmpty ?? false) ...[
               const SizedBox(height: 2),
@@ -773,7 +834,9 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
                           ? Icons.check_circle_outline
                           : Icons.download,
                       color: allInstalled
-                          ? Theme.of(context).colorScheme.primary
+                          ? (Theme.of(context).brightness == Brightness.dark
+                                ? YumeDesign.accentLight
+                                : Theme.of(context).colorScheme.primary)
                           : null,
                     ),
                     label: Text(
@@ -806,7 +869,9 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
                   const SizedBox(width: LayoutConstants.spacingSm),
                   TextButton.icon(
                     icon: const Icon(Icons.delete_outline),
-                    style: TextButton.styleFrom(foregroundColor: Colors.red),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Theme.of(context).colorScheme.error,
+                    ),
                     label: Text(l10n.delete),
                     onPressed: () => _confirmDeleteRepo(context, ref, repo),
                   ),
@@ -945,13 +1010,14 @@ class _PluginTileState extends ConsumerState<_PluginTile> {
         leading: Container(
           padding: const EdgeInsets.all(LayoutConstants.spacingXs),
           decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.tertiary
-                .withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(8),
+            color: Theme.of(context).colorScheme.primaryContainer,
+            borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
           ),
           child: Icon(
             Icons.bug_report,
-            color: Theme.of(context).colorScheme.tertiary,
+            color: Theme.of(context).brightness == Brightness.dark
+                ? YumeDesign.accentLight
+                : Theme.of(context).colorScheme.primary,
             size: 20,
           ),
         ),
@@ -965,20 +1031,10 @@ class _PluginTileState extends ConsumerState<_PluginTile> {
               ),
             ),
             const SizedBox(width: LayoutConstants.spacingXs),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-              decoration: BoxDecoration(
-                color: Colors.red,
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                l10n.debug,
-                style: const TextStyle(
-                  fontSize: 10,
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+            GlassChip(
+              label: l10n.debug.toUpperCase(),
+              accent: Theme.of(context).colorScheme.error,
+              filled: true,
             ),
           ],
         ),
@@ -1013,21 +1069,43 @@ class _PluginTileState extends ConsumerState<_PluginTile> {
         height: 44,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.primaryContainer
-              .withValues(alpha: 0.5),
-          borderRadius: BorderRadius.circular(12),
+          color: isInstalled
+              ? Theme.of(context).colorScheme.primaryContainer
+              : Theme.of(context).colorScheme.surfaceContainerHighest
+                    .withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
+          border: Border.all(
+            color: Theme.of(context).brightness == Brightness.dark
+                ? YumeDesign.hairline
+                : Colors.transparent,
+          ),
         ),
         child: Icon(
-          Icons.extension_outlined,
-          color: Theme.of(context).colorScheme.primary,
+          isInstalled ? Icons.extension_rounded : Icons.extension_outlined,
+          color: isInstalled
+              ? (Theme.of(context).brightness == Brightness.dark
+                    ? YumeDesign.accentLight
+                    : Theme.of(context).colorScheme.primary)
+              : Theme.of(context).colorScheme.onSurfaceVariant,
           size: 22,
         ),
       ),
-      title: Text(
-        widget.plugin.name,
-        style: Theme.of(context).textTheme.titleMedium
-            ?.copyWith(fontWeight: FontWeight.w600),
-        overflow: TextOverflow.ellipsis,
+      title: Row(
+        children: [
+          Expanded(
+            child: Text(
+              widget.plugin.name,
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w700),
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
+            ),
+          ),
+          if (isInstalled) ...[
+            const SizedBox(width: 8),
+            GlassChip.accent(l10n.installed, icon: Icons.check_rounded),
+          ],
+        ],
       ),
       subtitle: _buildSubtitle(context, isInstalled, installedPlugin),
       trailing: isInstalling
@@ -1047,7 +1125,12 @@ class _PluginTileState extends ConsumerState<_PluginTile> {
               children: [
                 if (isInstalled && updateAvailable != null)
                   IconButton(
-                    icon: const Icon(Icons.download, color: Colors.green),
+                    icon: Icon(
+                      Icons.system_update_alt_rounded,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? YumeDesign.accentLight
+                          : Theme.of(context).colorScheme.primary,
+                    ),
                     tooltip: l10n.updateTo(updateAvailable.version.toString()),
                     onPressed: () {
                       ref
@@ -1134,7 +1217,12 @@ class _PluginTileState extends ConsumerState<_PluginTile> {
                   )
                 else
                   IconButton(
-                    icon: const Icon(Icons.download),
+                    icon: Icon(
+                      Icons.download_rounded,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? YumeDesign.accentLight
+                          : Theme.of(context).colorScheme.primary,
+                    ),
                     tooltip: l10n.install,
                     onPressed: () {
                       ref
@@ -1203,18 +1291,23 @@ class _PluginTileState extends ConsumerState<_PluginTile> {
             runSpacing: 4,
             children: widget.plugin.languages.take(5).map((lang) {
               return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: colorScheme.secondaryContainer,
-                  borderRadius: BorderRadius.circular(4),
+                  color: colorScheme.onSurface.withValues(alpha: 0.06),
+                  borderRadius: YumeDesign.pillRadius,
+                  border: Border.all(
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? YumeDesign.hairline
+                        : colorScheme.outlineVariant,
+                  ),
                 ),
                 child: Text(
                   lang.toUpperCase(),
                   style: TextStyle(
-                    fontSize: 11,
-                    color: colorScheme.onSecondaryContainer,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.3,
+                    fontSize: 10.5,
+                    color: colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.6,
                   ),
                 ),
               );
@@ -1262,7 +1355,9 @@ class _FocusableRow extends StatefulWidget {
 class _FocusableRowState extends State<_FocusableRow> {
   /// Tighter than the 16 dp card so the two curves stay roughly concentric
   /// once the row is inset by the ring's width.
-  static const BorderRadius _radius = BorderRadius.all(Radius.circular(12));
+  static const BorderRadius _radius = BorderRadius.all(
+    Radius.circular(YumeDesign.radiusCardSmall),
+  );
 
   bool _isFocused = false;
 
@@ -1294,7 +1389,9 @@ class _FocusableRowState extends State<_FocusableRow> {
           decoration: BoxDecoration(
             // The colour the card already fills itself with, so this is
             // invisible until the shadow needs something to hide behind.
-            color: colorScheme.surface,
+            color: Theme.of(context).brightness == Brightness.dark
+                ? YumeDesign.surface
+                : colorScheme.surfaceContainerLow,
             borderRadius: _radius,
           ),
           child: Container(
@@ -1369,28 +1466,29 @@ class _FocusableCardState extends State<_FocusableCard> {
           if (!focused) _focusedRow = null;
         }),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
+          duration: YumeDesign.durationFast,
+          curve: YumeDesign.curveEmphasized,
           margin:
               widget.margin ?? const EdgeInsets.all(LayoutConstants.spacingMd),
           decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(16),
+            // Glass-panel language without a blur: raised translucent
+            // fill + hairline + soft black shadow on the canvas.
+            color: theme.brightness == Brightness.dark
+                ? YumeDesign.surface
+                : theme.colorScheme.surfaceContainerLow,
+            borderRadius: YumeDesign.panelRadius,
             border: Border.all(
-              color: highlight
-                  ? theme.colorScheme.primary
+              color: highlight && showFocusIndicator(context, true)
+                  ? AppFocus.ringColor(context)
                   : (widget.borderColor ??
-                        theme.dividerColor.withValues(alpha: 0.5)),
-              width: highlight ? 2.0 : 1.0,
+                        (theme.brightness == Brightness.dark
+                            ? YumeDesign.glassBorder
+                            : theme.colorScheme.outlineVariant)),
+              width: highlight && showFocusIndicator(context, true)
+                  ? AppFocus.ringWidth
+                  : 1.0,
             ),
-            boxShadow: highlight
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.35),
-                      blurRadius: 8,
-                      spreadRadius: 1,
-                    ),
-                  ]
-                : null,
+            boxShadow: YumeDesign.glassShadow(blur: 14, y: 6),
           ),
           clipBehavior: Clip.antiAlias,
           child: Material(color: Colors.transparent, child: widget.child),

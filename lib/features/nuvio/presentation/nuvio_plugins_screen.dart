@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/router/app_router.dart';
+import '../../../core/theme/design_tokens.dart';
 import 'nuvio_plugins_view.dart';
 
 /// Full-screen destination for managing Nuvio scraper plugins.
@@ -23,7 +24,14 @@ class NuvioPluginsScreen extends ConsumerWidget {
             }
           },
         ),
-        title: const Text('Nuvio Plugins'),
+        title: const Text(
+          'Nuvio Plugins',
+          style: TextStyle(
+            fontSize: YumeDesign.headlineSize,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.3,
+          ),
+        ),
       ),
       body: Center(
         child: ConstrainedBox(

@@ -111,7 +111,7 @@ class PlayerSettings {
   ///
   /// Megabytes rather than minutes because libVLC sizes this in bytes and
   /// never in time. Converting from minutes needed a guess at the bitrate and
-  /// a cap for the memory, and the two together made most of the choices
+  /// a cap for the memory, and the pair made most of the choices
   /// identical - four different durations all landing on the same buffer.
   /// The number chosen here is the number reserved.
   ///

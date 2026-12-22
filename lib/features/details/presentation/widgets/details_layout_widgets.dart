@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
 import '../../../../core/theme/design_tokens.dart';
+
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:background_downloader/background_downloader.dart';
@@ -58,16 +60,28 @@ class DetailsSeasonListWrapper extends ConsumerWidget {
           return FilterChip(
             label: Text(AppLocalizations.of(context)!.seasonWithNumber(s)),
             selected: isSelected,
+            showCheckmark: false,
             onSelected: (_) => ref
                 .read(detailsControllerProvider(itemUrl).notifier)
                 .setSeason(s),
-            backgroundColor: isSelected
-                ? Theme.of(context).colorScheme.primaryContainer
-                : null,
+            shape: RoundedRectangleBorder(
+              borderRadius: YumeDesign.pillRadius,
+              side: BorderSide(
+                color: isSelected
+                    ? YumeDesign.accent
+                    : (Theme.of(context).brightness == Brightness.dark
+                          ? YumeDesign.glassBorder
+                          : Theme.of(context).colorScheme.outlineVariant),
+              ),
+            ),
+            backgroundColor: Theme.of(context).colorScheme.onSurface
+                .withValues(alpha: 0.06),
+            selectedColor: YumeDesign.accentFill,
             labelStyle: TextStyle(
+              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
               color: isSelected
-                  ? Theme.of(context).colorScheme.onPrimaryContainer
-                  : null,
+                  ? YumeDesign.background
+                  : Theme.of(context).colorScheme.onSurface,
             ),
           );
         },
@@ -259,7 +273,12 @@ class DetailsActionButtons extends HookConsumerWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(Icons.download_done_sharp, color: Colors.green),
+                  Icon(
+                    Icons.download_done_sharp,
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? YumeDesign.accentLight
+                        : Theme.of(context).colorScheme.primary,
+                  ),
                   const SizedBox(width: LayoutConstants.spacingXs),
                   Text(AppLocalizations.of(context)!.downloaded),
                 ],
@@ -334,7 +353,7 @@ class DetailsActionButtons extends HookConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ClipRRect(
-              borderRadius: BorderRadius.circular(100), // Stadium style
+              borderRadius: YumeDesign.pillRadius,
               child: LinearProgressIndicator(
                 value: progress,
                 minHeight: 6,
@@ -664,11 +683,18 @@ class _DetailsEpisodeFilterBarState
                 return Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainer,
-                    borderRadius: BorderRadius.circular(10),
+                    color: Theme.of(context).colorScheme.onSurface
+                        .withValues(alpha: 0.06),
+                    borderRadius: YumeDesign.pillRadius,
                     border: Border.all(
-                      color: isFocused ? Colors.white : Colors.transparent,
-                      width: 2,
+                      color: isFocused && showFocusIndicator(context, true)
+                          ? AppFocus.ringColor(context)
+                          : (Theme.of(context).brightness == Brightness.dark
+                                ? YumeDesign.glassBorder
+                                : Theme.of(context).colorScheme.outlineVariant),
+                      width: isFocused && showFocusIndicator(context, true)
+                          ? AppFocus.ringWidth
+                          : 1,
                     ),
                   ),
                   child: Center(
@@ -680,7 +706,9 @@ class _DetailsEpisodeFilterBarState
                           .surfaceContainerHigh,
                       underline: const SizedBox(),
                       elevation: 4,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(
+                        YumeDesign.radiusControl,
+                      ),
                       style: Theme.of(context).textTheme.bodyMedium
                           ?.copyWith(fontWeight: FontWeight.bold),
                       icon: Icon(
@@ -720,11 +748,17 @@ class _DetailsEpisodeFilterBarState
             color: Colors.transparent,
             child: Ink(
               decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainer,
-                borderRadius: BorderRadius.circular(10),
+                color: Theme.of(context).colorScheme.onSurface
+                    .withValues(alpha: 0.06),
+                borderRadius: YumeDesign.pillRadius,
+                border: Border.all(
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? YumeDesign.glassBorder
+                      : Theme.of(context).colorScheme.outlineVariant,
+                ),
               ),
               child: InkWell(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: YumeDesign.pillRadius,
                 onTap: () => ref
                     .read(detailsControllerProvider(widget.itemUrl).notifier)
                     .toggleSort(),
@@ -734,7 +768,9 @@ class _DetailsEpisodeFilterBarState
                     Icons.swap_vert_rounded,
                     size: 22,
                     color: isAscending
-                        ? Theme.of(context).colorScheme.primary
+                        ? (Theme.of(context).brightness == Brightness.dark
+                              ? YumeDesign.accentLight
+                              : Theme.of(context).colorScheme.primary)
                         : Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
@@ -749,8 +785,13 @@ class _DetailsEpisodeFilterBarState
   Widget _buildLanguageToggle(BuildContext context, DubStatus selected) {
     return Container(
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(10),
+        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.06),
+        borderRadius: YumeDesign.pillRadius,
+        border: Border.all(
+          color: Theme.of(context).brightness == Brightness.dark
+              ? YumeDesign.glassBorder
+              : Theme.of(context).colorScheme.outlineVariant,
+        ),
       ),
       padding: const EdgeInsets.all(4),
       child: Row(
@@ -803,36 +844,31 @@ class _LanguageButtonState extends State<_LanguageButton> {
       child: InkWell(
         onFocusChange: (hasFocus) => setState(() => _isFocused = hasFocus),
         onTap: widget.onTap,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: YumeDesign.pillRadius,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeInOut,
+          duration: YumeDesign.durationMedium,
+          curve: YumeDesign.curveEmphasized,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
           decoration: BoxDecoration(
             color: widget.isSelected
-                ? Theme.of(context).colorScheme.primary
-                      .withValues(alpha: 40 / 255)
+                ? YumeDesign.accentFill
                 : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: YumeDesign.pillRadius,
             border: Border.all(
               color: showFocus
                   ? AppFocus.ringColor(context)
-                  : (widget.isSelected
-                        ? Theme.of(context).colorScheme.primary
-                              .withValues(alpha: 80 / 255)
-                        : Colors.transparent),
+                  : Colors.transparent,
               width: showFocus ? AppFocus.ringWidth : 1,
             ),
           ),
           child: Text(
             widget.label,
             style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              // Near-black on the sage fill (white fails AA there).
               color: widget.isSelected
-                  ? Theme.of(context).colorScheme.primary
+                  ? YumeDesign.background
                   : Theme.of(context).colorScheme.onSurfaceVariant,
-              fontWeight: widget.isSelected
-                  ? FontWeight.bold
-                  : FontWeight.normal,
+              fontWeight: widget.isSelected ? FontWeight.w700 : FontWeight.w500,
             ),
           ),
         ),
@@ -890,7 +926,7 @@ class DetailsProviderChip extends ConsumerWidget {
         ),
         if (isDebug) ...[
           const SizedBox(width: 6),
-          GlassChip(label: 'DEBUG', accent: YumeDesign.textMuted, filled: true),
+          const GlassChip(label: 'DEBUG', accent: YumeDesign.textMuted, filled: true),
         ],
       ],
     );

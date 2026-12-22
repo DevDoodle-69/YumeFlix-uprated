@@ -7,6 +7,8 @@ import 'package:yumeflix/features/tracking/domain/sync_progress_item.dart';
 import 'package:yumeflix/shared/widgets/desktop_scroll_wrapper.dart';
 import 'package:yumeflix/shared/widgets/section_header.dart';
 
+import 'package:yumeflix/core/theme/design_tokens.dart';
+
 import 'synced_progress_card.dart';
 
 class SyncedProgressSection extends ConsumerStatefulWidget {
@@ -41,17 +43,24 @@ class _SyncedProgressSectionState extends ConsumerState<SyncedProgressSection> {
 
     final isLarge = context.isTabletOrLarger;
     final double width = isLarge ? 360.0 : 280.0;
-    final double listHeight = isLarge ? 200.0 : 150.0;
+    // Grow with text scaling (capped) rather than clipping card text.
+    final textScale = MediaQuery.textScalerOf(context)
+        .scale(1)
+        .clamp(1.0, 1.35);
+    final double listHeight = (isLarge ? 200.0 : 150.0) * textScale;
+    final double inset = isLarge
+        ? LayoutConstants.dashboardContentPadding
+        : YumeDesign.pageInset;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
           padding: EdgeInsets.fromLTRB(
-            isLarge ? LayoutConstants.dashboardContentPadding : 16,
-            24,
-            isLarge ? LayoutConstants.dashboardContentPadding : 16,
-            12,
+            inset,
+            YumeDesign.sectionGap,
+            inset,
+            YumeDesign.space6,
           ),
           child: SectionHeader(title: widget.title, isLarge: isLarge),
         ),
@@ -65,11 +74,7 @@ class _SyncedProgressSectionState extends ConsumerState<SyncedProgressSection> {
               // Same as ContinueWatchingSection above it: no vertical padding,
               // and Clip.none so the card's focus ring and shadow survive.
               clipBehavior: Clip.none,
-              padding: EdgeInsets.symmetric(
-                horizontal: isLarge
-                    ? LayoutConstants.dashboardContentPadding
-                    : 16,
-              ),
+              padding: EdgeInsets.symmetric(horizontal: inset),
               scrollDirection: Axis.horizontal,
               itemCount: widget.items.length,
               itemExtent: width + (isLarge ? 24.0 : 12.0),
@@ -77,14 +82,17 @@ class _SyncedProgressSectionState extends ConsumerState<SyncedProgressSection> {
                 final item = widget.items[index];
                 return Padding(
                   padding: EdgeInsets.only(right: isLarge ? 24.0 : 12.0),
-                  child: SyncedProgressCard(
-                    key: ValueKey(
-                      '${item.tmdbId}_${item.imdbId}_${item.title}',
+                  child: StaggeredEntrance(
+                    index: index,
+                    child: SyncedProgressCard(
+                      key: ValueKey(
+                        '${item.tmdbId}_${item.imdbId}_${item.title}',
+                      ),
+                      item: item,
+                      width: width,
+                      isLarge: isLarge,
+                      onTap: () => widget.onItemTap(item),
                     ),
-                    item: item,
-                    width: width,
-                    isLarge: isLarge,
-                    onTap: () => widget.onItemTap(item),
                   ),
                 );
               },

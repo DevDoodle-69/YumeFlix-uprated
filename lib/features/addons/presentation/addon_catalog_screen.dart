@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../../../core/theme/design_tokens.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/addons/data/addon_client.dart';
@@ -9,6 +12,9 @@ import '../../../core/addons/data/builtin_addons.dart';
 import '../../../core/addons/models/addon_manifest.dart';
 import '../../../core/addons/models/addon_meta.dart';
 import 'addons_screen.dart' show AddonPosterCard;
+import '../../../shared/widgets/glass_card.dart';
+import '../../../shared/widgets/section_header.dart';
+import '../../../shared/widgets/shimmer_placeholder.dart';
 
 /// Full, paginated view of one add-on catalog.
 ///
@@ -153,7 +159,18 @@ class _AddonCatalogScreenState extends ConsumerState<AddonCatalogScreen> {
     final genres = _catalog?.genres ?? const <String>[];
 
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: AppBar(
+        title: Text(
+          widget.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: YumeDesign.headlineSize,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.3,
+          ),
+        ),
+      ),
       body: Column(
         children: [
           if (genres.isNotEmpty)
@@ -185,15 +202,46 @@ class _AddonCatalogScreenState extends ConsumerState<AddonCatalogScreen> {
             ),
           Expanded(
             child: _items.isEmpty && _loading
-                ? const Center(child: CircularProgressIndicator())
+                ? GridView.builder(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
+                    gridDelegate:
+                        const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 140,
+                          childAspectRatio: 0.55,
+                          crossAxisSpacing: 10,
+                          mainAxisSpacing: 10,
+                        ),
+                    itemCount: 12,
+                    itemBuilder: (_, _) => ShimmerPlaceholder(),
+                  )
                 : _items.isEmpty
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(24),
-                      child: Text(
-                        _error ?? 'This catalog returned nothing.',
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodyMedium,
+                      child: GlassCard(
+                        borderRadius: YumeDesign.panelRadius,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 28,
+                          vertical: 32,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.movie_filter_outlined,
+                              size: 40,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              _error ?? 'This catalog returned nothing.',
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   )
@@ -218,10 +266,13 @@ class _AddonCatalogScreenState extends ConsumerState<AddonCatalogScreen> {
                           ),
                         );
                       }
-                      return AddonPosterCard(
-                        item: _items[index],
-                        addonUrl: widget.addonUrl,
-                        width: double.infinity,
+                      return StaggeredEntrance(
+                        index: index,
+                        child: AddonPosterCard(
+                          item: _items[index],
+                          addonUrl: widget.addonUrl,
+                          width: double.infinity,
+                        ),
                       );
                     },
                   ),

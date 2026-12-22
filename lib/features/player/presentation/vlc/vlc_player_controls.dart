@@ -23,8 +23,6 @@ import '../widgets/player_stream_widgets.dart'
 
 import 'package:screen_brightness/screen_brightness.dart';
 
-import '../../../together/presentation/together_live_indicator.dart';
-import '../../../together/together_service.dart' show TogetherLiveHealth;
 import 'chrome_visibility_controller.dart';
 import 'player_rail.dart';
 import 'player_slider_dialog.dart';
@@ -93,16 +91,6 @@ class VlcPlayerControls extends ConsumerStatefulWidget {
     this.promptVisible = false,
     this.locked,
     this.systemVolumeFactory,
-    // Together watch party (phone only, never TV): the hook in
-    // together_player_hook.dart owns the sync; these are only the
-    // chrome it needs. Null chat callback means no room — no button.
-    // Null live health means not showing live — no indicator at all,
-    // never a stale one: the screen passes the health only while
-    // TogetherService.isShowingLive holds.
-    this.togetherGuestLocked = false,
-    this.onTogetherChat,
-    this.togetherChatHasUnread = false,
-    this.togetherLiveHealth,
     super.key,
   });
 
@@ -189,33 +177,6 @@ class VlcPlayerControls extends ConsumerStatefulWidget {
   /// because a scrim over it would be a window-sized effect layer this file
   /// forbids.
   final bool promptVisible;
-
-  /// True when this viewer is a guest in a live Together room whose host is
-  /// still there: seeks, episode / source / language changes and the
-  /// scrubber are inert here (a press explains itself with a "Host controls
-  /// playback" toast) and the host's state drives the engine instead.
-  /// Play/pause is NOT covered by this lock (2.11.0): a guest pause holds
-  /// only their own engine, and their next play jumps to the host's live
-  /// position. Brightness and volume are local device controls and were
-  /// never gated by it. False once the host has left — the guest watches
-  /// on locally, under its own control again.
-  final bool togetherGuestLocked;
-
-  /// Opens the Together chat panel. Null when no room is active, and then
-  /// no chat button is rendered at all.
-  final VoidCallback? onTogetherChat;
-
-  /// Whether a chat message arrived while the panel was closed: a lit
-  /// dot on the chat button until the panel is opened.
-  final bool togetherChatHasUnread;
-
-  /// Health of the live Together session, for the Live indicator that
-  /// sits next to the chat button. Null when the session is not showing
-  /// live (no room, paused, player closing, host gone) — and then no
-  /// indicator renders at all. The screen derives this from
-  /// [TogetherService.isShowingLive] / [TogetherService.liveHealth], so
-  /// this widget never decides liveness itself.
-  final TogetherLiveHealth? togetherLiveHealth;
 
   /// How the system media volume is reached, for the form factors that route
   /// through it. Null takes the real platform one; a test passes a fake,
@@ -715,7 +676,6 @@ class _VlcPlayerControlsState extends ConsumerState<VlcPlayerControls> {
   /// Live streams are excluded: there is nothing ahead to race towards, and
   /// libVLC will simply drift off the live edge.
   void _startSpeedBoost() {
-    if (widget.togetherGuestLocked) return;
     if (widget.isLive || _speedBeforeBoost != null) return;
     final value = widget.controller.value;
     if (!value.isPlaying) return;
@@ -1308,11 +1268,6 @@ class _VlcPlayerControlsState extends ConsumerState<VlcPlayerControls> {
 
   /// Play or pause, read exactly as the glyph reads it: a rebuffer is still
   /// playback, so the key does what the button shows.
-  ///
-  /// 2.11.0 guest-local play/pause: the press IS honoured for a guest — it
-  /// pauses only their own engine (the hook holds it as a local pause and
-  /// never publishes it), and their next play jumps to the host's live
-  /// position. Seeks stay host-only (see [_seekBy]).
   void _togglePlayback() {
     final running = widget.controller.value;
     running.isPlaying || running.isBuffering
@@ -1339,10 +1294,6 @@ class _VlcPlayerControlsState extends ConsumerState<VlcPlayerControls> {
   /// *seek*, not of the gesture that asked for it, so the direction carries it
   /// for a key and a wheel just as well as for a tap.
   void _seekBy(Duration delta) {
-    if (widget.togetherGuestLocked) {
-      _showToast('Host controls playback');
-      return;
-    }
     final value = widget.controller.value;
     if (widget.isLive || !value.isSeekable) return;
     final origin = _seekBase == null ? value.position : _seekOrigin!;
@@ -1469,14 +1420,9 @@ class _VlcPlayerControlsState extends ConsumerState<VlcPlayerControls> {
               // Only on TV: a keyboard user wants arrows seeking from the
               // start, which they do while the sink holds focus, not a button.
               autofocus: isTv,
-              // 2.11.0: play/pause is the guest's own — the button stays
-              // live for a locked guest, and the hook turns the press into
-              // a local pause (play catches them back up to the host).
               onPressed: () {
                 _chrome.poke();
-                playing
-                    ? widget.controller.pause()
-                    : widget.controller.play();
+                playing ? widget.controller.pause() : widget.controller.play();
               },
             );
           },
@@ -1578,44 +1524,6 @@ class _VlcPlayerControlsState extends ConsumerState<VlcPlayerControls> {
     required bool isTv,
   }) {
     return <Widget>[
-      // Together Live, first in the row, immediately left of the chat
-      // button — the only place a Live status renders (2.10.0, Bug 1).
-      // Null health means not showing live: nothing renders here at all,
-      // never a stale pill. Green while healthy, orange while degraded.
-      if (widget.togetherLiveHealth != null)
-        TogetherLiveIndicator(health: widget.togetherLiveHealth!),
-      // Together chat, first in the row and only while a room is active.
-      // The dot is the unread badge: it lights when a message arrives
-      // while the panel is closed and goes out when the panel opens.
-      if (widget.onTogetherChat != null)
-        Stack(
-          clipBehavior: Clip.none,
-          children: [
-            PlayerIconButton(
-              icon: Icons.chat_bubble_outline_rounded,
-              tooltip: 'Together chat',
-              isTv: isTv,
-              onPressed: () {
-                _chrome.poke();
-                widget.onTogetherChat!.call();
-              },
-            ),
-            if (widget.togetherChatHasUnread)
-              Positioned(
-                top: 6,
-                right: 6,
-                child: Container(
-                  width: 10,
-                  height: 10,
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.primary,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.black, width: 1.5),
-                  ),
-                ),
-              ),
-          ],
-        ),
       // Band one: what a viewer reaches for without leaving the film, in the
       // order they reach for it. The three list buttons each open the one
       // panel on their own tab, and are present exactly when that tab is -
@@ -1926,10 +1834,6 @@ class _VlcPlayerControlsState extends ConsumerState<VlcPlayerControls> {
                         return PlayerCenterControls(
                           playing: playing,
                           playLabel: playing ? l10n.pause : l10n.play,
-                          // 2.11.0: the centre disc pauses and plays for a
-                          // guest too — a local pause only, never the room's.
-                          // The step buttons below stay host-only (null
-                          // while locked), and so does every seek path.
                           onPlayPause: () {
                             _chrome.poke();
                             playing
@@ -1942,15 +1846,14 @@ class _VlcPlayerControlsState extends ConsumerState<VlcPlayerControls> {
                           forwardLabel: _stepLabel(l10n, step, forward: true),
                           // Null on a live edge, where [_seekBy] returns and
                           // the press would be dead. The disc is then centred
-                          // on its own. Also null for a locked Together guest:
-                          // the host owns seeks.
-                          onRewind: steps && !widget.togetherGuestLocked
+                          // on its own.
+                          onRewind: steps
                               ? () {
                                   _chrome.poke();
                                   _seekBy(Duration(seconds: -step));
                                 }
                               : null,
-                          onForward: steps && !widget.togetherGuestLocked
+                          onForward: steps
                               ? () {
                                   _chrome.poke();
                                   _seekBy(Duration(seconds: step));
@@ -2174,30 +2077,24 @@ class _VlcPlayerControlsState extends ConsumerState<VlcPlayerControls> {
                       // position tick, which would otherwise repaint the whole
                       // bottom bar, scrim and every icon button.
                       progressBar: RepaintBoundary(
-                        // A locked Together guest cannot scrub: the host
-                        // owns the position. Ignored, not removed, so the
-                        // bar still shows where the host is.
-                        child: IgnorePointer(
-                          ignoring: widget.togetherGuestLocked,
-                          child: VlcProgressBar(
-                            controller: widget.controller,
-                            bufferedFraction: widget.bufferedFraction,
-                            isTv: isTv,
-                            isLive: widget.isLive,
-                            skipSegments: widget.skipSegments,
-                            // The clock is in the transport row on every form
-                            // factor now, drawn off the position this bar
-                            // publishes. A second one above the track would be
-                            // the same reading twice and a row of chrome over
-                            // the video for it.
-                            displayPosition: _clockPosition,
-                            // Held for the drag or the D-pad burst, then
-                            // released: the seek bar commits both as one end,
-                            // and reports one even when it cannot commit, so the
-                            // hold can never be stranded.
-                            onSeekStart: _beginSeekHold,
-                            onSeekEnd: _endSeekHold,
-                          ),
+                        child: VlcProgressBar(
+                          controller: widget.controller,
+                          bufferedFraction: widget.bufferedFraction,
+                          isTv: isTv,
+                          isLive: widget.isLive,
+                          skipSegments: widget.skipSegments,
+                          // The clock is in the transport row on every form
+                          // factor now, drawn off the position this bar
+                          // publishes. A second one above the track would be
+                          // the same reading twice and a row of chrome over
+                          // the video for it.
+                          displayPosition: _clockPosition,
+                          // Held for the drag or the D-pad burst, then
+                          // released: the seek bar commits both as one end,
+                          // and reports one even when it cannot commit, so the
+                          // hold can never be stranded.
+                          onSeekStart: _beginSeekHold,
+                          onSeekEnd: _endSeekHold,
                         ),
                       ),
                       leading: _leading(l10n, settings, isTv: isTv),
@@ -2238,7 +2135,7 @@ class _VlcPlayerControlsState extends ConsumerState<VlcPlayerControls> {
   /// player short of leaving it.
   ///
   /// Rides the chrome's own clock through [_fading]: a touch anywhere pokes
-  /// the chrome, the chip appears with it, and both go away together. No
+  /// the chrome, the chip appears with it, and both go away in step. No
   /// second timer and no second opacity controller to keep in step.
   ///
   /// The [IgnorePointer] is load-bearing. `AnimatedOpacity` at zero paints

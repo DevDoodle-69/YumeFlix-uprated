@@ -260,7 +260,7 @@ class PlayerTracksTab extends StatelessWidget {
   /// A stream selected mid-playback begins at the demuxer's read point, which
   /// sits a whole caching interval ahead of the picture, so the new track is
   /// silent until the clock catches up to it. Seeking flushes every stream and
-  /// refills them together, which is what makes the switch land immediately -
+  /// refills them in step, which is what makes the switch land immediately -
   /// the same thing a viewer discovers by scrubbing a little after switching.
   ///
   /// The cost is honest and deliberate: a short rebuffer in place of a longer

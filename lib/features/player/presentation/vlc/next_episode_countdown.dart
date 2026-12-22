@@ -536,7 +536,7 @@ class _NextEpisodeCountdownState extends State<NextEpisodeCountdown>
     );
   }
 
-  /// UP NEXT and the countdown ring, together — the ring is the only thing on
+  /// UP NEXT and the countdown ring as one — the ring is the only thing on
   /// screen saying the advance will happen by itself. Over a still they ride in
   /// a scrim-backed chip in its top-left corner; with no still they are the
   /// panel's first row.

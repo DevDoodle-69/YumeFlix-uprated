@@ -1,5 +1,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+
+import '../../../core/theme/design_tokens.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/addons/data/addon_client.dart';
@@ -45,6 +48,21 @@ class AddonsScreen extends ConsumerWidget {
           children: [
             TabBar(
               indicatorSize: TabBarIndicatorSize.label,
+              indicatorWeight: 3,
+              indicatorColor: YumeDesign.accent,
+              labelColor: Theme.of(context).brightness == Brightness.dark
+                  ? YumeDesign.accentLight
+                  : Theme.of(context).colorScheme.primary,
+              unselectedLabelColor: Theme.of(context)
+                  .colorScheme
+                  .onSurfaceVariant,
+              labelStyle: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 15,
+              ),
+              dividerColor: Theme.of(context).brightness == Brightness.dark
+                  ? YumeDesign.hairline
+                  : Theme.of(context).dividerColor,
               tabs: [
                 Tab(text: l10n.installed),
                 const Tab(text: 'Discover'),
@@ -72,7 +90,14 @@ class AddonsScreen extends ConsumerWidget {
               }
             },
           ),
-          title: const Text('Stremio Add-ons'),
+          title: const Text(
+            'Stremio Add-ons',
+            style: TextStyle(
+              fontSize: YumeDesign.headlineSize,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.3,
+            ),
+          ),
         ),
         body: const Center(child: AppLoadingIndicator()),
       );
@@ -96,7 +121,14 @@ class AddonsScreen extends ConsumerWidget {
                 }
               },
             ),
-            title: const Text('Stremio Add-ons'),
+            title: const Text(
+              'Stremio Add-ons',
+              style: TextStyle(
+                fontSize: YumeDesign.headlineSize,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.3,
+              ),
+            ),
             bottom: PreferredSize(
               preferredSize: const Size.fromHeight(48),
               child: Center(
@@ -113,13 +145,19 @@ class AddonsScreen extends ConsumerWidget {
                       fontWeight: FontWeight.w500,
                       fontSize: 15,
                     ),
-                    labelColor: Theme.of(tabContext).colorScheme.primary,
+                    labelColor:
+                        Theme.of(tabContext).brightness == Brightness.dark
+                        ? YumeDesign.accentLight
+                        : Theme.of(tabContext).colorScheme.primary,
                     unselectedLabelColor: Theme.of(tabContext)
                         .colorScheme
                         .onSurfaceVariant,
-                    indicatorColor: Theme.of(tabContext).colorScheme.primary,
-                    dividerColor: Theme.of(tabContext).dividerColor
-                        .withValues(alpha: 0.2),
+                    indicatorColor: YumeDesign.accent,
+                    dividerColor:
+                        Theme.of(tabContext).brightness == Brightness.dark
+                        ? YumeDesign.hairline
+                        : Theme.of(tabContext).dividerColor
+                              .withValues(alpha: 0.2),
                     tabs: [
                       Tab(text: l10n.installed),
                       const Tab(text: 'Discover'),
@@ -339,7 +377,9 @@ class _AddonCatalogsTabViewState extends ConsumerState<AddonCatalogsTabView>
                     color: theme.colorScheme.tertiaryContainer.withValues(
                       alpha: 0.5,
                     ),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(
+                      YumeDesign.radiusControl,
+                    ),
                   ),
                   child: Row(
                     children: [
@@ -627,7 +667,7 @@ class AddonPosterCard extends StatelessWidget {
       width: width == double.infinity ? null : width,
       // Same focusable card the rest of the app uses, so D-pad works on TV.
       child: CardsWrapper(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
         onTap: () => AddonDetailRoute(
           type: item.type,
           id: item.id,
@@ -639,7 +679,7 @@ class AddonPosterCard extends StatelessWidget {
           children: [
             Expanded(
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
                 child: item.poster == null
                     ? ColoredBox(
                         color: theme.colorScheme.surfaceContainerHighest,
@@ -724,7 +764,9 @@ class _DiscoverTab extends ConsumerWidget {
               child: ListTile(
                 leading: entry.manifest.logoUrl != null
                     ? ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(
+                          YumeDesign.radiusChip,
+                        ),
                         child: CachedNetworkImage(
                           imageUrl: entry.manifest.logoUrl!,
                           width: 38,
@@ -743,9 +785,11 @@ class _DiscoverTab extends ConsumerWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 trailing: isInstalled
-                    ? const Icon(
+                    ? Icon(
                         Icons.check_circle_rounded,
-                        color: Colors.green,
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? YumeDesign.accentLight
+                            : Theme.of(context).colorScheme.primary,
                       )
                     : IconButton(
                         tooltip: 'Install',
@@ -841,7 +885,7 @@ class _RowProblem extends StatelessWidget {
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: cs.errorContainer.withValues(alpha: 0.35),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
         ),
         child: Row(
           children: [

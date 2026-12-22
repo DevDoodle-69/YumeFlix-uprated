@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/theme/design_tokens.dart';
 import '../focus/app_focus.dart';
 
 /// The focus affordance shared by every card-like surface in the app.
@@ -83,6 +84,19 @@ class CardsWrapper extends StatefulWidget {
   /// traversal of the rail.
   final ValueChanged<bool>? onFocusChange;
 
+  /// Whether D-pad (directional) focus also lifts the card, on top of
+  /// the ring + shadow. Off by default: on a television a growing
+  /// poster covers the caption laid out directly under it (see
+  /// [_CardsWrapperState._updateAnimation]). Cards whose title lives
+  /// *on* the artwork have no caption to cover and opt in — the 3.0
+  /// poster card does when its title is inside.
+  final bool scaleOnDirectionalFocus;
+
+  /// Whether a pointer press dips the card to [YumeDesign.pressScale].
+  /// The dip is the touch counterpart of the focus lift: immediate,
+  /// small, and it never fires for keyboard/D-pad activation.
+  final bool pressFeedback;
+
   const CardsWrapper({
     super.key,
     required this.child,
@@ -93,6 +107,8 @@ class CardsWrapper extends StatefulWidget {
     this.borderRadius,
     this.focusNode,
     this.onFocusChange,
+    this.scaleOnDirectionalFocus = false,
+    this.pressFeedback = true,
   });
 
   @override
@@ -112,6 +128,10 @@ class _CardsWrapperState extends State<CardsWrapper>
   // up front wastes vsync registrations and Tween allocations.
   AnimationController? _controller;
   Animation<double>? _scaleAnimation;
+  // The press dip gets its own lazy controller so it can compose with
+  // the focus/hover lift instead of fighting it for one tween.
+  AnimationController? _pressController;
+  Animation<double>? _pressAnimation;
   bool _isFocused = false;
   bool _isHovered = false;
   late FocusNode _node;
@@ -146,6 +166,7 @@ class _CardsWrapperState extends State<CardsWrapper>
   @override
   void dispose() {
     _controller?.dispose();
+    _pressController?.dispose();
     if (widget.focusNode == null) {
       _node.dispose();
     } else {
@@ -160,12 +181,39 @@ class _CardsWrapperState extends State<CardsWrapper>
     if (_controller != null) return;
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 200),
+      duration: const Duration(milliseconds: 220),
     );
-    _scaleAnimation = Tween<double>(
-      begin: 1.0,
-      end: widget.scaleFactor,
-    ).animate(CurvedAnimation(parent: _controller!, curve: Curves.easeInOut));
+    // Spring-like lift (M3 Expressive approximated with a curve): a
+    // whisper of overshoot so focus feels physical, not mechanical.
+    _scaleAnimation = Tween<double>(begin: 1.0, end: widget.scaleFactor)
+        .animate(
+          CurvedAnimation(parent: _controller!, curve: YumeDesign.curveSpring),
+        );
+  }
+
+  void _setPressed(bool pressed) {
+    if (!widget.pressFeedback) return;
+    if (pressed && _pressController == null) {
+      _pressController = AnimationController(
+        vsync: this,
+        duration: YumeDesign.durationFast,
+      );
+      _pressAnimation = Tween<double>(begin: 1.0, end: YumeDesign.pressScale)
+          .animate(
+            CurvedAnimation(
+              parent: _pressController!,
+              curve: YumeDesign.curveEmphasized,
+            ),
+          );
+      // The ScaleTransition below reads _pressAnimation at build time;
+      // rebuild once so the first press actually animates.
+      setState(() {});
+    }
+    if (pressed) {
+      _pressController?.forward();
+    } else {
+      _pressController?.reverse();
+    }
   }
 
   void _updateAnimation() {
@@ -184,7 +232,9 @@ class _CardsWrapperState extends State<CardsWrapper>
     // `shared/focus/app_focus.dart`.
     final isDirectional =
         FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
-    final shouldScale = _isHovered || (_isFocused && !isDirectional);
+    final shouldScale =
+        _isHovered ||
+        (_isFocused && (!isDirectional || widget.scaleOnDirectionalFocus));
     if (shouldScale) {
       _ensureController();
       _controller!.forward();
@@ -318,6 +368,9 @@ class _CardsWrapperState extends State<CardsWrapper>
         child: GestureDetector(
           onTap: widget.onTap,
           onLongPress: widget.onLongPress,
+          onTapDown: (_) => _setPressed(true),
+          onTapUp: (_) => _setPressed(false),
+          onTapCancel: () => _setPressed(false),
           child: Builder(
             builder: (context) {
               // A border is for whoever is driving the app without a
@@ -347,9 +400,16 @@ class _CardsWrapperState extends State<CardsWrapper>
               // arrives, and that re-inflates everything below it - including
               // the network image the card is mostly made of. A stopped
               // animation costs one Transform and no ticker.
+              // Two nested ScaleTransitions, both always in the tree
+              // for the same reason: the outer one is the press dip,
+              // the inner one the focus/hover lift. They compose, so
+              // pressing a hovered card dips from its lifted size.
               return ScaleTransition(
-                scale: _scaleAnimation ?? _kNoScale,
-                child: card,
+                scale: _pressAnimation ?? _kNoScale,
+                child: ScaleTransition(
+                  scale: _scaleAnimation ?? _kNoScale,
+                  child: card,
+                ),
               );
             },
           ),

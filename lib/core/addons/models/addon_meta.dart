@@ -389,8 +389,9 @@ class AddonMeta extends AddonMetaPreview {
     } else if (rawDirector is String && rawDirector.trim().isNotEmpty) {
       for (final part in rawDirector.split(',')) {
         final clean = part.trim();
-        if (clean.isNotEmpty && !directors.contains(clean))
+        if (clean.isNotEmpty && !directors.contains(clean)) {
           directors.add(clean);
+        }
       }
     }
 

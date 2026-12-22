@@ -323,8 +323,7 @@ void main() {
 /// l10n): the wiring under test is these four one-line calls, and this
 /// harness drives the real [PlayerOrientationController] +
 /// [PlayerPlatformService] through the real route lifecycle instead of
-/// copying them. The Together-live pop follows this same path — the
-/// controller takes no Together input, so a live room cannot change it.
+/// copying them.
 class _OrientationHarness extends StatefulWidget {
   const _OrientationHarness({required this.service});
 

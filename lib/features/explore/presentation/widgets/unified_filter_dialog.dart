@@ -1,7 +1,8 @@
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
+
 import '../../../../core/theme/design_tokens.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/utils/layout_constants.dart';
@@ -10,6 +11,7 @@ import '../../data/explore_language_provider.dart';
 import '../../data/explore_tmdb_provider.dart';
 import '../../data/explore_mode_provider.dart';
 import '../../../../shared/widgets/loading_indicator.dart';
+import '../../../../shared/widgets/glass_card.dart';
 
 class UnifiedFilterDialog extends ConsumerStatefulWidget {
   const UnifiedFilterDialog({super.key});
@@ -39,8 +41,7 @@ class _UnifiedFilterDialogState extends ConsumerState<UnifiedFilterDialog>
   Widget build(BuildContext context) {
     final isAnime = ref.watch(exploreModeProvider) == ExploreModeType.anime;
 
-    return BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+    return GlassBackdrop(
       child: Dialog(
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.all(20),
@@ -50,7 +51,7 @@ class _UnifiedFilterDialogState extends ConsumerState<UnifiedFilterDialog>
           decoration: BoxDecoration(
             color: Theme.of(context).scaffoldBackgroundColor
                 .withValues(alpha: 0.9), // Glassmorphism base
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: YumeDesign.panelRadius,
             border: Border.all(
               color: Theme.of(context).dividerColor.withValues(alpha: 0.5),
               width: 1,
@@ -267,7 +268,9 @@ class _UnifiedFilterDialogState extends ConsumerState<UnifiedFilterDialog>
                           vertical: LayoutConstants.spacingMd,
                         ),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(
+                            YumeDesign.radiusControl,
+                          ),
                         ),
                       ),
                       child: const Text(
@@ -317,7 +320,7 @@ class _RatingTab extends ConsumerWidget {
             ref.read(exploreFilterProvider.notifier).setRating(rating);
           },
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
           ),
           tileColor: isSelected
               ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.2)
@@ -388,7 +391,7 @@ class _LanguageTab extends ConsumerWidget {
           onTap: () {
             ref.read(languageProvider.notifier).setLanguage(lang.code);
           },
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: YumeDesign.cardRadius,
           focusColor: Theme.of(context).colorScheme.primary
               .withValues(alpha: 0.6),
           child: Container(
@@ -400,7 +403,7 @@ class _LanguageTab extends ConsumerWidget {
                   ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.2)
                   : Theme.of(context).colorScheme.onSurface
                         .withValues(alpha: 0.05),
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: YumeDesign.cardRadius,
               border: Border.all(
                 color: isSelected
                     ? Theme.of(context).colorScheme.primary
@@ -498,7 +501,7 @@ class _GenreTab extends ConsumerWidget {
                 ref.read(exploreFilterProvider.notifier).setGenre(null);
               },
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
               ),
               tileColor: isSelected
                   ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.2)
@@ -530,7 +533,7 @@ class _GenreTab extends ConsumerWidget {
               ref.read(exploreFilterProvider.notifier).setGenre(genre);
             },
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
             ),
             tileColor: isSelected
                 ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.2)
@@ -593,7 +596,7 @@ class _YearTab extends ConsumerWidget {
             onTap: () {
               ref.read(exploreFilterProvider.notifier).setYear(null);
             },
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(YumeDesign.radiusChip),
             focusColor: Theme.of(context).colorScheme.primary
                 .withValues(alpha: 0.6),
             child: Container(
@@ -604,7 +607,7 @@ class _YearTab extends ConsumerWidget {
                           .withValues(alpha: 0.2)
                     : Theme.of(context).colorScheme.onSurface
                           .withValues(alpha: 0.05),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(YumeDesign.radiusChip),
                 border: Border.all(
                   color: isSelected
                       ? Theme.of(context).colorScheme.primary
@@ -633,7 +636,7 @@ class _YearTab extends ConsumerWidget {
           onTap: () {
             ref.read(exploreFilterProvider.notifier).setYear(year);
           },
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(YumeDesign.radiusChip),
           focusColor: Theme.of(context).colorScheme.primary
               .withValues(alpha: 0.4),
           child: Container(
@@ -643,7 +646,7 @@ class _YearTab extends ConsumerWidget {
                   ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.2)
                   : Theme.of(context).colorScheme.onSurface
                         .withValues(alpha: 0.05),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(YumeDesign.radiusChip),
               border: Border.all(
                 color: isSelected
                     ? Theme.of(context).colorScheme.primary
@@ -698,7 +701,7 @@ class _TitleLanguageTab extends ConsumerWidget {
                 .read(animeTitleLanguageProvider.notifier)
                 .setLanguage(lang['code']!);
           },
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: YumeDesign.cardRadius,
           focusColor: Theme.of(context).colorScheme.primary
               .withValues(alpha: 0.6),
           child: Container(
@@ -710,7 +713,7 @@ class _TitleLanguageTab extends ConsumerWidget {
                   ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.2)
                   : Theme.of(context).colorScheme.onSurface
                         .withValues(alpha: 0.05),
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: YumeDesign.cardRadius,
               border: Border.all(
                 color: isSelected
                     ? Theme.of(context).colorScheme.primary

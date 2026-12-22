@@ -35,19 +35,13 @@ class AppScaffold extends ConsumerStatefulWidget {
 
 class _AppScaffoldState extends ConsumerState<AppScaffold> {
   // Owned here so the content-area LEFT key handler can focus them directly,
-  // crossing the Branch Navigator's FocusScope boundary. Four, not three:
-  // the TV sidebar has Home/Search/Settings while a tablet sidebar adds
-  // Together between Search and Settings — see kSidebarDestinationCount in
-  // app_sidebar.dart. TV is handed only the first three nodes.
+  // crossing the Branch Navigator's FocusScope boundary. One per sidebar
+  // destination (Home/Search/Settings) — see kSidebarDestinationCount in
+  // app_sidebar.dart.
   late final List<FocusNode> _sidebarNodes = List.generate(
-    4,
+    kSidebarDestinationCount,
     (i) => FocusNode(debugLabel: 'sidebar_$i'),
   );
-
-  /// Whether the sidebar on screen has the Together destination (tablets
-  /// do, TVs do not). Written by [build], read by [_onContentKeyEvent] to
-  /// translate a shell branch index into a sidebar index.
-  bool _sidebarHasTogether = false;
 
   /// How long a pointer may sit still on a television before the cursor goes.
   ///
@@ -173,17 +167,10 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
   /// Sidebar index -> shell branch index.
   ///
   /// The bottom nav shares the branch order, so it needs no translation;
-  /// the sidebar does not (it has no Library entry, and on a tablet it
-  /// carries Together). TV sidebar: Home 0, Search 1, Settings 2 -> branch
-  /// 4. Tablet sidebar: Home 0, Search 1, Together 2 -> branch 3,
-  /// Settings 3 -> branch 4.
+  /// the sidebar does not (it has no Library entry). Sidebar: Home 0,
+  /// Search 1, Settings 2 -> branch 3.
   int _branchForSidebarIndex(int index) {
-    if (_sidebarHasTogether) {
-      if (index == 2) return 3;
-      if (index == 3) return 4;
-      return index;
-    }
-    if (index == 2) return 4;
+    if (index == 2) return 3;
     return index;
   }
 
@@ -191,12 +178,7 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
   /// no sidebar entry (Library) falls back to the nearest entry, matching
   /// the previous behaviour of passing the branch index through.
   int _sidebarIndexForBranch(int branch) {
-    if (_sidebarHasTogether) {
-      if (branch == 3) return 2;
-      if (branch == 4) return 3;
-      return branch;
-    }
-    if (branch == 4) return 2;
+    if (branch == 3) return 2;
     return branch;
   }
 
@@ -216,10 +198,8 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
         return 1;
       case '/library':
         return 2;
-      case '/together':
-        return 3;
       case '/settings':
-        return 4;
+        return 3;
       default:
         return 0;
     }
@@ -248,19 +228,10 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
     // back to ignored if the target node is out of range or unfocusable so
     // we don't silently swallow the Left key when focus can't move.
     final routeIndex = widget.navigationShell.currentIndex;
-    // Sidebar destinations are Home, Search, Settings on TV. Library is a
-    // phone-only capability, so it is not a D-pad destination on TV. On a
-    // tablet the sidebar also carries Together between Search and Settings,
-    // so the branch indices shift: Together (3) -> sidebar 2, Settings
-    // (4) -> sidebar 3. On TV, Together has no sidebar entry and Settings
-    // (4) -> sidebar 2; a Together branch index falls out of range and is
-    // ignored by the guard below, which is correct — TV never lands there.
-    final int idx;
-    if (_sidebarHasTogether) {
-      idx = routeIndex == 3 ? 2 : routeIndex == 4 ? 3 : routeIndex;
-    } else {
-      idx = routeIndex == 4 ? 2 : routeIndex;
-    }
+    // Sidebar destinations are Home, Search, Settings. Library is a
+    // phone-only capability, so it is not a D-pad destination on TV, and
+    // the branch indices shift past it: Settings (branch 3) -> sidebar 2.
+    final int idx = routeIndex == 3 ? 2 : routeIndex;
     if (idx < 0 || idx >= _sidebarNodes.length) {
       return KeyEventResult.ignored;
     }
@@ -290,8 +261,6 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
         );
 
         if (profile.isTv || context.isTabletOrLarger) {
-          // Tablets get the Together sidebar entry; TVs never do.
-          _sidebarHasTogether = !profile.isTv;
           return PopScope(
             canPop: isAtDefaultHome,
             onPopInvokedWithResult: (didPop, result) {
@@ -378,17 +347,12 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
                                 ),
                                 onItemTapped: (int index) =>
                                     _onSidebarItemTapped(index, context),
-                                // TV takes the first three nodes (Home,
-                                // Search, Settings); a tablet takes all four.
-                                focusNodes: _sidebarHasTogether
-                                    ? _sidebarNodes
-                                    : _sidebarNodes.sublist(0, 3),
-                                showTogether: _sidebarHasTogether,
+                                focusNodes: _sidebarNodes,
                               ),
                             ),
                           ),
                           if (widget.navigationShell.currentIndex == 1 ||
-                              widget.navigationShell.currentIndex == 4)
+                              widget.navigationShell.currentIndex == 3)
                             const Positioned(
                               left: LayoutConstants.sidebarWidthCompact,
                               right: 0,
@@ -429,10 +393,6 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
                   bottom: mq.viewPadding.bottom + navBarTotalHeight,
                 ),
               ),
-              // The "Enjoy Together" orb is mounted once, above the
-              // router in main.dart, so it survives every route push —
-              // including the details routes that sit outside this shell.
-              // It self-hides when no room is active, and never on TV.
               child: widget.navigationShell,
             ),
             bottomNavigationBar: Padding(
@@ -444,8 +404,6 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
               child: CustomBottomNavBar(
                 currentIndex: widget.navigationShell.currentIndex,
                 onTap: (index) => _onItemTapped(index, context),
-                // Phones only reach this branch; TV uses the sidebar above.
-                showTogether: !profile.isTv,
               ),
             ),
           ),

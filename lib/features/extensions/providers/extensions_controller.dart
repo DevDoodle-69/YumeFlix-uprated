@@ -100,6 +100,33 @@ final class ExtensionsError extends ExtensionsState {
   });
 }
 
+/// Phase of a single-plugin install, for live progress UI (first-run setup).
+enum PluginInstallPhase { downloading, installing }
+
+/// Outcome of one plugin install. Returned, never thrown, so a caller
+/// installing many plugins (first-run setup) can fail one row and keep
+/// going instead of losing the whole batch to one bad download.
+class PluginInstallResult {
+  const PluginInstallResult({
+    required this.success,
+    this.plugin,
+    this.installedPlugin,
+    this.error,
+  });
+
+  final bool success;
+
+  /// The plugin that was asked for, when known.
+  final ExtensionPlugin? plugin;
+
+  /// The plugin as installed on disk (manifest from the `.sky`/assets),
+  /// when the install got that far.
+  final ExtensionPlugin? installedPlugin;
+
+  /// Short, user-safe failure reason when [success] is false.
+  final String? error;
+}
+
 @Riverpod(keepAlive: true)
 class ExtensionsController extends _$ExtensionsController {
   /// SharedPreferences key holding the repository URLs the user has added.
@@ -118,7 +145,7 @@ class ExtensionsController extends _$ExtensionsController {
   /// the app six times a day does not want six rounds of manifest fetches.
   static const Duration autoCheckInterval = Duration(hours: 6);
 
-  bool _initialized = false;
+  Future<void>? _initFuture;
 
   @override
   ExtensionsState build() {
@@ -126,11 +153,13 @@ class ExtensionsController extends _$ExtensionsController {
   }
 
   /// Call once (e.g. from Extensions screen or app startup) to load plugins and repos.
-  Future<void> ensureInitialized() async {
-    if (_initialized) return;
-    _initialized = true;
-    await _init();
-  }
+  ///
+  /// Concurrent callers share the in-flight future instead of returning
+  /// early: first-run setup installs plugins while startup init may still
+  /// be fetching repositories, and it must be able to wait for init to land
+  /// before refreshing state, or init's older snapshot would overwrite the
+  /// just-installed plugins in state.
+  Future<void> ensureInitialized() => _initFuture ??= _init();
 
   Future<void> _init() async {
     state = ExtensionsLoading(
@@ -182,9 +211,11 @@ class ExtensionsController extends _$ExtensionsController {
         availableUpdates: state.availableUpdates,
         installingPlugins: state.installingPlugins,
       );
-      // First run: add the default repository for discovery only. Extensions
-      // execute third-party JavaScript in-process, so never install every
-      // repository script automatically before the user has reviewed it.
+      // First run: add the default repository for discovery. Downloading
+      // and installing its plugins is first-run setup's job
+      // (lib/features/first_run/), which runs post-frame with live progress
+      // and its own fresh-vs-upgrade guard; this init path stays load-only
+      // so startup never blocks on plugin downloads.
       // The UI-facing alias is YumeFlix; the actual shortcode stays Universe.
       if (repos.isEmpty && urls.isEmpty) {
         await addRepository(defaultRepositoryShortcode);
@@ -669,6 +700,179 @@ class ExtensionsController extends _$ExtensionsController {
         installingPlugins: currentInstalling,
       );
     }
+  }
+
+  /// Installs one plugin with phase reporting and a hard download timeout,
+  /// returning the outcome instead of throwing.
+  ///
+  /// This is the first-run setup path: it is safe to call concurrently for
+  /// different plugins (state updates are synchronous read-modify-writes),
+  /// one plugin's failure cannot take down its neighbours, and a plugin
+  /// whose JS fails to load is still a successful install — the files are
+  /// on disk, the provider shell is lazy, and the failure stays isolated to
+  /// that plugin. Unlike [installPlugins] it does not reload the whole
+  /// installed list per plugin; callers doing a batch call
+  /// [loadInstalledPlugins] once at the end.
+  Future<PluginInstallResult> installPluginWithProgress(
+    ExtensionPlugin plugin, {
+    void Function(PluginInstallPhase phase)? onPhase,
+    Duration downloadTimeout = const Duration(seconds: 60),
+    Duration installTimeout = const Duration(seconds: 30),
+  }) async {
+    if (plugin.sourceUrl.trim().isEmpty) {
+      return PluginInstallResult(
+        success: false,
+        plugin: plugin,
+        error: 'No download link for this plugin.',
+      );
+    }
+    _setInstalling(plugin.packageName, true);
+    File? savedFile;
+    try {
+      onPhase?.call(PluginInstallPhase.downloading);
+      savedFile = await ref
+          .read(repositoryServiceProvider)
+          .downloadPlugin(plugin.sourceUrl, timeout: downloadTimeout);
+      if (savedFile == null) {
+        return PluginInstallResult(
+          success: false,
+          plugin: plugin,
+          error: 'Download failed. Check your connection.',
+        );
+      }
+
+      onPhase?.call(PluginInstallPhase.installing);
+      final installedPlugin = await ref
+          .read(pluginStorageServiceProvider)
+          .installPlugin(savedFile.path, plugin.repositoryId)
+          .timeout(installTimeout);
+      final targetPlugin = installedPlugin ?? plugin;
+
+      await _reloadPluginGuarded(targetPlugin);
+      _upsertInstalled(targetPlugin);
+      return PluginInstallResult(
+        success: true,
+        plugin: plugin,
+        installedPlugin: targetPlugin,
+      );
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('installPluginWithProgress(${plugin.packageName}): $e');
+      }
+      return PluginInstallResult(
+        success: false,
+        plugin: plugin,
+        error: e is TimeoutException
+            ? 'Timed out. Check your connection.'
+            : 'Install failed.',
+      );
+    } finally {
+      _setInstalling(plugin.packageName, false);
+      try {
+        if (savedFile != null && await savedFile.exists()) {
+          await savedFile.delete();
+        }
+      } catch (_) {}
+    }
+  }
+
+  /// Installs a plugin bundled in the app assets (first-run setup's
+  /// MovieSubLK) so it is available even with no network. Same
+  /// never-throws contract as [installPluginWithProgress].
+  Future<PluginInstallResult> installBundledPlugin({
+    required String manifestAsset,
+    required String jsAsset,
+    String repositoryId = 'Bundled',
+    void Function(PluginInstallPhase phase)? onPhase,
+  }) async {
+    ExtensionPlugin? parsed;
+    try {
+      onPhase?.call(PluginInstallPhase.installing);
+      final manifestContent = await rootBundle.loadString(manifestAsset);
+      final jsSource = await rootBundle.loadString(jsAsset);
+      final manifest = Map<String, dynamic>.from(
+        jsonDecode(manifestContent) as Map,
+      );
+      parsed = ExtensionPlugin.fromJson(manifest, repositoryId);
+      _setInstalling(parsed.packageName, true);
+      final installedPlugin = await ref
+          .read(pluginStorageServiceProvider)
+          .installBundledPlugin(
+            manifest: manifest,
+            jsSource: jsSource,
+            repositoryId: repositoryId,
+          );
+      await _reloadPluginGuarded(installedPlugin);
+      _upsertInstalled(installedPlugin);
+      return PluginInstallResult(
+        success: true,
+        plugin: parsed,
+        installedPlugin: installedPlugin,
+      );
+    } catch (e) {
+      if (kDebugMode) debugPrint('installBundledPlugin($manifestAsset): $e');
+      return PluginInstallResult(
+        success: false,
+        plugin: parsed,
+        error: 'Built-in plugin could not be installed.',
+      );
+    } finally {
+      if (parsed != null) _setInstalling(parsed.packageName, false);
+    }
+  }
+
+  /// Loads a plugin's providers, isolating any JS failure to that plugin.
+  /// A load failure never fails the install: the files are on disk and the
+  /// provider shell loads lazily on first use.
+  Future<void> _reloadPluginGuarded(ExtensionPlugin plugin) async {
+    try {
+      await ref
+          .read(extensionManagerProvider.notifier)
+          .reloadPlugin(plugin)
+          .timeout(const Duration(seconds: 20));
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('Plugin load isolated for ${plugin.packageName}: $e');
+      }
+    }
+  }
+
+  void _setInstalling(String packageName, bool installing) {
+    final current = Set<String>.from(state.installingPlugins);
+    final changed = installing
+        ? current.add(packageName)
+        : current.remove(packageName);
+    if (!changed) return;
+    state = ExtensionsSuccess(
+      installedPlugins: state.installedPlugins,
+      repositories: state.repositories,
+      availablePlugins: state.availablePlugins,
+      availableUpdates: state.availableUpdates,
+      installingPlugins: current,
+    );
+  }
+
+  /// Synchronous read-modify-write, so concurrent installs cannot lose each
+  /// other's state updates.
+  void _upsertInstalled(ExtensionPlugin plugin) {
+    final installed = List<ExtensionPlugin>.from(state.installedPlugins);
+    final existingIndex = installed.indexWhere(
+      (p) => p.packageName == plugin.packageName,
+    );
+    if (existingIndex >= 0) {
+      installed[existingIndex] = plugin;
+    } else {
+      installed.add(plugin);
+    }
+    final updates = Map<String, ExtensionPlugin>.from(state.availableUpdates)
+      ..remove(plugin.packageName);
+    state = ExtensionsSuccess(
+      installedPlugins: installed,
+      repositories: state.repositories,
+      availablePlugins: state.availablePlugins,
+      availableUpdates: updates,
+      installingPlugins: state.installingPlugins,
+    );
   }
 
   Future<void> updatePlugin(ExtensionPlugin plugin) async {

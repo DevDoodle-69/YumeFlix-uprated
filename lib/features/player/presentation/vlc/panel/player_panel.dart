@@ -369,7 +369,7 @@ class _PlayerPanelState extends State<PlayerPanel> {
           metrics: metrics,
           child: PlayerPanelShell(
             metrics: metrics,
-            // One builder around strip and body together, so both read the
+            // One builder around strip and body alike, so both read the
             // same value and the strip can never offer a tab the body cannot
             // show.
             child: ValueListenableBuilder<PanelData>(

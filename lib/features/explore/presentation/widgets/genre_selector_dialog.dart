@@ -1,11 +1,14 @@
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
+
+import '../../../../core/theme/design_tokens.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/explore_filter_provider.dart';
 import '../../data/explore_tmdb_provider.dart';
 import '../../../../shared/widgets/loading_indicator.dart';
+import '../../../../shared/widgets/glass_card.dart';
 
 class GenreSelectorDialog extends ConsumerWidget {
   const GenreSelectorDialog({super.key});
@@ -16,8 +19,7 @@ class GenreSelectorDialog extends ConsumerWidget {
     final genresAsync = ref.watch(genresProvider);
     final selectedGenre = ref.watch(exploreFilterProvider).selectedGenre;
 
-    return BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+    return GlassBackdrop(
       child: Dialog(
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.all(20),
@@ -26,7 +28,7 @@ class GenreSelectorDialog extends ConsumerWidget {
           constraints: const BoxConstraints(maxHeight: 600, maxWidth: 500),
           decoration: BoxDecoration(
             color: theme.colorScheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: YumeDesign.panelRadius,
             border: Border.all(color: theme.dividerColor, width: 1),
             boxShadow: [
               BoxShadow(
@@ -92,7 +94,9 @@ class GenreSelectorDialog extends ConsumerWidget {
                           Navigator.of(context).pop();
                         },
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(
+                            YumeDesign.radiusControl,
+                          ),
                         ),
                         tileColor: isSelected
                             ? theme.colorScheme.primary.withValues(alpha: 0.2)

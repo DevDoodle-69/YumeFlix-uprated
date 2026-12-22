@@ -339,7 +339,7 @@ void showSubtitleColorDialog(
   );
 }
 
-/// Background colour and opacity together, because neither means anything on
+/// Background colour and opacity as a pair, because neither means anything on
 /// its own: zero opacity is what "no box" is, whatever the colour says.
 void showSubtitleBackgroundDialog(
   BuildContext context,

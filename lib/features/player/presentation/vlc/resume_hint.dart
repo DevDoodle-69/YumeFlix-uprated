@@ -151,7 +151,7 @@ class _ResumeHintState extends State<ResumeHint>
           // Anchored off the same chrome token the bottom bar is sized by, so
           // the hint clears the scrubber instead of guessing at it. Left of
           // the next-episode card, which anchors bottom-right — the two are
-          // never up together, but neither is ever in the other's way.
+          // never up at once, but neither is ever in the other's way.
           //
           // One number for every form factor. There used to be a second,
           // `compact ? 60.0`, taken whenever the shortest side was under

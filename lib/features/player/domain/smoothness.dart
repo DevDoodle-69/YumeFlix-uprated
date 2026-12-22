@@ -28,7 +28,7 @@ enum PlaybackSmoothness {
 
   /// Timestamps are jumping, so the stream is missing pieces or splicing badly.
   /// Also a source problem, and the usual signature of a flaky connection or a
-  /// packager stitching segments together wrongly.
+  /// packager stitching segments into one another wrongly.
   sourceDiscontinuous,
 
   /// The decoder is producing pictures that never reach the screen. Neither

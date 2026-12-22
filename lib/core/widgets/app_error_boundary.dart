@@ -128,8 +128,9 @@ class AppErrorView extends StatelessWidget {
         final bool tooShort =
             constraints.hasBoundedHeight &&
             constraints.maxHeight < _minFullHeight;
-        if (tooNarrow || tooShort)
+        if (tooNarrow || tooShort) {
           return _compact(context, constraints, colors);
+        }
         return _full(context, constraints, colors);
       },
     );

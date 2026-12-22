@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
 import '../../../../core/theme/design_tokens.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yumeflix/core/utils/responsive_breakpoints.dart';
 
@@ -54,7 +56,8 @@ class _SearchResultSectionState extends ConsumerState<SearchResultSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Header with Blue Accent Style
+        // Header: section title + sage underline (SectionHeader language,
+        // kept inline because StampInLabel animates the provider name).
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 24, 16, 12),
           child: Row(
@@ -73,8 +76,11 @@ class _SearchResultSectionState extends ConsumerState<SearchResultSection> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: isLarge ? 24 : 20,
-                                fontWeight: FontWeight.bold,
+                                fontSize: isLarge
+                                    ? YumeDesign.sectionTitleSizeLarge
+                                    : YumeDesign.sectionTitleSize,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
                                 color: Theme.of(context).colorScheme.onSurface,
                               ),
                             ),
@@ -83,13 +89,13 @@ class _SearchResultSectionState extends ConsumerState<SearchResultSection> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 6),
                     Container(
-                      width: 28,
-                      height: 2,
+                      width: 30,
+                      height: 3,
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.35),
-                        borderRadius: BorderRadius.circular(1),
+                        color: YumeDesign.accent,
+                        borderRadius: BorderRadius.circular(2),
                       ),
                     ),
                   ],
@@ -171,7 +177,11 @@ class _SearchResultSectionState extends ConsumerState<SearchResultSection> {
 
     return const Padding(
       padding: EdgeInsets.only(left: 8.0),
-      child: GlassChip(label: 'DEBUG', accent: YumeDesign.textMuted, filled: true),
+      child: GlassChip(
+        label: 'DEBUG',
+        accent: YumeDesign.textMuted,
+        filled: true,
+      ),
     );
   }
 }

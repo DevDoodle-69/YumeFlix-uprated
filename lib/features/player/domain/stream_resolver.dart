@@ -226,7 +226,7 @@ enum ProbeOutcome { trying, healthy, unhealthy }
 /// Completing [pick] with an index into that list ends the race on exactly
 /// that candidate: the viewer chose it from the source list while the check
 /// was running, and the probes do not overrule them. Distinct from
-/// [isCancelled], which abandons resolution altogether. Completing [abandon]
+/// [isCancelled], which abandons resolution entirely. Completing [abandon]
 /// ends a check still running, for a caller that has stopped waiting - the
 /// screen closing - so nothing it armed outlives it.
 Future<ResolvedPlayback> resolvePlayback({
@@ -285,7 +285,7 @@ Future<ResolvedPlayback> resolvePlayback({
   }
 
   // Ranking that list again opens a source nobody picked, and a filter can
-  // drop the picked one out of it altogether.
+  // drop the picked one out of it entirely.
   var didFallback = false;
   final settings = await _playerSettings(read);
   final streams = handPicked || settings == null

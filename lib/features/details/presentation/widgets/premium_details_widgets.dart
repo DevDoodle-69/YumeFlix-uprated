@@ -29,7 +29,7 @@ class MetadataBar extends ConsumerWidget {
         !isLoading || (contentType != MultimediaContentType.movie);
 
     return Wrap(
-      spacing: 12,
+      spacing: 8,
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
@@ -44,9 +44,9 @@ class MetadataBar extends ConsumerWidget {
           )
         else
           ShimmerPlaceholder.rectangular(
-            width: 60,
-            height: 20,
-            borderRadius: 4,
+            width: 64,
+            height: 24,
+            borderRadius: YumeDesign.radiusPill,
           ),
 
         if (item.year != null)
@@ -57,27 +57,27 @@ class MetadataBar extends ConsumerWidget {
           )
         else if (isLoading)
           ShimmerPlaceholder.rectangular(
-            width: 60,
-            height: 20,
-            borderRadius: 4,
+            width: 64,
+            height: 24,
+            borderRadius: YumeDesign.radiusPill,
           ),
 
         if (item.contentRating != null)
           _buildBorderedInfo(context, item.contentRating!)
         else if (isLoading)
           ShimmerPlaceholder.rectangular(
-            width: 60,
-            height: 20,
-            borderRadius: 4,
+            width: 64,
+            height: 24,
+            borderRadius: YumeDesign.radiusPill,
           ),
 
         if (item.duration != null)
           _buildIconInfo(context, Icons.timer_outlined, "${item.duration}m")
         else if (isLoading)
           ShimmerPlaceholder.rectangular(
-            width: 60,
-            height: 20,
-            borderRadius: 4,
+            width: 64,
+            height: 24,
+            borderRadius: YumeDesign.radiusPill,
           ),
 
         if (item.score != null)
@@ -85,19 +85,23 @@ class MetadataBar extends ConsumerWidget {
             context,
             Icons.star_rounded,
             item.score!.toStringAsFixed(1),
-            iconColor: const Color(0xFF01B4E4),
+            iconColor: YumeDesign.accentLight,
           )
         else if (isLoading)
           ShimmerPlaceholder.rectangular(
-            width: 60,
-            height: 20,
-            borderRadius: 4,
+            width: 64,
+            height: 24,
+            borderRadius: YumeDesign.radiusPill,
           ),
 
         if (item.playbackPolicy != null && item.playbackPolicy != "none")
           _buildPlaybackBadge(context, item.playbackPolicy!),
         if (item.isAdult)
-          _buildBorderedInfo(context, "18+", color: Colors.redAccent),
+          GlassChip(
+            label: "18+",
+            accent: Theme.of(context).colorScheme.error,
+            filled: true,
+          ),
       ],
     );
   }
@@ -110,7 +114,10 @@ class MetadataBar extends ConsumerWidget {
   }) {
     // 2.6.0: one chip language.
     if (isFilled) {
-      return GlassChip.accent(text, accent: color ?? YumeDesign.accent);
+      return GlassChip.accent(text, accent: color ?? YumeDesign.accentLight);
+    }
+    if (color != null) {
+      return GlassChip(label: text, accent: color, filled: true);
     }
     return GlassChip(label: text);
   }
@@ -130,10 +137,7 @@ class MetadataBar extends ConsumerWidget {
 
   Widget _buildPlaybackBadge(BuildContext context, String policy) {
     // 2.6.0: one chip language.
-    return GlassChip(
-      label: policy,
-      icon: Icons.play_circle_outline_rounded,
-    );
+    return GlassChip(label: policy, icon: Icons.play_circle_outline_rounded);
   }
 }
 
@@ -236,6 +240,7 @@ class _NextAiringWidgetState extends State<NextAiringWidget> {
         : _formatCountdown(_remaining);
 
     return GlassCard(
+      borderRadius: YumeDesign.panelRadius,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -245,7 +250,9 @@ class _NextAiringWidgetState extends State<NextAiringWidget> {
               Icon(
                 Icons.timer_outlined,
                 size: 20,
-                color: Theme.of(context).colorScheme.primary,
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? YumeDesign.accentLight
+                    : Theme.of(context).colorScheme.primary,
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -261,9 +268,12 @@ class _NextAiringWidgetState extends State<NextAiringWidget> {
           Text(
             countdownText,
             style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              color: Theme.of(context).colorScheme.primary,
-              fontWeight: FontWeight.bold,
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? YumeDesign.accentLight
+                  : Theme.of(context).colorScheme.primary,
+              fontWeight: FontWeight.w800,
               fontSize: 18,
+              letterSpacing: 0.4,
             ),
           ),
         ],
@@ -293,38 +303,60 @@ class CastCarousel extends StatelessWidget {
             separatorBuilder: (_, _) => const SizedBox(width: 16),
             itemBuilder: (context, index) {
               final actor = cast[index];
-              return SizedBox(
-                width: 80,
-                child: Column(
-                  children: [
-                    CircleAvatar(
-                      radius: 35,
-                      backgroundImage: actor.image != null
-                          ? CachedNetworkImageProvider(actor.image!)
-                          : null,
-                      child: actor.image == null
-                          ? const Icon(Icons.person)
-                          : null,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      actor.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(fontWeight: FontWeight.bold),
-                    ),
-                    if (actor.role != null)
+              return StaggeredEntrance(
+                index: index,
+                child: SizedBox(
+                  width: 80,
+                  child: Column(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(2),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color:
+                                Theme.of(context).brightness == Brightness.dark
+                                ? YumeDesign.glassBorder
+                                : Theme.of(context).colorScheme.outlineVariant,
+                          ),
+                        ),
+                        child: CircleAvatar(
+                          radius: 34,
+                          backgroundColor: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHighest,
+                          backgroundImage: actor.image != null
+                              ? CachedNetworkImageProvider(actor.image!)
+                              : null,
+                          child: actor.image == null
+                              ? const Icon(Icons.person)
+                              : null,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
                       Text(
-                        actor.role!,
+                        actor.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.labelSmall
-                            ?.copyWith(color: Theme.of(context).hintColor),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(fontWeight: FontWeight.bold),
                       ),
-                  ],
+                      if (actor.role != null)
+                        Text(
+                          actor.role!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
+                        ),
+                    ],
+                  ),
                 ),
               );
             },
@@ -356,46 +388,65 @@ class TrailersSection extends StatelessWidget {
             separatorBuilder: (_, _) => const SizedBox(width: 16),
             itemBuilder: (context, index) {
               final trailer = trailers[index];
-              return CardsWrapper(
-                onTap: () async {
-                  final uri = Uri.tryParse(trailer.url);
-                  if (uri != null) {
-                    await launchUrl(uri, mode: LaunchMode.externalApplication);
-                  }
-                },
-                child: Container(
-                  width: 240,
-                  decoration: BoxDecoration(
-                    borderRadius: YumeDesign.cardRadius,
-                    color: Theme.of(context).colorScheme.surfaceContainer,
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      CachedNetworkImage(
-                        imageUrl:
-                            "https://img.youtube.com/vi/${_extractYoutubeId(trailer.url)}/mqdefault.jpg",
-                        fit: BoxFit.cover,
-                        errorWidget: (_, _, _) =>
-                            const Center(child: Icon(Icons.movie_rounded)),
+              return StaggeredEntrance(
+                index: index,
+                child: CardsWrapper(
+                  onTap: () async {
+                    final uri = Uri.tryParse(trailer.url);
+                    if (uri != null) {
+                      await launchUrl(
+                        uri,
+                        mode: LaunchMode.externalApplication,
+                      );
+                    }
+                  },
+                  child: Container(
+                    width: 240,
+                    decoration: BoxDecoration(
+                      borderRadius: YumeDesign.cardRadius,
+                      color: Theme.of(context).colorScheme.surfaceContainer,
+                      border: Border.all(
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? YumeDesign.glassBorder
+                            : Colors.transparent,
                       ),
-                      Container(
-                        color: Colors.black26,
-                        child: const Center(
-                          child: Icon(
-                            Icons.play_circle_fill_rounded,
-                            color: Colors.white,
-                            size: 48,
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        CachedNetworkImage(
+                          imageUrl:
+                              "https://img.youtube.com/vi/${_extractYoutubeId(trailer.url)}/mqdefault.jpg",
+                          fit: BoxFit.cover,
+                          errorWidget: (_, _, _) =>
+                              const Center(child: Icon(Icons.movie_rounded)),
+                        ),
+                        const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: YumeDesign.legibilityScrim,
                           ),
                         ),
-                      ),
-                      const Positioned(
-                        bottom: 8,
-                        left: 8,
-                        child: GlassChip(label: 'Trailer'),
-                      ),
-                    ],
+                        const Center(
+                          child: GlassSurface(
+                            borderRadius: YumeDesign.pillRadius,
+                            sigma: YumeDesign.glassSigmaSmall,
+                            shadow: false,
+                            padding: EdgeInsets.all(10),
+                            child: Icon(
+                              Icons.play_arrow_rounded,
+                              color: Colors.white,
+                              size: 28,
+                            ),
+                          ),
+                        ),
+                        const Positioned(
+                          bottom: 8,
+                          left: 8,
+                          child: GlassChip(label: 'Trailer'),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               );
@@ -449,16 +500,22 @@ class RecommendationsCarousel extends StatelessWidget {
               final item = items[index];
               // 2.6.0: one card language — the hand-rolled poster + label
               // column is gone; the cinematic card carries title + meta.
-              return MultimediaCard(
-                imageUrl:
-                    AppImageFallbacks.poster(item.posterUrl, label: item.title) ??
-                    '',
-                title: item.title,
-                heroTag: 'rec_${item.url}_$index',
-                width: cardWidth,
-                rating: item.score,
-                year: item.year,
-                onTap: () => onItemTap(item),
+              return StaggeredEntrance(
+                index: index,
+                child: MultimediaCard(
+                  imageUrl:
+                      AppImageFallbacks.poster(
+                        item.posterUrl,
+                        label: item.title,
+                      ) ??
+                      '',
+                  title: item.title,
+                  heroTag: 'rec_${item.url}_$index',
+                  width: cardWidth,
+                  rating: item.score,
+                  year: item.year,
+                  onTap: () => onItemTap(item),
+                ),
               );
             },
           ),

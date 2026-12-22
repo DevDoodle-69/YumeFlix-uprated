@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../../../core/theme/design_tokens.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utils/layout_constants.dart';
@@ -70,9 +73,9 @@ class _AccountSettingsScreenState extends ConsumerState<AccountSettingsScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text(
+            child: Text(
               'Disconnect',
-              style: TextStyle(color: Colors.red),
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           ),
         ],
@@ -679,7 +682,16 @@ class _AccountSettingsScreenState extends ConsumerState<AccountSettingsScreen> {
             }
           },
         ),
-        title: Text('${l10n.accounts}, ${l10n.network} & ${l10n.downloads}'),
+        title: Text(
+          '${l10n.accounts}, ${l10n.network} & ${l10n.downloads}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: YumeDesign.headlineSize,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.3,
+          ),
+        ),
       ),
       body: content,
     );

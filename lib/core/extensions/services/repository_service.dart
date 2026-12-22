@@ -1,8 +1,10 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart'; // kDebugMode, visibleForTesting
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
+import 'dart:math';
 
 import '../models/extension_repository.dart';
 import '../models/extension_plugin.dart';
@@ -237,16 +239,48 @@ class RepositoryService {
     return allPlugins;
   }
 
-  /// Download a plugin file to a temporary location
-  Future<File?> downloadPlugin(String url) async {
+  static int _tempCounter = 0;
+
+  /// Download a plugin file to a temporary location.
+  ///
+  /// [timeout] caps the whole download via a [CancelToken] (first-run setup
+  /// passes one per item; existing callers pass nothing and keep the old
+  /// behaviour). [onProgress] forwards dio's byte counts when the server
+  /// reports a content length.
+  ///
+  /// The temp name carries a counter + random suffix, not just the
+  /// millisecond: first-run setup downloads three plugins in parallel and
+  /// same-millisecond starts used to collide on one path, corrupting each
+  /// other's `.sky`.
+  Future<File?> downloadPlugin(
+    String url, {
+    Duration? timeout,
+    void Function(int received, int total)? onProgress,
+  }) async {
+    final tempDir = Directory.systemTemp;
+    final unique =
+        '${DateTime.now().microsecondsSinceEpoch}_${_tempCounter++}_'
+        '${Random().nextInt(1 << 30)}';
+    final tempFile = File('${tempDir.path}/temp_$unique.sky');
+    CancelToken? cancelToken;
+    Timer? timer;
     try {
       final normalizedUrl = _normalizeUrl(url);
-      final tempDir = Directory.systemTemp;
-      final tempFile = File(
-        '${tempDir.path}/temp_${DateTime.now().millisecondsSinceEpoch}.sky',
-      );
+      if (timeout != null) {
+        cancelToken = CancelToken();
+        timer = Timer(timeout, () {
+          if (!cancelToken!.isCancelled) {
+            cancelToken.cancel('Plugin download timed out');
+          }
+        });
+      }
 
-      await _dio.download(normalizedUrl, tempFile.path);
+      await _dio.download(
+        normalizedUrl,
+        tempFile.path,
+        cancelToken: cancelToken,
+        onReceiveProgress: onProgress,
+      );
 
       if (await tempFile.exists()) {
         return tempFile;
@@ -255,6 +289,13 @@ class RepositoryService {
       if (kDebugMode) {
         debugPrint('Failed to download plugin $url: $e');
       }
+      // A cancelled/failed download can leave a partial file behind; it is
+      // not a valid .sky and must not be picked up by a later install.
+      try {
+        if (await tempFile.exists()) await tempFile.delete();
+      } catch (_) {}
+    } finally {
+      timer?.cancel();
     }
     return null;
   }

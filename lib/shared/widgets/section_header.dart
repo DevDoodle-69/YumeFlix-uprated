@@ -1,19 +1,21 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/design_tokens.dart';
+import 'glass_card.dart';
 
-/// The 2.7.0 section header — one header language for every rail on every
-/// screen.
+/// The 3.0 section header — one header language for every rail on
+/// every screen.
 ///
-/// Title in bold, a short solid hairline underline in neutral white, and
-/// an optional trailing action (a "View all" pill, a clear button,
-/// arrows). No gradient, no accent bar.
+/// Big bold Outfit title (poster: "Trending Now"), a short muted-sage
+/// underline, and an optional trailing action (a glass "View All"
+/// pill, a clear button, arrows). No gradient, no glow.
 ///
 /// [StaggeredEntrance] is the cheap entrance used by rails: a one-shot
-/// fade + 12 dp rise, staggered by [YumeDesign.staggerStep] per index and
-/// capped at [YumeDesign.staggerMaxItems] so long rails stop animating
-/// after the first screenful. It is a single [TweenAnimationBuilder] per
-/// item, it runs once, and it never rebuilds the list.
+/// fade + rise + settle-scale, staggered by [YumeDesign.staggerStep]
+/// per index and capped at [YumeDesign.staggerMaxItems] so long rails
+/// stop animating after the first screenful. It is a single
+/// [TweenAnimationBuilder] per item, it runs once, and it never
+/// rebuilds the list.
 class SectionHeader extends StatelessWidget {
   final String title;
   final String? subtitle;
@@ -30,8 +32,9 @@ class SectionHeader extends StatelessWidget {
     this.isLarge = false,
   });
 
-  /// The "View all" pill used by rails. Kept here so every rail's trailing
-  /// action looks identical.
+  /// The glass "View All" pill used by rails (poster: top-right of
+  /// the section). Kept here so every rail's trailing action looks
+  /// identical.
   static Widget viewAllPill({
     required String label,
     required VoidCallback onTap,
@@ -56,23 +59,24 @@ class SectionHeader extends StatelessWidget {
                 : YumeDesign.sectionTitleSize,
             fontWeight: FontWeight.w800,
             color: theme.colorScheme.onSurface,
-            letterSpacing: -0.2,
+            letterSpacing: -0.3,
+            height: 1.15,
           ),
         ),
-        const SizedBox(height: 5),
+        const SizedBox(height: 6),
         Container(
-          width: 28,
-          height: 2,
+          width: 30,
+          height: 3,
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.35),
-            borderRadius: BorderRadius.circular(1),
+            color: YumeDesign.accent,
+            borderRadius: BorderRadius.circular(2),
           ),
         ),
         if (subtitle != null) ...[
           const SizedBox(height: 6),
           Text(
             subtitle!,
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: YumeDesign.captionSize,
@@ -85,13 +89,10 @@ class SectionHeader extends StatelessWidget {
     );
 
     final header = Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Expanded(child: titleWidget),
-        if (trailing != null) ...[
-          const SizedBox(width: 12),
-          trailing!,
-        ],
+        if (trailing != null) ...[const SizedBox(width: 12), trailing!],
       ],
     );
 
@@ -109,37 +110,38 @@ class _ViewAllPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final foreground = theme.colorScheme.onSurface.withValues(alpha: 0.9);
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
         borderRadius: YumeDesign.pillRadius,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.08),
-            borderRadius: YumeDesign.pillRadius,
-            border: Border.all(
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.10),
-              width: 1,
-            ),
-          ),
+        child: GlassSurface(
+          borderRadius: YumeDesign.pillRadius,
+          sigma: YumeDesign.glassSigmaSmall,
+          shadow: false,
+          fill: theme.colorScheme.onSurface.withValues(alpha: 0.08),
+          fakeFill: YumeDesign.fakeGlassFill,
+          borderColor: Colors.white.withValues(alpha: 0.16),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.85),
-                  fontSize: 12,
+                  color: foreground,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w600,
                 ),
               ),
               const SizedBox(width: 4),
               Icon(
                 Icons.arrow_forward_ios_rounded,
-                size: 10,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.85),
+                size: 11,
+                color: foreground,
               ),
             ],
           ),
@@ -151,10 +153,13 @@ class _ViewAllPill extends StatelessWidget {
 
 /// One-shot staggered entrance for rail items and section headers.
 ///
-/// Fades in and rises 12 dp over 420 ms, delayed [index] × 45 ms, capped
-/// so items past the eighth appear immediately. Cheap by design: one
-/// [TweenAnimationBuilder] per item, no controller to dispose, no rebuild
-/// after the entrance finishes.
+/// Fades in, rises 14 dp and settles from 0.97 scale over
+/// [YumeDesign.entranceDuration] on [YumeDesign.curveEntrance],
+/// delayed [index] × [YumeDesign.staggerStep], capped so items past
+/// the eighth appear immediately. Cheap by design: one
+/// [TweenAnimationBuilder] per item, no controller to dispose, no
+/// rebuild after the entrance finishes. Honours the platform
+/// reduce-motion setting by rendering the child at rest.
 class StaggeredEntrance extends StatelessWidget {
   final int index;
   final Widget child;
@@ -167,27 +172,28 @@ class StaggeredEntrance extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
     final capped = index.clamp(0, YumeDesign.staggerMaxItems);
     final delay = YumeDesign.staggerStep * capped;
     final total = YumeDesign.entranceDuration + delay;
-    // Linear time base: `value` is elapsed/total, so the delay is a real
-    // hold at the start rather than a slower animation. Easing is applied
-    // to the post-delay progress below.
+    // Linear time base: `value` is elapsed/total, so the delay is a
+    // real hold at the start rather than a slower animation. Easing
+    // is applied to the post-delay progress below.
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(begin: 0, end: 1),
       duration: total,
       builder: (context, value, child) {
         final elapsed = value * total.inMilliseconds;
-        final raw = ((elapsed - delay.inMilliseconds) /
-                YumeDesign.entranceDuration.inMilliseconds)
-            .clamp(0.0, 1.0);
-        // easeOutCubic applied by hand (the builder's curve is linear).
-        final t = 1 - (1 - raw) * (1 - raw) * (1 - raw);
+        final raw =
+            ((elapsed - delay.inMilliseconds) /
+                    YumeDesign.entranceDuration.inMilliseconds)
+                .clamp(0.0, 1.0);
+        final t = YumeDesign.curveEntrance.transform(raw);
         return Opacity(
           opacity: t,
           child: Transform.translate(
-            offset: Offset(0, 12 * (1 - t)),
-            child: child,
+            offset: Offset(0, 14 * (1 - t)),
+            child: Transform.scale(scale: 0.97 + 0.03 * t, child: child),
           ),
         );
       },

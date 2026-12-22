@@ -791,9 +791,8 @@ class _ExploreCarouselState extends ConsumerState<ExploreCarousel>
         style: const TextStyle(
           color: Colors.white,
           fontSize: 40,
-          fontFamily: 'RobotoCondensed',
-          fontWeight: FontWeight.w900,
-          letterSpacing: 1.0,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.5,
           shadows: [Shadow(color: Colors.black, blurRadius: 10)],
         ),
       ),

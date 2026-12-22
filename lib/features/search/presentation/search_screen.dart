@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utils/layout_constants.dart';
 import '../../../core/utils/responsive_breakpoints.dart';
-import '../../../features/together/presentation/together_history_section.dart';
 import '../../../shared/widgets/no_results_state.dart';
 import '../../../shared/widgets/shimmer_placeholder.dart';
 import 'search_history_provider.dart';
@@ -17,6 +16,9 @@ import 'widgets/search_header_bar.dart';
 import 'widgets/search_suggestion_row.dart';
 import 'widgets/bouncy_entry_animation.dart';
 import '../../../shared/widgets/loading_indicator.dart';
+import '../../../core/theme/design_tokens.dart';
+import '../../../shared/widgets/glass_card.dart';
+import '../../../shared/widgets/section_header.dart';
 
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
@@ -383,13 +385,16 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 ),
               ],
               child: Container(
-                width: 36,
-                height: 36,
+                width: 38,
+                height: 38,
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.surfaceContainerHighest.withValues(
-                    alpha: 0.3,
-                  ),
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.07),
                   shape: BoxShape.circle,
+                  border: Border.all(
+                    color: theme.brightness == Brightness.dark
+                        ? YumeDesign.glassBorder
+                        : theme.colorScheme.outlineVariant,
+                  ),
                 ),
                 alignment: Alignment.center,
                 child: isLive
@@ -463,26 +468,34 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   decoration: InputDecoration(
                     hintText: l10n.searchHint,
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(
-                        LayoutConstants.radiusPill,
+                      borderRadius: YumeDesign.pillRadius,
+                      borderSide: BorderSide(
+                        color: theme.brightness == Brightness.dark
+                            ? YumeDesign.glassBorder
+                            : theme.colorScheme.outlineVariant,
                       ),
-                      borderSide: BorderSide.none,
                     ),
                     focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(
-                        LayoutConstants.radiusPill,
+                      borderRadius: YumeDesign.pillRadius,
+                      borderSide: BorderSide(
+                        color: theme.brightness == Brightness.dark
+                            ? YumeDesign.accentLight
+                            : theme.colorScheme.primary,
+                        width: 1.5,
                       ),
-                      borderSide: BorderSide.none,
                     ),
                     enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(
-                        LayoutConstants.radiusPill,
+                      borderRadius: YumeDesign.pillRadius,
+                      borderSide: BorderSide(
+                        color: theme.brightness == Brightness.dark
+                            ? YumeDesign.glassBorder
+                            : theme.colorScheme.outlineVariant,
                       ),
-                      borderSide: BorderSide.none,
                     ),
                     filled: true,
-                    fillColor: theme.colorScheme.surfaceContainerHighest
-                        .withValues(alpha: 0.5),
+                    fillColor: theme.colorScheme.onSurface.withValues(
+                      alpha: 0.06,
+                    ),
                     isDense: true,
                     contentPadding: const EdgeInsets.symmetric(horizontal: 20),
                     hintStyle: TextStyle(
@@ -594,12 +607,15 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             itemCount: state.results.length,
             itemBuilder: (context, index) {
               final pResult = state.results[index];
-              return SearchResultSection(
-                key: ValueKey(pResult.providerId),
-                providerName: pResult.providerName,
-                providerId: pResult.providerId,
-                results: pResult.results,
-                firstCardFocusNode: index == 0 ? _firstResultFocusNode : null,
+              return StaggeredEntrance(
+                index: index,
+                child: SearchResultSection(
+                  key: ValueKey(pResult.providerId),
+                  providerName: pResult.providerName,
+                  providerId: pResult.providerId,
+                  results: pResult.results,
+                  firstCardFocusNode: index == 0 ? _firstResultFocusNode : null,
+                ),
               );
             },
           ),
@@ -611,21 +627,29 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       error: (err, stack) => Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.cloud_off_rounded, size: 32),
-              const SizedBox(height: 12),
-              const Text(
-                'Search failed — try again in a moment.',
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: () => _submitSearch(_controller.text),
-                child: Text(AppLocalizations.of(context)!.retry),
-              ),
-            ],
+          child: GlassCard(
+            borderRadius: YumeDesign.panelRadius,
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.cloud_off_rounded,
+                  size: 36,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Search failed — try again in a moment.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: () => _submitSearch(_controller.text),
+                  child: Text(AppLocalizations.of(context)!.retry),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -647,7 +671,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               ShimmerPlaceholder.rectangular(
                 width: 56,
                 height: 84,
-                borderRadius: 8,
+                borderRadius: YumeDesign.radiusCardSmall,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -658,13 +682,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     ShimmerPlaceholder.rectangular(
                       width: MediaQuery.sizeOf(context).width * 0.5,
                       height: 14,
-                      borderRadius: 4,
+                      borderRadius: YumeDesign.radiusPill,
                     ),
                     const SizedBox(height: 8),
                     ShimmerPlaceholder.rectangular(
                       width: 120,
                       height: 12,
-                      borderRadius: 4,
+                      borderRadius: YumeDesign.radiusPill,
                     ),
                   ],
                 ),
@@ -787,41 +811,52 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final isInputEmpty = _controller.text.trim().isEmpty;
 
     if (query.isEmpty || isInputEmpty) {
-      // A host room is active: the host can pick from history right
-      // here instead of typing a title first. The section renders
-      // nothing for a guest or outside a room, so this stays a plain
-      // empty state for everyone else.
-      return SingleChildScrollView(
-        child: Column(
-          children: [
-            const TogetherHistorySection(),
-            const SizedBox(height: 24),
-            Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.movie_filter_rounded,
-                    size: 64,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant
-                        .withValues(alpha: 0.65),
-                  ),
-                  const SizedBox(height: LayoutConstants.spacingMd),
-                  Text(
-                    l10n.searchFavoriteContent,
-                    style: Theme.of(context).textTheme.bodyLarge,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    l10n.pressSearchOrEnter,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: GlassCard(
+            borderRadius: YumeDesign.panelRadius,
+            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.primaryContainer,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? YumeDesign.hairline
+                          : Colors.transparent,
                     ),
                   ),
-                ],
-              ),
+                  child: Icon(
+                    Icons.movie_filter_rounded,
+                    size: 36,
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? YumeDesign.accentLight
+                        : Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+                const SizedBox(height: LayoutConstants.spacingMd),
+                Text(
+                  l10n.searchFavoriteContent,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  l10n.pressSearchOrEnter,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       );
     }

@@ -17,6 +17,8 @@ import '../../../../l10n/generated/app_localizations.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../../../core/utils/file_size_formatter.dart';
 import '../../../../shared/widgets/loading_indicator.dart';
+import '../../../../shared/widgets/glass_card.dart';
+import '../../../../shared/widgets/section_header.dart';
 
 class DownloadsTab extends ConsumerStatefulWidget {
   const DownloadsTab({super.key});
@@ -67,20 +69,41 @@ class _DownloadsTabState extends ConsumerState<DownloadsTab>
       data: (downloads) {
         if (downloads.isEmpty) {
           return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.download_for_offline_outlined,
-                  size: 64,
-                  color: Theme.of(context).dividerColor,
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: GlassCard(
+                borderRadius: YumeDesign.panelRadius,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 28,
+                  vertical: 32,
                 ),
-                const SizedBox(height: 16),
-                Text(
-                  l10n.noDownloadsYet,
-                  style: Theme.of(context).textTheme.bodyLarge,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.primaryContainer,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.download_for_offline_outlined,
+                        size: 36,
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? YumeDesign.accentLight
+                            : Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      l10n.noDownloadsYet,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           );
         }
@@ -134,22 +157,28 @@ class _DownloadsTabState extends ConsumerState<DownloadsTab>
                     final TaskStatus displayStatus =
                         progressData?.status ?? download.status;
 
-                    return _DownloadItemTile(
-                      item: download,
-                      progress: displayProgress,
-                      status: displayStatus,
-                      progressData: progressData,
-                      selectionMode: _selectionMode,
-                      isSelected: _selectedIds.contains(download.id),
-                      onSelect: () => _toggleSelection(download.id),
+                    return StaggeredEntrance(
+                      index: index,
+                      child: _DownloadItemTile(
+                        item: download,
+                        progress: displayProgress,
+                        status: displayStatus,
+                        progressData: progressData,
+                        selectionMode: _selectionMode,
+                        isSelected: _selectedIds.contains(download.id),
+                        onSelect: () => _toggleSelection(download.id),
+                      ),
                     );
                   } else {
-                    return _GroupedDownloadTile(
-                      items: groupItems,
-                      activeProgress: activeProgress,
-                      selectionMode: _selectionMode,
-                      selectedIds: _selectedIds,
-                      onSelect: _toggleSelection,
+                    return StaggeredEntrance(
+                      index: index,
+                      child: _GroupedDownloadTile(
+                        items: groupItems,
+                        activeProgress: activeProgress,
+                        selectionMode: _selectionMode,
+                        selectedIds: _selectedIds,
+                        onSelect: _toggleSelection,
+                      ),
                     );
                   }
                 },
@@ -194,11 +223,18 @@ class _GroupedDownloadTile extends ConsumerWidget {
 
     return Card(
       margin: EdgeInsets.zero,
-      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.2),
+      color: theme.brightness == Brightness.dark
+          ? YumeDesign.surface
+          : theme.colorScheme.surfaceContainerLow,
       elevation: 0,
+      shadowColor: Colors.black.withValues(alpha: 0.38),
       shape: RoundedRectangleBorder(
         borderRadius: YumeDesign.cardRadius,
-        side: BorderSide(color: theme.dividerColor.withValues(alpha: 0.5)),
+        side: BorderSide(
+          color: theme.brightness == Brightness.dark
+              ? YumeDesign.glassBorder
+              : theme.colorScheme.outlineVariant,
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
@@ -240,8 +276,7 @@ class _GroupedDownloadTile extends ConsumerWidget {
                   Text(
                     firstItem.item.title,
                     style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.w700,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -344,7 +379,7 @@ class _GroupedDownloadTile extends ConsumerWidget {
             },
             child: Text(
               l10n.deleteAll,
-              style: const TextStyle(color: Colors.red),
+              style: TextStyle(color: Theme.of(ctx).colorScheme.error),
             ),
           ),
         ],
@@ -426,8 +461,7 @@ class _DownloadItemTile extends ConsumerWidget {
                     ? 'S${item.episode!.season} E${item.episode!.episode}: ${item.episode!.name}'
                     : item.item.title,
                 style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: theme.colorScheme.primary,
+                  fontWeight: FontWeight.w700,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -456,7 +490,9 @@ class _DownloadItemTile extends ConsumerWidget {
                         : Icons.download_rounded,
                     size: 14,
                     color: isDone
-                        ? Colors.green
+                        ? (theme.brightness == Brightness.dark
+                              ? YumeDesign.accentLight
+                              : theme.colorScheme.primary)
                         : theme.colorScheme.onSurfaceVariant,
                   ),
                   const SizedBox(width: 4),
@@ -464,7 +500,9 @@ class _DownloadItemTile extends ConsumerWidget {
                     isDone ? l10n.completed : _getStatusText(status, l10n),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: isDone
-                          ? Colors.green
+                          ? (theme.brightness == Brightness.dark
+                                ? YumeDesign.accentLight
+                                : theme.colorScheme.primary)
                           : theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
@@ -503,8 +541,14 @@ class _DownloadItemTile extends ConsumerWidget {
                 const SizedBox(height: 4),
                 LinearProgressIndicator(
                   value: progress,
-                  backgroundColor: theme.dividerColor.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(YumeDesign.radiusChip),
+                  minHeight: 6,
+                  backgroundColor: theme.colorScheme.onSurface.withValues(
+                    alpha: 0.1,
+                  ),
+                  valueColor: const AlwaysStoppedAnimation<Color>(
+                    YumeDesign.accentFill,
+                  ),
+                  borderRadius: YumeDesign.pillRadius,
                 ),
                 const SizedBox(height: 4),
                 if (progressData != null && isWorking)
@@ -538,9 +582,11 @@ class _DownloadItemTile extends ConsumerWidget {
                     ),
                   if (isDone)
                     IconButton(
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.play_circle_fill_rounded,
-                        color: Colors.green,
+                        color: theme.brightness == Brightness.dark
+                            ? YumeDesign.accentLight
+                            : theme.colorScheme.primary,
                       ),
                       onPressed: () => _playLocalFile(context, ref, l10n),
                       iconSize: 28,
@@ -577,9 +623,15 @@ class _DownloadItemTile extends ConsumerWidget {
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: YumeDesign.cardRadius,
-        side: BorderSide(color: theme.dividerColor.withValues(alpha: 0.5)),
+        side: BorderSide(
+          color: theme.brightness == Brightness.dark
+              ? YumeDesign.glassBorder
+              : theme.colorScheme.outlineVariant,
+        ),
       ),
-      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.2),
+      color: theme.brightness == Brightness.dark
+          ? YumeDesign.surface
+          : theme.colorScheme.surfaceContainerLow,
       clipBehavior: Clip.antiAlias,
       child: Padding(
         padding: const EdgeInsets.all(LayoutConstants.spacingMd),
@@ -675,7 +727,10 @@ class _DownloadItemTile extends ConsumerWidget {
               Navigator.pop(ctx);
               ref.read(downloadsProvider.notifier).removeDownload(item);
             },
-            child: Text(l10n.delete, style: const TextStyle(color: Colors.red)),
+            child: Text(
+              l10n.delete,
+              style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+            ),
           ),
         ],
       ),
@@ -706,45 +761,63 @@ class _DownloadsToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-      child: Row(
-        children: [
-          if (selectionMode) ...[
-            IconButton(
-              onPressed: onCancelSelection,
-              icon: const Icon(Icons.close),
-              tooltip: 'Cancel selection',
-            ),
-            const SizedBox(width: 4),
-            Text('$selectedCount selected'),
-            const Spacer(),
-            IconButton(
-              onPressed: selectedCount > 0 ? onDeleteSelected : null,
-              icon: const Icon(Icons.delete_outline),
-              color: Theme.of(context).colorScheme.error,
-              tooltip: 'Delete selected',
-            ),
-          ] else ...[
-            const Icon(Icons.queue_rounded, size: 18),
-            const SizedBox(width: 8),
-            const Text('Download queue'),
-            const Spacer(),
-            IconButton(
-              onPressed: onPauseAll,
-              icon: const Icon(Icons.pause_circle_outline),
-              tooltip: 'Pause all',
-            ),
-            IconButton(
-              onPressed: onResumeAll,
-              icon: const Icon(Icons.play_circle_outline),
-              tooltip: 'Resume all',
-            ),
-            IconButton(
-              onPressed: onSelectAll,
-              icon: const Icon(Icons.checklist_rtl),
-              tooltip: 'Select',
-            ),
+      child: GlassSurface(
+        borderRadius: YumeDesign.pillRadius,
+        sigma: YumeDesign.glassSigmaSmall,
+        shadow: false,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Row(
+          children: [
+            if (selectionMode) ...[
+              IconButton(
+                onPressed: onCancelSelection,
+                icon: const Icon(Icons.close),
+                tooltip: 'Cancel selection',
+              ),
+              const SizedBox(width: 4),
+              Text(
+                '$selectedCount selected',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const Spacer(),
+              IconButton(
+                onPressed: selectedCount > 0 ? onDeleteSelected : null,
+                icon: const Icon(Icons.delete_outline),
+                color: Theme.of(context).colorScheme.error,
+                tooltip: 'Delete selected',
+              ),
+            ] else ...[
+              Icon(
+                Icons.queue_rounded,
+                size: 18,
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? YumeDesign.accentLight
+                    : Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(width: 8),
+              const Text(
+                'Download queue',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const Spacer(),
+              IconButton(
+                onPressed: onPauseAll,
+                icon: const Icon(Icons.pause_circle_outline),
+                tooltip: 'Pause all',
+              ),
+              IconButton(
+                onPressed: onResumeAll,
+                icon: const Icon(Icons.play_circle_outline),
+                tooltip: 'Resume all',
+              ),
+              IconButton(
+                onPressed: onSelectAll,
+                icon: const Icon(Icons.checklist_rtl),
+                tooltip: 'Select',
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

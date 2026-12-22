@@ -1,7 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/router/app_router.dart';
 import '../../../core/services/notification_service.dart';
@@ -16,11 +15,10 @@ import 'package:yumeflix/core/utils/layout_constants.dart';
 import 'package:yumeflix/core/utils/responsive_breakpoints.dart';
 import 'package:yumeflix/core/providers/device_info_provider.dart';
 
-import 'package:yumeflix/shared/widgets/custom_widgets.dart';
-
 import '../../library/presentation/library_provider.dart';
 import '../../library/presentation/library_state.dart';
 
+import '../../player/domain/back_navigation.dart';
 import 'details_controller.dart';
 import "widgets/details_layout_widgets.dart";
 import "widgets/details_desktop_hero.dart";
@@ -29,6 +27,7 @@ import "../../../shared/widgets/expandable_text.dart";
 import "../../../shared/widgets/loading_indicator.dart";
 import "../../../shared/widgets/section_header.dart";
 import "../../../core/theme/design_tokens.dart";
+import "../../../shared/widgets/glass_card.dart";
 
 import 'package:yumeflix/l10n/generated/app_localizations.dart';
 
@@ -44,6 +43,31 @@ class DetailsScreen extends ConsumerStatefulWidget {
 
 class _DetailsScreenState extends ConsumerState<DetailsScreen> {
   bool _didTriggerAutoPlay = false;
+
+  /// One press, one pop: an echoed TV Back (or a double-tapped back arrow)
+  /// during the exit transition used to pop this route and then the shell
+  /// under it, closing the app. See [LeaveOnceGuard].
+  final LeaveOnceGuard _leaveGuard = LeaveOnceGuard();
+
+  void _popOnce() {
+    if (!_leaveGuard.tryLeave()) return;
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop();
+    } else {
+      // Deep-linked straight here: Back leaves the app, as it would have
+      // without the PopScope. (context.pop() throws in this state.)
+      SystemNavigator.pop();
+    }
+  }
+
+  Widget _guardedBack(Widget child) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) _popOnce();
+    },
+    child: child,
+  );
 
   Future<void> _copyAnimeTitle(BuildContext context, String title) async {
     await Clipboard.setData(ClipboardData(text: title));
@@ -119,168 +143,161 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
 
     // ── Desktop / TV: Immersive hero layout ──
     if (isLarge) {
-      return _buildDesktopLayout(
-        context,
-        item,
-        details,
-        detailsAsync,
-        isMovie,
-        isBookmarked,
-        libraryNotifier,
-        l10n,
-        selectedEpisodeCount,
+      return _guardedBack(
+        _buildDesktopLayout(
+          context,
+          item,
+          details,
+          detailsAsync,
+          isMovie,
+          isBookmarked,
+          libraryNotifier,
+          l10n,
+          selectedEpisodeCount,
+        ),
       );
     }
 
     // ── Mobile: SliverAppBar-based layout (unchanged) ──
-    return Scaffold(
-      bottomNavigationBar: selectedEpisodeCount == 0
-          ? null
-          : _buildEpisodeSelectionBar(context, selectedEpisodeCount),
-      body: CustomScrollView(
-        slivers: [
-          SliverAppBar(
-            pinned: true,
-            expandedHeight: LayoutConstants.detailsExpandedHeightMobile,
-            stretch: true,
-            backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-            flexibleSpace: FlexibleSpaceBar(
-              stretchModes: const [
-                StretchMode.zoomBackground,
-                StretchMode.blurBackground,
-              ],
-              background: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Hero(
-                    tag: 'banner_${item.url}',
-                    child: CachedNetworkImage(
-                      imageUrl:
-                          AppImageFallbacks.optional(item.bannerUrl) ??
-                          AppImageFallbacks.poster(
-                            item.posterUrl,
-                            label: item.title,
-                          ) ??
-                          '',
-                      fit: BoxFit.cover,
-                      alignment: Alignment.topCenter,
-                      // Bound decoded bitmap; plugin backdrops are often at
-                      // source resolution. Without this, 4K-source posters
-                      // burn ~33 MB per detail page.
-                      //
-                      // The box is the window width by the sliver's expanded
-                      // extent — the same constant handed to `expandedHeight`
-                      // above, which is what FlexibleSpaceBar lays the
-                      // background out at (`settings.maxExtent`). Not read
-                      // from a LayoutBuilder here on purpose: with
-                      // StretchMode.zoomBackground the background grows with
-                      // an overscroll bounce, so constraints here change every
-                      // frame of the stretch and the decode bound would churn
-                      // the image cache with them.
-                      memCacheWidth: ImageUtils.coverDecodeWidth(
-                        context,
-                        width: MediaQuery.sizeOf(context).width,
-                        height: LayoutConstants.detailsExpandedHeightMobile,
-                        sourceAspectRatio: ImageUtils.backdropAspectRatio,
-                      ),
-                      placeholder: (context, url) =>
-                          Container(color: Theme.of(context).dividerColor),
-                      errorWidget: (_, _, _) => ThumbnailErrorPlaceholder(
-                        label: item.title,
-                        isBackdrop: true,
-                      ),
-                    ),
-                  ),
-                  // 1. Legibility Scrim: Fixed dark-tinted overlay at the bottom of the backdrop
-                  Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.transparent,
-                          Colors.black.withValues(alpha: 0.65),
-                        ],
-                        stops: const [0.5, 1.0],
-                      ),
-                    ),
-                  ),
-                  // 2. Blend-into-page transition: Theme-aware eased fade to surface
-                  Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Theme.of(context).scaffoldBackgroundColor
-                              .withValues(alpha: 0.0),
-                          Theme.of(context).scaffoldBackgroundColor
-                              .withValues(alpha: 0.15),
-                          Theme.of(context).scaffoldBackgroundColor
-                              .withValues(alpha: 0.45),
-                          Theme.of(context).scaffoldBackgroundColor
-                              .withValues(alpha: 0.8),
-                          Theme.of(context).scaffoldBackgroundColor,
-                        ],
-                        stops: const [0.0, 0.5, 0.75, 0.9, 1.0],
-                      ),
-                    ),
-                  ),
+    return _guardedBack(
+      Scaffold(
+        bottomNavigationBar: selectedEpisodeCount == 0
+            ? null
+            : _buildEpisodeSelectionBar(context, selectedEpisodeCount),
+        body: CustomScrollView(
+          slivers: [
+            SliverAppBar(
+              pinned: true,
+              expandedHeight: LayoutConstants.detailsExpandedHeightMobile,
+              stretch: true,
+              backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+              flexibleSpace: FlexibleSpaceBar(
+                stretchModes: const [
+                  StretchMode.zoomBackground,
+                  StretchMode.blurBackground,
                 ],
-              ),
-            ),
-            // Mobile: back/bookmark excluded from D-pad traversal.
-            // Users navigate back via hardware Back key on TV remotes.
-            leading: Focus(
-              descendantsAreTraversable: false,
-              child: CustomButton(
-                shape: const CircleBorder(),
-                backgroundColor: Colors.black45,
-                onPressed: () => context.pop(),
-                child: const Icon(
-                  Icons.arrow_back_rounded,
-                  color: Colors.white,
+                background: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Hero(
+                      tag: 'banner_${item.url}',
+                      child: CachedNetworkImage(
+                        imageUrl:
+                            AppImageFallbacks.optional(item.bannerUrl) ??
+                            AppImageFallbacks.poster(
+                              item.posterUrl,
+                              label: item.title,
+                            ) ??
+                            '',
+                        fit: BoxFit.cover,
+                        alignment: Alignment.topCenter,
+                        // Bound decoded bitmap; plugin backdrops are often at
+                        // source resolution. Without this, 4K-source posters
+                        // burn ~33 MB per detail page.
+                        //
+                        // The box is the window width by the sliver's expanded
+                        // extent — the same constant handed to `expandedHeight`
+                        // above, which is what FlexibleSpaceBar lays the
+                        // background out at (`settings.maxExtent`). Not read
+                        // from a LayoutBuilder here on purpose: with
+                        // StretchMode.zoomBackground the background grows with
+                        // an overscroll bounce, so constraints here change every
+                        // frame of the stretch and the decode bound would churn
+                        // the image cache with them.
+                        memCacheWidth: ImageUtils.coverDecodeWidth(
+                          context,
+                          width: MediaQuery.sizeOf(context).width,
+                          height: LayoutConstants.detailsExpandedHeightMobile,
+                          sourceAspectRatio: ImageUtils.backdropAspectRatio,
+                        ),
+                        placeholder: (context, url) =>
+                            Container(color: Theme.of(context).dividerColor),
+                        errorWidget: (_, _, _) => ThumbnailErrorPlaceholder(
+                          label: item.title,
+                          isBackdrop: true,
+                        ),
+                      ),
+                    ),
+                    // Top shade so the glass back/bookmark pills read over
+                    // bright artwork, then the backdrop melts into the
+                    // canvas (dark) / scaffold (light) with no seam.
+                    if (Theme.of(context).brightness == Brightness.dark) ...[
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: YumeDesign.heroTopScrim,
+                        ),
+                      ),
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: YumeDesign.heroBottomScrim,
+                        ),
+                      ),
+                    ] else
+                      Container(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.transparent,
+                              Colors.black.withValues(alpha: 0.35),
+                              Theme.of(context).scaffoldBackgroundColor,
+                            ],
+                            stops: const [0.45, 0.8, 1.0],
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-            ),
-            actions: [
-              if (!isTv)
-                Focus(
-                  descendantsAreTraversable: false,
-                  child: IconButton(
-                    icon: Icon(
-                      isBookmarked
-                          ? Icons.bookmark_rounded
-                          : Icons.bookmark_border_rounded,
-                      color: isBookmarked
-                          ? Theme.of(context).colorScheme.primary
-                          : Colors.white,
-                    ),
-                    onPressed: () {
-                      if (isBookmarked) {
-                        libraryNotifier.removeItem(item.url);
-                      } else {
-                        libraryNotifier.addItem(item);
-                      }
-                    },
-                    style: IconButton.styleFrom(
-                      backgroundColor: Colors.black45,
-                      foregroundColor: Colors.white,
-                    ),
+              // Mobile: back/bookmark excluded from D-pad traversal.
+              // Users navigate back via hardware Back key on TV remotes.
+              leading: Focus(
+                descendantsAreTraversable: false,
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: GlassIconButton(
+                    icon: Icons.arrow_back_rounded,
+                    tooltip: MaterialLocalizations.of(context)
+                        .backButtonTooltip,
+                    onTap: _popOnce,
                   ),
                 ),
-              if (!isTv) const SizedBox(width: 8),
-            ],
-          ),
-          ..._buildMobileSlivers(
-            context,
-            item,
-            details,
-            detailsAsync,
-            isMovie,
-            l10n,
-          ),
-        ],
+              ),
+              actions: [
+                if (!isTv)
+                  Focus(
+                    descendantsAreTraversable: false,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: GlassIconButton(
+                        icon: isBookmarked
+                            ? Icons.bookmark_rounded
+                            : Icons.bookmark_border_rounded,
+                        highlighted: isBookmarked,
+                        onTap: () {
+                          if (isBookmarked) {
+                            libraryNotifier.removeItem(item.url);
+                          } else {
+                            libraryNotifier.addItem(item);
+                          }
+                        },
+                      ),
+                    ),
+                  ),
+                if (!isTv) const SizedBox(width: 12),
+              ],
+            ),
+            ..._buildMobileSlivers(
+              context,
+              item,
+              details,
+              detailsAsync,
+              isMovie,
+              l10n,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -296,41 +313,56 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-        child: Material(
-          elevation: 10,
-          shadowColor: Colors.black.withValues(alpha: 0.30),
-          color: colors.surfaceContainerHigh,
-          shape: RoundedRectangleBorder(
-            borderRadius: YumeDesign.cardRadius,
-            side: BorderSide(
-              color: colors.outlineVariant.withValues(alpha: 0.45),
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: SizedBox(
-            height: 112,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  Widget actionButton({
-                    required String label,
-                    required IconData icon,
-                    required VoidCallback onPressed,
-                    required bool outlined,
-                  }) {
-                    final style = outlined
-                        ? OutlinedButton.styleFrom(
-                            minimumSize: const Size.fromHeight(48),
-                            visualDensity: VisualDensity.compact,
-                          )
-                        : FilledButton.styleFrom(
-                            minimumSize: const Size.fromHeight(48),
-                            visualDensity: VisualDensity.compact,
-                          );
+        child: GlassSurface(
+          borderRadius: YumeDesign.panelRadius,
+          fill: theme.brightness == Brightness.dark
+              ? YumeDesign.glassFillStrong
+              : colors.surfaceContainerHigh,
+          fakeFill: theme.brightness == Brightness.dark
+              ? YumeDesign.fakeGlassFillStrong
+              : colors.surfaceContainerHigh,
+          borderColor: theme.brightness == Brightness.dark
+              ? YumeDesign.glassBorder
+              : colors.outlineVariant,
+          child: Material(
+            type: MaterialType.transparency,
+            clipBehavior: Clip.antiAlias,
+            borderRadius: YumeDesign.panelRadius,
+            child: SizedBox(
+              height: 112,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    Widget actionButton({
+                      required String label,
+                      required IconData icon,
+                      required VoidCallback onPressed,
+                      required bool outlined,
+                    }) {
+                      final style = outlined
+                          ? OutlinedButton.styleFrom(
+                              minimumSize: const Size.fromHeight(48),
+                              visualDensity: VisualDensity.compact,
+                            )
+                          : FilledButton.styleFrom(
+                              minimumSize: const Size.fromHeight(48),
+                              visualDensity: VisualDensity.compact,
+                            );
 
-                    if (outlined) {
-                      return OutlinedButton.icon(
+                      if (outlined) {
+                        return OutlinedButton.icon(
+                          onPressed: onPressed,
+                          icon: Icon(icon, size: 21),
+                          label: Text(label),
+                          style: style,
+                        );
+                      }
+
+                      return FilledButton.icon(
                         onPressed: onPressed,
                         icon: Icon(icon, size: 21),
                         label: Text(label),
@@ -338,88 +370,81 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                       );
                     }
 
-                    return FilledButton.icon(
-                      onPressed: onPressed,
-                      icon: Icon(icon, size: 21),
-                      label: Text(label),
-                      style: style,
-                    );
-                  }
-
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.checklist_rounded,
-                            color: colors.primary,
-                            size: 22,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              '$selectedCount selected',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.checklist_rounded,
+                              color: colors.primary,
+                              size: 22,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                '$selectedCount selected',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
-                          ),
-                          IconButton(
-                            tooltip: 'Cancel selection',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: controller.clearEpisodeSelection,
-                            icon: const Icon(Icons.close_rounded),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: actionButton(
-                              label: 'Watched',
-                              icon: Icons.visibility_rounded,
-                              outlined: false,
-                              onPressed: () async {
-                                await controller.setSelectedEpisodesWatched(
-                                  widget.item.url,
-                                  true,
-                                );
-                              },
+                            IconButton(
+                              tooltip: 'Cancel selection',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: controller.clearEpisodeSelection,
+                              icon: const Icon(Icons.close_rounded),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: actionButton(
-                              label: 'Unwatched',
-                              icon: Icons.visibility_off_rounded,
-                              outlined: true,
-                              onPressed: () async {
-                                await controller.setSelectedEpisodesWatched(
-                                  widget.item.url,
-                                  false,
-                                );
-                              },
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: actionButton(
+                                label: 'Watched',
+                                icon: Icons.visibility_rounded,
+                                outlined: false,
+                                onPressed: () async {
+                                  await controller.setSelectedEpisodesWatched(
+                                    widget.item.url,
+                                    true,
+                                  );
+                                },
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          IconButton.filledTonal(
-                            tooltip: 'Select all episodes',
-                            onPressed: controller.selectAllEpisodes,
-                            icon: const Icon(Icons.select_all_rounded),
-                            style: IconButton.styleFrom(
-                              minimumSize: const Size(48, 48),
-                              maximumSize: const Size(48, 48),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: actionButton(
+                                label: 'Unwatched',
+                                icon: Icons.visibility_off_rounded,
+                                outlined: true,
+                                onPressed: () async {
+                                  await controller.setSelectedEpisodesWatched(
+                                    widget.item.url,
+                                    false,
+                                  );
+                                },
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  );
-                },
+                            const SizedBox(width: 8),
+                            IconButton.filledTonal(
+                              tooltip: 'Select all episodes',
+                              onPressed: controller.selectAllEpisodes,
+                              icon: const Icon(Icons.select_all_rounded),
+                              style: IconButton.styleFrom(
+                                minimumSize: const Size(48, 48),
+                                maximumSize: const Size(48, 48),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
           ),
@@ -455,40 +480,60 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        // Back button — D-pad reachable (Up from Play)
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => context.pop(),
-          style: IconButton.styleFrom(
-            backgroundColor: isDark ? Colors.black45 : Colors.white54,
-            foregroundColor: textColor,
+        // Back button — D-pad reachable (Up from Play). An IconButton
+        // (not GlassIconButton) so the theme's AppFocus ring applies;
+        // the fill/border are the glass tokens.
+        leading: Padding(
+          padding: const EdgeInsets.all(8),
+          child: IconButton(
+            icon: const Icon(Icons.arrow_back_rounded),
+            onPressed: _popOnce,
+            style: IconButton.styleFrom(
+              backgroundColor: isDark
+                  ? YumeDesign.fakeGlassFill
+                  : Colors.white54,
+              foregroundColor: textColor,
+              side: BorderSide(
+                color: isDark ? YumeDesign.glassBorder : Colors.white24,
+              ),
+            ),
           ),
         ),
         actions: [
           // Bookmarks are a phone-only feature; TV keeps the hero focused on playback.
           if (!isTv)
-            IconButton(
-              icon: Icon(
-                isBookmarked
-                    ? Icons.bookmark_rounded
-                    : Icons.bookmark_border_rounded,
-                color: isBookmarked
-                    ? Theme.of(context).colorScheme.primary
-                    : textColor,
-              ),
-              onPressed: () {
-                if (isBookmarked) {
-                  libraryNotifier.removeItem(item.url);
-                } else {
-                  libraryNotifier.addItem(item);
-                }
-              },
-              style: IconButton.styleFrom(
-                backgroundColor: isDark ? Colors.black45 : Colors.white54,
-                foregroundColor: textColor,
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: IconButton(
+                icon: Icon(
+                  isBookmarked
+                      ? Icons.bookmark_rounded
+                      : Icons.bookmark_border_rounded,
+                  color: isBookmarked
+                      ? (isDark
+                            ? YumeDesign.accentLight
+                            : Theme.of(context).colorScheme.primary)
+                      : textColor,
+                ),
+                onPressed: () {
+                  if (isBookmarked) {
+                    libraryNotifier.removeItem(item.url);
+                  } else {
+                    libraryNotifier.addItem(item);
+                  }
+                },
+                style: IconButton.styleFrom(
+                  backgroundColor: isDark
+                      ? YumeDesign.fakeGlassFill
+                      : Colors.white54,
+                  foregroundColor: textColor,
+                  side: BorderSide(
+                    color: isDark ? YumeDesign.glassBorder : Colors.white24,
+                  ),
+                ),
               ),
             ),
-          if (!isTv) const SizedBox(width: 8),
+          if (!isTv) const SizedBox(width: 12),
         ],
       ),
       body: DetailsDesktopHero(
@@ -543,7 +588,7 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
           isMovie: isMovie,
         ),
 
-        const SizedBox(height: 32),
+        const SizedBox(height: YumeDesign.sectionGap),
 
         // Cast
         if (item.cast != null && item.cast!.isNotEmpty) ...[
@@ -552,14 +597,14 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
 
         // Trailers
         if (item.trailers != null && item.trailers!.isNotEmpty) ...[
-          const SizedBox(height: 32),
+          const SizedBox(height: YumeDesign.sectionGap),
           TrailersSection(trailers: item.trailers!),
         ],
 
         // Recommendations
         if (item.recommendations != null &&
             item.recommendations!.isNotEmpty) ...[
-          const SizedBox(height: 32),
+          const SizedBox(height: YumeDesign.sectionGap),
           RecommendationsCarousel(
             items: item.recommendations!,
             onItemTap: (rec) {
@@ -594,20 +639,31 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                 children: [
                   Hero(
                     tag: 'poster_${item.url}',
-                    child: ClipRRect(
-                      borderRadius: YumeDesign.cardRadius,
-                      child: CachedNetworkImage(
-                        imageUrl:
-                            AppImageFallbacks.poster(
-                              item.posterUrl,
-                              label: item.title,
-                            ) ??
-                            '',
-                        width: 100,
-                        height: 150,
-                        fit: BoxFit.cover,
-                        errorWidget: (_, _, _) =>
-                            ThumbnailErrorPlaceholder(label: item.title),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: YumeDesign.cardRadius,
+                        border: Border.all(
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? YumeDesign.glassBorder
+                              : Colors.transparent,
+                        ),
+                        boxShadow: YumeDesign.glassShadow(blur: 16, y: 8),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: YumeDesign.cardRadius,
+                        child: CachedNetworkImage(
+                          imageUrl:
+                              AppImageFallbacks.poster(
+                                item.posterUrl,
+                                label: item.title,
+                              ) ??
+                              '',
+                          width: 100,
+                          height: 150,
+                          fit: BoxFit.cover,
+                          errorWidget: (_, _, _) =>
+                              ThumbnailErrorPlaceholder(label: item.title),
+                        ),
                       ),
                     ),
                   ),
@@ -628,18 +684,22 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                                   alignment: Alignment.centerLeft,
                                   errorWidget: (_, _, _) => Text(
                                     item.title,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .headlineSmall
-                                        ?.copyWith(fontWeight: FontWeight.bold),
+                                    style: const TextStyle(
+                                      fontSize: YumeDesign.displaySize,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.5,
+                                      height: 1.08,
+                                    ),
                                   ),
                                 )
                               : Text(
                                   item.title,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .headlineMedium
-                                      ?.copyWith(fontWeight: FontWeight.bold),
+                                  style: const TextStyle(
+                                    fontSize: YumeDesign.displaySize,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.5,
+                                    height: 1.08,
+                                  ),
                                 ),
                         ),
                         const SizedBox(height: 8),
@@ -673,17 +733,37 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                   height: 1.5,
                 ),
               ),
-              const SizedBox(height: 32),
+              const SizedBox(height: YumeDesign.sectionGap),
               if (detailsState is AsyncLoading)
                 const Center(child: AppLoadingIndicator())
               else if (detailsState is AsyncError)
-                Container(
+                GlassSurface(
+                  borderRadius: YumeDesign.cardRadius,
                   padding: const EdgeInsets.all(16),
-                  color: Theme.of(context).colorScheme.error
-                      .withValues(alpha: 0.1),
-                  child: Text(
-                    AppLocalizations.of(context)!
-                        .errorPrefix(detailsState.error.toString()),
+                  fill: Theme.of(context).colorScheme.error
+                      .withValues(alpha: 0.12),
+                  fakeFill: Color.alphaBlend(
+                    Theme.of(context).colorScheme.error.withValues(alpha: 0.16),
+                    YumeDesign.fakeGlassFillStrong,
+                  ),
+                  borderColor: Theme.of(context).colorScheme.error
+                      .withValues(alpha: 0.4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.error_outline_rounded,
+                        size: 20,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          AppLocalizations.of(context)!
+                              .errorPrefix(detailsState.error.toString()),
+                        ),
+                      ),
+                    ],
                   ),
                 )
               else if (!isMovie && details?.episodes != null)
@@ -711,12 +791,12 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                 CastCarousel(cast: item.cast!),
               ],
               if (item.trailers != null && item.trailers!.isNotEmpty) ...[
-                const SizedBox(height: 32),
+                const SizedBox(height: YumeDesign.sectionGap),
                 TrailersSection(trailers: item.trailers!),
               ],
               if (item.recommendations != null &&
                   item.recommendations!.isNotEmpty) ...[
-                const SizedBox(height: 32),
+                const SizedBox(height: YumeDesign.sectionGap),
                 RecommendationsCarousel(
                   items: item.recommendations!,
                   onItemTap: (rec) {

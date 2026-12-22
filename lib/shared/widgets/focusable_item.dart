@@ -1,7 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/design_tokens.dart';
 import 'cards_wrapper.dart';
 
+/// A focusable, tappable surface with the same affordance as
+/// [CardsWrapper]: neutral ring + shadow on directional focus, a
+/// spring-like lift on hover (and on directional focus only when
+/// [scaleOnDirectionalFocus] is set — see [CardsWrapper] for why),
+/// and a small press dip for pointer input.
 class FocusableItem extends StatefulWidget {
   final Widget child;
   final VoidCallback onTap;
@@ -9,15 +15,17 @@ class FocusableItem extends StatefulWidget {
   final double focusedScale;
   final double hoverScale;
   final BorderRadius? borderRadius;
+  final bool scaleOnDirectionalFocus;
 
   const FocusableItem({
     super.key,
     required this.child,
     required this.onTap,
     this.onLongPress,
-    this.focusedScale = 1.05,
+    this.focusedScale = YumeDesign.focusScaleTv,
     this.hoverScale = 1.02,
     this.borderRadius,
+    this.scaleOnDirectionalFocus = false,
   });
 
   @override
@@ -25,33 +33,46 @@ class FocusableItem extends StatefulWidget {
 }
 
 class _FocusableItemState extends State<FocusableItem>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   bool _isFocused = false;
   bool _isHovered = false;
 
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 200),
+    duration: const Duration(milliseconds: 220),
   );
 
   late final Animation<double> _scaleAnim = Tween<double>(
     begin: 1.0,
     end: widget.focusedScale,
-  ).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut));
+  ).animate(CurvedAnimation(parent: _ctrl, curve: YumeDesign.curveSpring));
+
+  late final AnimationController _pressCtrl = AnimationController(
+    vsync: this,
+    duration: YumeDesign.durationFast,
+  );
+
+  late final Animation<double> _pressAnim =
+      Tween<double>(begin: 1.0, end: YumeDesign.pressScale).animate(
+        CurvedAnimation(parent: _pressCtrl, curve: YumeDesign.curveEmphasized),
+      );
 
   @override
   void dispose() {
     _ctrl.dispose();
+    _pressCtrl.dispose();
     super.dispose();
   }
 
   void _updateState() {
-    // Hover grows the item; directional focus does not - see [CardsWrapper],
-    // which this mirrors and which explains what growing it looked like on a
-    // television.
+    // Hover grows the item; directional focus does not, unless the
+    // caller opted in - see [CardsWrapper], which this mirrors and
+    // which explains what growing it looked like on a television.
     final isDirectional =
         FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
-    final shouldScale = _isHovered || (_isFocused && !isDirectional);
+    final shouldScale =
+        _isHovered ||
+        (_isFocused && (!isDirectional || widget.scaleOnDirectionalFocus));
     if (shouldScale) {
       _ctrl.forward();
     } else {
@@ -130,27 +151,33 @@ class _FocusableItemState extends State<FocusableItem>
       child: GestureDetector(
         onTap: widget.onTap,
         onLongPress: widget.onLongPress,
+        onTapDown: (_) => _pressCtrl.forward(),
+        onTapUp: (_) => _pressCtrl.reverse(),
+        onTapCancel: () => _pressCtrl.reverse(),
         child: ScaleTransition(
-          scale: _scaleAnim,
-          child: Builder(
-            builder: (context) {
-              // Same affordance CardsWrapper draws, so a focused item looks
-              // identical wherever it is used.
-              final borderRadius =
-                  widget.borderRadius ?? BorderRadius.circular(12);
-              return Container(
-                decoration: CardFocusAffordance.shadow(
-                  borderRadius: borderRadius,
-                  focused: _isFocused,
-                ),
-                foregroundDecoration: CardFocusAffordance.ring(
-                  context,
-                  borderRadius: borderRadius,
-                  focused: _isFocused,
-                ),
-                child: widget.child,
-              );
-            },
+          scale: _pressAnim,
+          child: ScaleTransition(
+            scale: _scaleAnim,
+            child: Builder(
+              builder: (context) {
+                // Same affordance CardsWrapper draws, so a focused item looks
+                // identical wherever it is used.
+                final borderRadius =
+                    widget.borderRadius ?? BorderRadius.circular(12);
+                return Container(
+                  decoration: CardFocusAffordance.shadow(
+                    borderRadius: borderRadius,
+                    focused: _isFocused,
+                  ),
+                  foregroundDecoration: CardFocusAffordance.ring(
+                    context,
+                    borderRadius: borderRadius,
+                    focused: _isFocused,
+                  ),
+                  child: widget.child,
+                );
+              },
+            ),
           ),
         ),
       ),

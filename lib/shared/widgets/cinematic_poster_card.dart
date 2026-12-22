@@ -10,20 +10,24 @@ import 'glass_card.dart';
 import 'shimmer_placeholder.dart';
 import 'thumbnail_error_placeholder.dart';
 
-/// The 2.7.0 poster card — the one card language for every rail, grid and
+/// The 3.0 poster card — the one card language for every rail, grid and
 /// search result in the app.
 ///
-/// * Restrained rounded corners ([YumeDesign.radiusCard], 16 dp).
+/// * Rounded corners ([YumeDesign.radiusCard], 18 dp) with a 1 dp
+///   hairline edge so pale artwork still separates from the canvas.
 /// * A neutral black scrim at the foot of the artwork carrying the title
 ///   and a meta line (year • duration) *on* the card, so a rail reads as a
 ///   shelf of posters rather than a shelf of posters plus a shelf of
 ///   labels. The scrim is monochrome — transparent to black — for text
 ///   legibility only, never coloured.
-/// * Monochrome glass chips for rating (top-left) and media type
-///   (top-right) when the caller passes them — small, blurred, never
-///   covering the title.
-/// * Press / focus scale via [CardsWrapper] (1.06 on TV, 1.05 on touch),
-///   with the focus ring and shadow the wrapper already provides.
+/// * Glass chips for rating (top-left, neutral) and media type
+///   (top-right, muted-sage accent like the poster's "MOVIE" badge)
+///   when the caller passes them — small, never covering the title.
+///   On TV/low-end they render as fake glass via [GlassQualityScope].
+/// * Focus/hover lift + press dip via [CardsWrapper], with the neutral
+///   focus ring and shadow the wrapper provides. Directional (D-pad)
+///   focus lifts the card only when the title is inside the artwork —
+///   with the title below there is a caption the growth would cover.
 ///
 /// The decode bound is computed from the constraints **above** the [Hero],
 /// exactly as [MultimediaCard] did: a hero flight animates the child's box
@@ -117,8 +121,7 @@ class CinematicPosterCard extends ConsumerWidget {
               ),
               placeholder: (context, url) =>
                   ShimmerPlaceholder(borderRadius: YumeDesign.radiusCard),
-              errorWidget: (_, _, _) =>
-                  ThumbnailErrorPlaceholder(label: title),
+              errorWidget: (_, _, _) => ThumbnailErrorPlaceholder(label: title),
             ),
           ),
         );
@@ -132,13 +135,16 @@ class CinematicPosterCard extends ConsumerWidget {
       child: CardsWrapper(
         onTap: onTap,
         focusNode: focusNode,
-        scaleFactor: 1.06,
+        scaleFactor: isDesktop
+            ? YumeDesign.focusScaleTv
+            : YumeDesign.focusScaleTouch,
+        scaleOnDirectionalFocus: titleInside,
         borderRadius: YumeDesign.cardRadius,
         child: SizedBox(
           width: cardWidth,
           child: titleInside
               ? _buildInsideMode(imageWidget, metaLine, chips)
-              : _buildBelowMode(imageWidget, metaLine, chips),
+              : _buildBelowMode(context, imageWidget, metaLine, chips),
         ),
       ),
     );
@@ -164,7 +170,7 @@ class CinematicPosterCard extends ConsumerWidget {
         else
           const SizedBox.shrink(),
         if (typeLabel != null)
-          GlassChip(label: typeLabel!.toUpperCase())
+          GlassChip.accent(typeLabel!.toUpperCase())
         else
           const SizedBox.shrink(),
       ],
@@ -172,84 +178,102 @@ class CinematicPosterCard extends ConsumerWidget {
   }
 
   Widget _buildInsideMode(Widget imageWidget, String? metaLine, Widget? chips) {
-    return Stack(
-      children: [
-        Positioned.fill(child: imageWidget),
-        // Top chips, floating on the artwork.
-        if (chips != null)
-          Positioned(top: 10, left: 10, right: 10, child: chips),
-        // Bottom scrim + title + meta. The scrim is attached to the text
-        // block so it is exactly as tall as the text it protects.
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: IgnorePointer(
-            child: Container(
-              decoration: const BoxDecoration(
-                borderRadius: BorderRadius.only(
-                  bottomLeft: Radius.circular(YumeDesign.radiusCard),
-                  bottomRight: Radius.circular(YumeDesign.radiusCard),
-                ),
-                // Neutral black legibility scrim only (see YumeDesign).
-                gradient: YumeDesign.legibilityScrim,
-              ),
-              padding: const EdgeInsets.fromLTRB(12, 28, 12, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      height: 1.2,
-                      shadows: [
-                        Shadow(
-                          color: Colors.black87,
-                          blurRadius: 4,
-                          offset: Offset(0, 1),
-                        ),
-                      ],
-                    ),
+    return Container(
+      foregroundDecoration: BoxDecoration(
+        borderRadius: YumeDesign.cardRadius,
+        border: Border.all(color: YumeDesign.hairline, width: 1),
+      ),
+      child: Stack(
+        children: [
+          Positioned.fill(child: imageWidget),
+          // Top chips, floating on the artwork.
+          if (chips != null)
+            Positioned(top: 10, left: 10, right: 10, child: chips),
+          // Bottom scrim + title + meta. The scrim is attached to the text
+          // block so it is exactly as tall as the text it protects.
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: IgnorePointer(
+              child: Container(
+                decoration: const BoxDecoration(
+                  borderRadius: BorderRadius.only(
+                    bottomLeft: Radius.circular(YumeDesign.radiusCard),
+                    bottomRight: Radius.circular(YumeDesign.radiusCard),
                   ),
-                  if (metaLine != null) ...[
-                    const SizedBox(height: 3),
+                  // Neutral black legibility scrim only (see YumeDesign).
+                  gradient: YumeDesign.legibilityScrim,
+                ),
+                padding: const EdgeInsets.fromLTRB(12, 28, 12, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     Text(
-                      metaLine,
-                      maxLines: 1,
+                      title,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.75),
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        height: 1.2,
+                        shadows: [
+                          Shadow(
+                            color: Colors.black87,
+                            blurRadius: 4,
+                            offset: Offset(0, 1),
+                          ),
+                        ],
                       ),
                     ),
+                    if (metaLine != null) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        metaLine,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.75),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
-  Widget _buildBelowMode(Widget imageWidget, String? metaLine, Widget? chips) {
+  Widget _buildBelowMode(
+    BuildContext context,
+    Widget imageWidget,
+    String? metaLine,
+    Widget? chips,
+  ) {
+    final colors = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
-          child: Stack(
-            children: [
-              Positioned.fill(child: imageWidget),
-              if (chips != null)
-                Positioned(top: 10, left: 10, right: 10, child: chips),
-            ],
+          child: Container(
+            foregroundDecoration: BoxDecoration(
+              borderRadius: YumeDesign.cardRadius,
+              border: Border.all(color: YumeDesign.hairline, width: 1),
+            ),
+            child: Stack(
+              children: [
+                Positioned.fill(child: imageWidget),
+                if (chips != null)
+                  Positioned(top: 10, left: 10, right: 10, child: chips),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 8),
@@ -258,7 +282,7 @@ class CinematicPosterCard extends ConsumerWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.92),
+            color: colors.onSurface,
             fontSize: 14,
             fontWeight: FontWeight.w600,
           ),
@@ -270,7 +294,7 @@ class CinematicPosterCard extends ConsumerWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.55),
+              color: colors.onSurfaceVariant,
               fontSize: 11,
               fontWeight: FontWeight.w500,
             ),

@@ -1,9 +1,12 @@
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
+
+import '../../../../core/theme/design_tokens.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/explore_filter_provider.dart';
+import '../../../../shared/widgets/glass_card.dart';
 
 class YearSelectorDialog extends ConsumerWidget {
   const YearSelectorDialog({super.key});
@@ -15,8 +18,7 @@ class YearSelectorDialog extends ConsumerWidget {
     final currentYear = DateTime.now().year;
     final years = List.generate(50, (index) => currentYear - index);
 
-    return BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+    return GlassBackdrop(
       child: Dialog(
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.all(20),
@@ -25,7 +27,7 @@ class YearSelectorDialog extends ConsumerWidget {
           constraints: const BoxConstraints(maxHeight: 600, maxWidth: 500),
           decoration: BoxDecoration(
             color: theme.colorScheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: YumeDesign.panelRadius,
             border: Border.all(color: theme.dividerColor, width: 1),
             boxShadow: [
               BoxShadow(
@@ -93,14 +95,18 @@ class YearSelectorDialog extends ConsumerWidget {
                         ref.read(exploreFilterProvider.notifier).setYear(year);
                         Navigator.of(context).pop();
                       },
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(
+                        YumeDesign.radiusChip,
+                      ),
                       child: Container(
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: isSelected
                               ? theme.colorScheme.primary.withValues(alpha: 0.2)
                               : theme.colorScheme.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(
+                            YumeDesign.radiusChip,
+                          ),
                           border: Border.all(
                             color: isSelected
                                 ? theme.colorScheme.primary

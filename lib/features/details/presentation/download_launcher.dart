@@ -45,12 +45,13 @@ class DownloadLauncher {
     if (resolveUrl.isEmpty) return;
 
     bool isCanceled = false;
+    bool dialogDismissed = false;
     unawaited(
       LoadingDialog.show(
         context,
         message: l10n.resolving,
         onCancel: () => isCanceled = true,
-      ),
+      ).whenComplete(() => dialogDismissed = true),
     );
 
     try {
@@ -73,7 +74,12 @@ class DownloadLauncher {
       final streams = await provider.loadStreams(resolveUrl);
       if (isCanceled || !context.mounted) return;
 
-      Navigator.of(context).pop(); // Dismiss loading dialog
+      // Only pop if the dialog is still the top route: popping blind here
+      // takes the details route with it when the dialog already went.
+      if (!dialogDismissed) {
+        Navigator.of(context).pop(); // Dismiss loading dialog
+        dialogDismissed = true;
+      }
 
       if (streams.isEmpty) {
         throw Exception('No download sources found for this item.');
@@ -83,7 +89,9 @@ class DownloadLauncher {
       _showSourcePicker(context, streams, item, resolveUrl);
     } catch (e) {
       if (!context.mounted) return;
-      if (!isCanceled) Navigator.of(context).pop(); // Dismiss if still there
+      if (!isCanceled && !dialogDismissed) {
+        Navigator.of(context).pop(); // Dismiss if still there
+      }
       _ref
           .read(notificationServiceProvider)
           .showError(

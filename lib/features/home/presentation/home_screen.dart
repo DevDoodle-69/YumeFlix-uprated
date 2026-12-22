@@ -1,48 +1,78 @@
-import 'package:flutter/services.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import 'home_provider.dart';
-import 'home_state.dart';
-import 'home_onboarding_state.dart';
-
-import 'package:yumeflix/features/home/presentation/widgets/continue_watching_section.dart';
-import 'package:yumeflix/features/search/presentation/search_provider.dart';
-import 'package:yumeflix/features/tracking/data/sync_manager.dart';
-import 'package:yumeflix/features/tracking/domain/sync_progress_item.dart';
-import 'package:yumeflix/features/home/presentation/widgets/synced_progress_section.dart';
-import 'package:yumeflix/features/library/presentation/history_provider.dart';
-
-import '../../settings/presentation/general_settings_provider.dart';
-import '../../explore/presentation/widgets/explore_carousel.dart';
-import '../../explore/presentation/widgets/media_horizontal_list.dart';
-import '../../explore/presentation/view_all_screen.dart';
-import '../../../shared/widgets/desktop_scroll_wrapper.dart';
-import '../../../shared/widgets/loading_indicator.dart';
-import '../../../core/theme/design_tokens.dart';
-import '../../extensions/providers/extensions_controller.dart';
-import '../../../core/extensions/models/extension_plugin.dart';
-
-import '../../../l10n/generated/app_localizations.dart';
-
-import 'package:yumeflix/core/extensions/extension_manager.dart';
-import 'package:yumeflix/core/extensions/base_provider.dart';
-import 'package:yumeflix/core/router/app_router.dart';
-
-import 'delegates/home_search_delegate.dart';
-import '../../../shared/widgets/cards_wrapper.dart';
-import '../../../shared/widgets/custom_widgets.dart';
-import '../../../shared/widgets/shimmer_placeholder.dart';
-import '../../../../core/utils/layout_constants.dart';
-import '../../../../core/utils/responsive_breakpoints.dart';
-import '../../../../core/providers/device_info_provider.dart';
-
 import 'dart:async';
 
-import 'widgets/dashboard_header_bar.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:yumeflix/core/domain/entity/multimedia_item.dart';
+import 'package:yumeflix/core/extensions/base_provider.dart';
+import 'package:yumeflix/core/extensions/extension_manager.dart';
+import 'package:yumeflix/core/extensions/models/extension_plugin.dart';
+import 'package:yumeflix/core/providers/device_info_provider.dart';
+import 'package:yumeflix/core/router/app_router.dart';
+import 'package:yumeflix/core/theme/design_tokens.dart';
+import 'package:yumeflix/core/utils/image_utils.dart';
+import 'package:yumeflix/core/utils/layout_constants.dart';
+import 'package:yumeflix/core/utils/responsive_breakpoints.dart';
+import 'package:yumeflix/features/explore/presentation/view_all_screen.dart';
+import 'package:yumeflix/features/extensions/providers/extensions_controller.dart';
+import 'package:yumeflix/features/explore/presentation/widgets/media_horizontal_list.dart';
+import 'package:yumeflix/features/home/presentation/widgets/continue_watching_section.dart';
+import 'package:yumeflix/features/home/presentation/widgets/dashboard_header_bar.dart';
+import 'package:yumeflix/features/home/presentation/widgets/synced_progress_section.dart';
+import 'package:yumeflix/features/library/presentation/history_provider.dart';
+import 'package:yumeflix/features/search/presentation/search_provider.dart';
+import 'package:yumeflix/features/settings/presentation/general_settings_provider.dart';
+import 'package:yumeflix/features/tracking/data/sync_manager.dart';
+import 'package:yumeflix/features/tracking/domain/sync_progress_item.dart';
+import 'package:yumeflix/l10n/generated/app_localizations.dart';
+import 'package:yumeflix/shared/focus/app_focus.dart';
+import 'package:yumeflix/shared/widgets/cards_wrapper.dart';
+import 'package:yumeflix/shared/widgets/custom_widgets.dart';
+import 'package:yumeflix/shared/widgets/desktop_scroll_wrapper.dart';
+import 'package:yumeflix/shared/widgets/glass_card.dart';
+import 'package:yumeflix/shared/widgets/loading_indicator.dart';
+import 'package:yumeflix/shared/widgets/multimedia_card.dart';
+import 'package:yumeflix/shared/widgets/section_header.dart';
+import 'package:yumeflix/shared/widgets/shimmer_placeholder.dart';
+
+import 'delegates/home_search_delegate.dart';
+import 'home_provider.dart';
+import 'home_state.dart';
+
+/// Home, 3.0 visual rewrite (slice C).
+///
+/// Poster layout: full-bleed hero artwork, big YumeFlix branding
+/// top-left, glass search + provider pills top-right, display title
+/// and glass meta badges grouped left over the art, animated dots,
+/// then clean poster rails on the charcoal-navy canvas. The fanned/
+/// tilted poster treatment from the key art is used only for the
+/// phone/tablet-portrait featured row and the no-provider empty
+/// state, where nothing has to be D-pad navigated card-by-card;
+/// normal rails stay clean for TV.
+///
+/// Data and navigation are unchanged: same providers, same routes,
+/// same callbacks. The old install-extension tutorial dialog is gone
+/// — first run is the auto-download popup's job (see
+/// [onFirstRunSetup]).
 class HomeScreen extends ConsumerStatefulWidget {
-  const HomeScreen({super.key});
+  /// First-run setup hook.
+  ///
+  /// TODO(coordinator): wire the first-run auto-setup here —
+  /// `lib/features/first_run/first_run.dart` documents the exact
+  /// integration: post-frame
+  /// `ref.read(firstRunSetupProvider.notifier).checkAndStart()` plus
+  /// `FirstRunSetupOverlay` stacked over the home body (or
+  /// `showFirstRunSetupIfNeeded`). This callback is called once,
+  /// post-frame, when home first mounts, and is the natural trigger
+  /// point. The old step-by-step install tutorial that used to live
+  /// in this file was removed for 3.0 and must not come back; the
+  /// no-provider state below only offers Select Provider /
+  /// Extensions actions.
+  final VoidCallback? onFirstRunSetup;
+
+  const HomeScreen({super.key, this.onFirstRunSetup});
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -65,14 +95,10 @@ class _NoScrollbarBehavior extends ScrollBehavior {
 class _HomeScreenState extends ConsumerState<HomeScreen>
     with AutomaticKeepAliveClientMixin {
   final ScrollController _scrollController = ScrollController();
-  final ValueNotifier<double> _appBarOpacityNotifier = ValueNotifier<double>(0);
+  final ValueNotifier<double> _topBarOpacity = ValueNotifier<double>(0);
   final ValueNotifier<bool> _showBottomFade = ValueNotifier(false);
-  final FocusNode _firstActionFocusNode = FocusNode();
-  bool _isShowingExtensionGuide = false;
-
-  /// Carousel controller exposed by ExploreCarousel via [onControllerReady].
-  /// Used by DashboardHeaderBar arrows.
-  HeroCarouselController? _carouselController;
+  final FocusNode _searchFocusNode = FocusNode();
+  final GlobalKey<_HomeHeroState> _heroKey = GlobalKey<_HomeHeroState>();
 
   @override
   bool get wantKeepAlive => true;
@@ -82,7 +108,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     super.initState();
     _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(_showExtensionSetupGuide(firstLaunch: true));
+      if (mounted) widget.onFirstRunSetup?.call();
     });
   }
 
@@ -94,7 +120,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void _onScroll() {
     if (!_scrollController.hasClients) return;
 
-    // Track gradient edge hint visibility — fades away near the bottom.
     final maxScroll = _scrollController.position.maxScrollExtent;
     final currentScroll = _scrollController.offset;
     final showFade = maxScroll > 0 && currentScroll < maxScroll - 10;
@@ -102,14 +127,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       _showBottomFade.value = showFade;
     }
 
-    // On widescreen there is no mobile AppBar (opacity notifier).
-    // Skip all work to avoid per-frame overhead that
-    // can stall the rendering pipeline during bounce / direction-change.
+    // Widescreen has no overlay top bar; skip the per-frame work.
     if (_isWidescreenForScroll()) return;
 
-    final opacity = (_scrollController.offset * 0.8 / 300).clamp(0.0, 1.0);
-    if (opacity != _appBarOpacityNotifier.value) {
-      _appBarOpacityNotifier.value = opacity;
+    // The phone top bar starts transparent over the hero art and
+    // fades its canvas backdrop in as the hero scrolls away. Alpha
+    // on a Container fill, never an Opacity widget (saveLayer).
+    final opacity = ((currentScroll - 120) / 220).clamp(0.0, 1.0);
+    if (opacity != _topBarOpacity.value) {
+      _topBarOpacity.value = opacity;
     }
   }
 
@@ -117,189 +143,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void dispose() {
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
-    _appBarOpacityNotifier.dispose();
+    _topBarOpacity.dispose();
     _showBottomFade.dispose();
-    _firstActionFocusNode.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
   }
 
-  Future<void> _showExtensionSetupGuide({bool firstLaunch = false}) async {
-    if (!mounted || _isShowingExtensionGuide) return;
-    _isShowingExtensionGuide = true;
-    final homeContext = context;
-    final l10n = AppLocalizations.of(homeContext)!;
-    try {
-      try {
-        if (firstLaunch) {
-          if (!await HomeOnboardingState.claimExtensionGuideForFirstLaunch()) {
-            return;
-          }
-        } else {
-          await HomeOnboardingState.markExtensionGuideSeen();
-        }
-      } catch (_) {
-        // If preference storage is unavailable, keep the guide usable rather
-        // than blocking a new viewer from learning the setup flow.
-      }
-
-      if (!homeContext.mounted) return;
-      await showDialog<void>(
-        context: homeContext,
-        builder: (dialogContext) => AlertDialog(
-          scrollable: true,
-          icon: Icon(
-            Icons.auto_awesome_rounded,
-            color: Theme.of(dialogContext).colorScheme.primary,
-          ),
-          title: Text(
-            l10n.extensionSetupWelcomeTitle,
-            textAlign: TextAlign.center,
-          ),
-          content: SizedBox(
-            width: 440,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  l10n.extensionSetupWelcomeBody,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(dialogContext).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(dialogContext).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                _buildExtensionGuideStep(
-                  dialogContext,
-                  number: 1,
-                  icon: Icons.extension_rounded,
-                  title: l10n.goToExtensions,
-                  body: l10n.tapExtensionIcon,
-                ),
-                _buildExtensionGuideStep(
-                  dialogContext,
-                  number: 2,
-                  icon: Icons.add_link_rounded,
-                  title: l10n.addRepository,
-                  body: l10n.addRepoDescription,
-                ),
-                _buildExtensionGuideStep(
-                  dialogContext,
-                  number: 3,
-                  icon: Icons.download_rounded,
-                  title: l10n.browseRepositories,
-                  body: l10n.browseRepositoriesToInstall,
-                ),
-                _buildExtensionGuideStep(
-                  dialogContext,
-                  number: 4,
-                  icon: Icons.check_circle_outline_rounded,
-                  title: l10n.selectProvider,
-                  body: l10n.selectProviderToStart,
-                ),
-                const SizedBox(height: 4),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Theme.of(dialogContext)
-                        .colorScheme
-                        .surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.shield_outlined,
-                        size: 19,
-                        color: Theme.of(dialogContext).colorScheme.primary,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          l10n.extensionSetupSafetyNote,
-                          style: Theme.of(dialogContext).textTheme.bodySmall,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: Text(l10n.later),
-            ),
-            FilledButton.icon(
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-                if (homeContext.mounted) {
-                  const ExtensionsRoute().push<void>(homeContext);
-                }
-              },
-              icon: const Icon(Icons.arrow_forward_rounded),
-              label: Text(l10n.extensionSetupAction),
-            ),
-          ],
-        ),
-      );
-    } finally {
-      _isShowingExtensionGuide = false;
-    }
-  }
-
-  Widget _buildExtensionGuideStep(
-    BuildContext context, {
-    required int number,
-    required IconData icon,
-    required String title,
-    required String body,
-  }) {
-    final colors = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: colors.primaryContainer,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: colors.onPrimaryContainer, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 1),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '$number. $title',
-                    style: Theme.of(context).textTheme.titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    body,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                      height: 1.35,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+  /// Hero items: Trending first (as before), else the first section.
+  List<MultimediaItem> _heroItems(HomeState state) {
+    if (state is! HomeSuccess || state.data.isEmpty) return const [];
+    final trending = state.data['Trending'];
+    final source = (trending != null && trending.isNotEmpty)
+        ? trending
+        : state.data.values.first;
+    return source.take(7).toList();
   }
 
   @override
@@ -311,221 +168,289 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final generalSettings = ref.watch(generalSettingsProvider);
     final l10n = AppLocalizations.of(context)!;
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final overlayStyle = isDark
-        ? SystemUiOverlayStyle.light
-        : SystemUiOverlayStyle.dark;
-
     final profile = ref.watch(deviceProfileProvider).asData?.value;
-    // Use profile?.isLargeScreen so this matches AppScaffold's sidebar
-    // decision even when the HomeScreen's context width is narrowed
-    // by the sidebar (e.g. iPad portrait). A television needs no clause of
-    // its own: isLargeScreen already ORs in DeviceProfile.isTv, and 960 dp
-    // clears the tablet breakpoint regardless.
+    // Matches AppScaffold's sidebar decision even when this context's
+    // width is narrowed by the sidebar. A television needs no clause
+    // of its own: isLargeScreen already ORs in DeviceProfile.isTv.
     final isWidescreen =
         profile?.isLargeScreen == true || context.isTabletOrLarger;
+    final isTv = profile?.isTv == true;
 
-    // On widescreen: no AppBar, no FAB — we use the DashboardHeaderBar instead.
-    // The header lives outside the scroll view in a plain Column so there is
-    // no SliverPersistentHeader / pinned-header interaction with scroll
-    // physics (which was causing scroll-direction-change jitter on iPad).
+    // Glass quality is decided here, from the device profile: real
+    // backdrop blur on capable phones/tablets/desktops, fake glass
+    // (translucent fill + hairline, no saveLayer) on TV and low-end.
+    // While the profile is still loading, default to fake — swapping
+    // fake->real once is invisible, the reverse would pop.
+    final glassQuality = (profile == null || isTv || profile.isLowEnd)
+        ? GlassQuality.fake
+        : GlassQuality.real;
+
+    final heroItems = _heroItems(homeDataAsync);
+    final hasHero = heroItems.length > 1;
+
+    final Widget scaffold;
     if (isWidescreen) {
-      return Scaffold(
-        extendBodyBehindAppBar: false,
+      // Fixed glass header above the scroll view: branding left,
+      // search capsule + provider pill right, hero arrows. Search
+      // stays reachable however far the rails are scrolled.
+      scaffold = Scaffold(
         backgroundColor: Colors.transparent,
         body: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: DashboardHeaderBar(
-                searchFocusNode: _firstActionFocusNode,
-                onShowProviderSelector: () =>
-                    _showProviderSelector(context, ref),
-                onPrevious: _carouselController != null
-                    ? () => _carouselController!.previousPage()
-                    : null,
-                onNext: _carouselController != null
-                    ? () => _carouselController!.nextPage()
-                    : null,
-              ),
+            DashboardHeaderBar(
+              searchFocusNode: _searchFocusNode,
+              onShowProviderSelector: () => _showProviderSelector(context),
+              onPrevious: hasHero
+                  ? () => _heroKey.currentState?.previous()
+                  : null,
+              onNext: hasHero ? () => _heroKey.currentState?.next() : null,
             ),
             Expanded(
               child: _buildBody(
                 context,
                 homeDataAsync,
+                heroItems,
                 history,
                 generalSettings.watchHistoryEnabled,
                 syncedProgressAsync,
                 isWidescreen: true,
+                isTv: isTv,
+                animateArtwork: glassQuality == GlassQuality.real,
               ),
+            ),
+          ],
+        ),
+      );
+    } else {
+      // Phone: hero art runs full-bleed under a transparent top bar
+      // (branding + glass pills, poster position). The bar gains a
+      // canvas backdrop as the hero scrolls away, so search/provider
+      // never leave the screen.
+      scaffold = Scaffold(
+        extendBodyBehindAppBar: true,
+        backgroundColor: Colors.transparent,
+        body: Stack(
+          children: [
+            _buildBody(
+              context,
+              homeDataAsync,
+              heroItems,
+              history,
+              generalSettings.watchHistoryEnabled,
+              syncedProgressAsync,
+              isWidescreen: false,
+              isTv: false,
+              animateArtwork: glassQuality == GlassQuality.real,
+            ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: _buildPhoneTopBar(context, l10n),
             ),
           ],
         ),
       );
     }
 
-    // Mobile layout: existing AppBar + FAB
-    return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: AppBar(
-        systemOverlayStyle: overlayStyle,
-        forceMaterialTransparency: true,
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        flexibleSpace: ValueListenableBuilder<double>(
-          valueListenable: _appBarOpacityNotifier,
-          // Apply the fade via the color's alpha channel rather than an
-          // Opacity widget. Opacity forces a saveLayer() every frame for as
-          // long as the AppBar is in the tree (even at opacity 1.0), which
-          // shows up on the perf overlay as a constant raster cost. Alpha
-          // blending on a Container fill costs ~0.
-          builder: (context, opacity, _) => Container(
-            color: Theme.of(context).scaffoldBackgroundColor
-                .withValues(alpha: opacity),
+    return GlassQualityScope(quality: glassQuality, child: scaffold);
+  }
+
+  Widget _buildPhoneTopBar(BuildContext context, AppLocalizations l10n) {
+    final theme = Theme.of(context);
+    final topInset = MediaQuery.paddingOf(context).top;
+    return ValueListenableBuilder<double>(
+      valueListenable: _topBarOpacity,
+      builder: (context, opacity, child) {
+        return Container(
+          padding: EdgeInsets.fromLTRB(
+            YumeDesign.pageInset,
+            topInset + 10,
+            YumeDesign.pageInset,
+            10,
           ),
-        ),
-        title: Text(l10n.appTitle),
-        actions: [
-          // 1. Search Action Button — glass circle.
-          Padding(
-            padding: const EdgeInsets.only(right: LayoutConstants.spacingSm),
-            child: CardsWrapper(
-              focusNode: _firstActionFocusNode,
-              onTap: () {
-                unawaited(
-                  showSearch<void>(
-                    context: context,
-                    delegate: HomeSearchDelegate(),
-                    useRootNavigator: false,
-                    maintainState: true,
+          decoration: BoxDecoration(
+            color: theme.scaffoldBackgroundColor.withValues(
+              alpha: opacity * 0.92,
+            ),
+            border: Border(
+              bottom: BorderSide(
+                color: Colors.white.withValues(alpha: opacity * 0.08),
+                width: 1,
+              ),
+            ),
+          ),
+          child: child,
+        );
+      },
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              l10n.appTitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: YumeDesign.brandSize,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.5,
+                color: theme.colorScheme.onSurface,
+                height: 1.1,
+                shadows: const [
+                  Shadow(
+                    color: Colors.black54,
+                    blurRadius: 8,
+                    offset: Offset(0, 1),
                   ),
-                );
-              },
-              borderRadius: BorderRadius.circular(50),
-              child: Container(
-                width: 36,
-                height: 36,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Theme.of(context).colorScheme.onSurface
-                      .withValues(alpha: 0.08),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.14),
-                    width: 1,
-                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          // Glass search circle (poster top-right).
+          CardsWrapper(
+            focusNode: _searchFocusNode,
+            onTap: () {
+              unawaited(
+                showSearch<void>(
+                  context: context,
+                  delegate: HomeSearchDelegate(),
+                  useRootNavigator: false,
+                  maintainState: true,
                 ),
+              );
+            },
+            borderRadius: YumeDesign.pillRadius,
+            child: GlassSurface(
+              borderRadius: YumeDesign.pillRadius,
+              sigma: YumeDesign.glassSigmaSmall,
+              shadow: false,
+              fill: Colors.white.withValues(alpha: 0.12),
+              fakeFill: YumeDesign.fakeGlassFill,
+              borderColor: Colors.white.withValues(alpha: 0.22),
+              child: SizedBox(
+                width: 42,
+                height: 42,
                 child: Icon(
-                  Icons.search,
-                  color: Theme.of(context).colorScheme.onSurface,
-                  size: 18,
+                  Icons.search_rounded,
+                  size: 20,
+                  color: theme.colorScheme.onSurface,
                 ),
               ),
             ),
           ),
+          const SizedBox(width: 10),
+          _buildProviderPill(context, l10n),
+        ],
+      ),
+    );
+  }
 
-          // 2. Provider / Extension Pill Selector (after Search button, using matching search button design)
-          Consumer(
-            builder: (context, ref, _) {
-              final activeProvider = ref.watch(activeProviderProvider);
-              final isDebug = activeProvider?.isDebug ?? false;
-              return Padding(
-                padding: const EdgeInsets.only(
-                  right: LayoutConstants.spacingMd,
+  /// Glass provider pill: extension icon + active provider name.
+  Widget _buildProviderPill(BuildContext context, AppLocalizations l10n) {
+    final theme = Theme.of(context);
+    return Consumer(
+      builder: (context, ref, _) {
+        final activeProvider = ref.watch(activeProviderProvider);
+        final isDebug = activeProvider?.isDebug ?? false;
+        return CardsWrapper(
+          scaleFactor: 1.02,
+          onTap: () => _showProviderSelector(context),
+          borderRadius: YumeDesign.pillRadius,
+          child: GlassSurface(
+            borderRadius: YumeDesign.pillRadius,
+            sigma: YumeDesign.glassSigmaSmall,
+            shadow: false,
+            fill: Colors.white.withValues(alpha: 0.12),
+            fakeFill: YumeDesign.fakeGlassFill,
+            borderColor: Colors.white.withValues(alpha: 0.22),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.extension_rounded,
+                  color: theme.colorScheme.onSurface,
+                  size: 17,
                 ),
-                child: CardsWrapper(
-                  onTap: () => _showProviderSelector(context, ref),
-                  borderRadius: BorderRadius.circular(50),
-                  child: Container(
-                    height: 36,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.onSurface
-                          .withValues(alpha: 0.08),
-                      borderRadius: YumeDesign.pillRadius,
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.14),
-                        width: 1,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.extension,
-                          color: Theme.of(context).colorScheme.onSurface,
-                          size: 16,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          activeProvider?.name ?? l10n.none,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.onSurface,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        if (isDebug) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: YumeDesign.textMuted,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              l10n.debug,
-                              style: const TextStyle(
-                                fontSize: 10,
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
+                const SizedBox(width: 7),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 130),
+                  child: Text(
+                    activeProvider?.name ?? l10n.none,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: theme.colorScheme.onSurface,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
-              );
-            },
+                if (isDebug) ...[
+                  const SizedBox(width: 7),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: YumeDesign.textMuted,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      l10n.debug,
+                      style: const TextStyle(
+                        fontSize: 9,
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
-        ],
-      ),
-      body: _buildBody(
-        context,
-        homeDataAsync,
-        history,
-        generalSettings.watchHistoryEnabled,
-        syncedProgressAsync,
-      ),
+        );
+      },
     );
   }
 
   Widget _buildBody(
     BuildContext context,
     HomeState state,
+    List<MultimediaItem> heroItems,
     List<dynamic> history,
     bool watchHistoryEnabled,
     AsyncValue<List<SyncProgressItem>> syncedProgressAsync, {
-    bool isWidescreen = false,
+    required bool isWidescreen,
+    required bool isTv,
+    required bool animateArtwork,
   }) {
     final l10n = AppLocalizations.of(context)!;
     final isResolving = ref.watch(providerResolutionLoadingProvider);
+    // Phone content clears the overlay top bar when there is no hero
+    // art to run underneath it.
+    final topClearance = isWidescreen
+        ? 0.0
+        : MediaQuery.paddingOf(context).top + 68;
 
     if (isResolving) {
-      return Center(
-        child: AppLoadingIndicator(
-          color: Theme.of(context).colorScheme.primary,
+      return Padding(
+        padding: EdgeInsets.only(top: topClearance),
+        child: Center(
+          child: AppLoadingIndicator(
+            color: Theme.of(context).colorScheme.primary,
+          ),
         ),
       );
     }
 
     if (ref.watch(activeProviderProvider) == null) {
-      return _buildNoProviderState(context, l10n, isWidescreen: isWidescreen);
+      return Padding(
+        padding: EdgeInsets.only(top: topClearance),
+        child: _buildNoProviderState(context, l10n, isWidescreen: isWidescreen),
+      );
     }
 
     return switch (state) {
@@ -533,48 +458,43 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         CustomScrollView(
           controller: _scrollController,
           slivers: [
-            SliverToBoxAdapter(child: _buildCarouselShimmer(context)),
+            SliverToBoxAdapter(
+              child: _buildHeroShimmer(context, isWidescreen: isWidescreen),
+            ),
             SliverToBoxAdapter(child: _buildListShimmer(context)),
             SliverToBoxAdapter(child: _buildListShimmer(context)),
             SliverToBoxAdapter(child: _buildListShimmer(context)),
           ],
         ),
       ),
-      HomeNoProvider() => _buildNoProviderState(
-        context,
-        l10n,
-        isWidescreen: isWidescreen,
+      HomeNoProvider() => Padding(
+        padding: EdgeInsets.only(top: topClearance),
+        child: _buildNoProviderState(context, l10n, isWidescreen: isWidescreen),
       ),
-      HomeOffline() => _buildErrorState(context, l10n.noInternetError, ref),
-      HomeError(:final message) => _buildErrorState(context, message, ref),
+      HomeOffline() => Padding(
+        padding: EdgeInsets.only(top: topClearance),
+        child: _buildErrorState(context, l10n.noInternetError),
+      ),
+      HomeError(:final message) => Padding(
+        padding: EdgeInsets.only(top: topClearance),
+        child: _buildErrorState(context, message),
+      ),
       HomeSuccess(:final data) => _withGradientEdgeHint(
         RefreshIndicator(
           onRefresh: () async => ref.read(homeDataProvider.notifier).fetch(),
           child: CustomScrollView(
             controller: _scrollController,
             slivers: [
-              if (data.containsKey('Trending'))
+              if (heroItems.isNotEmpty)
                 SliverToBoxAdapter(
-                  child: ExploreCarousel(
-                    movies: data['Trending']!.take(7).toList(),
+                  child: _HomeHero(
+                    key: _heroKey,
+                    items: heroItems,
                     scrollController: _scrollController,
-                    onNavigateUp: () => _firstActionFocusNode.requestFocus(),
-                    onControllerReady: (c) =>
-                        setState(() => _carouselController = c),
-                    onTap: (item) {
-                      DetailsRoute($extra: DetailsRouteExtra(item: item))
-                          .push<void>(context);
-                    },
-                  ),
-                )
-              else if (data.isNotEmpty)
-                SliverToBoxAdapter(
-                  child: ExploreCarousel(
-                    movies: data.values.first.take(7).toList(),
-                    scrollController: _scrollController,
-                    onNavigateUp: () => _firstActionFocusNode.requestFocus(),
-                    onControllerReady: (c) =>
-                        setState(() => _carouselController = c),
+                    isLarge: isWidescreen,
+                    autofocus: isTv,
+                    animateArtwork: animateArtwork,
+                    onNavigateUp: () => _searchFocusNode.requestFocus(),
                     onTap: (item) {
                       DetailsRoute($extra: DetailsRouteExtra(item: item))
                           .push<void>(context);
@@ -582,12 +502,47 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   ),
                 )
               else if (!isWidescreen)
-                // No carousel — add top padding so content below doesn't
-                // overlap with the transparent app bar (mobile only).
-                SliverPadding(
-                  padding: EdgeInsets.only(
-                    top: MediaQuery.of(context).padding.top + kToolbarHeight,
-                  ),
+                SliverPadding(padding: EdgeInsets.only(top: topClearance)),
+
+              // Trending: fanned featured row on phone/tablet portrait
+              // (poster), clean rail on widescreen/TV where D-pad
+              // traversal must stay a straight line.
+              if (data['Trending']?.isNotEmpty == true)
+                SliverToBoxAdapter(
+                  child: isWidescreen
+                      ? MediaHorizontalList(
+                          title: 'Trending',
+                          mediaList: data['Trending']!,
+                          category: ViewAllCategory.providerContent,
+                          showViewAll: true,
+                          heroTagPrefix: 'home',
+                          onTap: (item) {
+                            DetailsRoute($extra: DetailsRouteExtra(item: item))
+                                .push<void>(context);
+                          },
+                        )
+                      : _FeaturedFan(
+                          title: 'Trending',
+                          items: data['Trending']!,
+                          onTap: (item) {
+                            DetailsRoute($extra: DetailsRouteExtra(item: item))
+                                .push<void>(context);
+                          },
+                          onViewAll: () {
+                            ViewAllRoute(
+                              $extra: ViewAllRouteExtra(
+                                title: 'Trending',
+                                initialMediaList: data['Trending']!,
+                                category: ViewAllCategory.providerContent,
+                                onTap: (item) {
+                                  DetailsRoute(
+                                    $extra: DetailsRouteExtra(item: item),
+                                  ).push<void>(context);
+                                },
+                              ),
+                            ).push<void>(context);
+                          },
+                        ),
                 ),
 
               if (watchHistoryEnabled && history.isNotEmpty)
@@ -604,7 +559,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     title: 'Synced from Trakt',
                     items: syncedProgressAsync.asData!.value,
                     onItemTap: (item) {
-                      // Pre-fill search query and navigate to Search tab
                       ref.read(searchQueryProvider.notifier).set(item.title);
                       const SearchRoute().go(context);
                     },
@@ -637,7 +591,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 ),
               ),
 
-              const SliverPadding(padding: EdgeInsets.only(bottom: 100)),
+              const SliverPadding(padding: EdgeInsets.only(bottom: 110)),
             ],
           ),
         ),
@@ -656,7 +610,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           bottom: 0,
           left: 0,
           right: 0,
-          height: 48, // Taller height for smoother blend
+          height: 48,
           child: ValueListenableBuilder<bool>(
             valueListenable: _showBottomFade,
             builder: (context, show, _) {
@@ -687,68 +641,83 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
   }
 
+  /// No-provider empty state. No install tutorial (3.0 first run is
+  /// the auto-download popup); just the fanned glass placeholder
+  /// cards from the key art and the two real actions.
   Widget _buildNoProviderState(
     BuildContext context,
     AppLocalizations l10n, {
     bool isWidescreen = false,
   }) {
+    final theme = Theme.of(context);
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.extension_off_rounded,
-            size: 64,
-            color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.5),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            l10n.selectProviderToStart,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          if (isWidescreen) ...[
-            const SizedBox(height: 8),
-            FilledButton.icon(
-              onPressed: () => _showProviderSelector(context, ref),
-              icon: const Icon(Icons.extension_rounded),
-              label: const Text('Select Provider'),
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 14,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(
-                    LayoutConstants.radiusPill,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const _FannedGlassPlaceholders(),
+            const SizedBox(height: 28),
+            Text(
+              l10n.selectProviderToStart,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.headlineMedium,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              isWidescreen ? l10n.selectProvider : l10n.tapExtensionIcon,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 24),
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              alignment: WrapAlignment.center,
+              children: [
+                FilledButton.icon(
+                  autofocus: isWidescreen,
+                  onPressed: () => _showProviderSelector(context),
+                  icon: const Icon(Icons.extension_rounded),
+                  label: Text(l10n.selectProvider),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 14,
+                    ),
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: YumeDesign.pillRadius,
+                    ),
                   ),
                 ),
-              ),
+                OutlinedButton.icon(
+                  onPressed: () => const ExtensionsRoute().push<void>(context),
+                  icon: const Icon(Icons.extension_rounded),
+                  label: Text(l10n.extensionSetupAction),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 14,
+                    ),
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: YumeDesign.pillRadius,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ] else
-            Text(l10n.tapExtensionIcon),
-          const SizedBox(height: 20),
-          FilledButton.icon(
-            onPressed: () => const ExtensionsRoute().push<void>(context),
-            icon: const Icon(Icons.extension_rounded),
-            label: Text(l10n.extensionSetupAction),
-          ),
-          TextButton.icon(
-            onPressed: () => unawaited(_showExtensionSetupGuide()),
-            icon: const Icon(Icons.help_outline_rounded),
-            label: Text(l10n.extensionSetupHelpLink),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildErrorState(BuildContext context, String error, WidgetRef ref) {
+  Widget _buildErrorState(BuildContext context, String error) {
     final l10n = AppLocalizations.of(context)!;
     final bool isOffline = error == l10n.noInternetError;
 
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24.0),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -780,7 +749,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
                 ),
                 child: SelectableText(
                   l10n.errorDetails(error),
@@ -824,7 +793,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
   }
 
-  void _showProviderSelector(BuildContext context, WidgetRef ref) {
+  void _showProviderSelector(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final extManager = ref.read(extensionManagerProvider.notifier);
     final activeProvider = ref.read(activeProviderProvider);
@@ -881,92 +850,66 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
   }
 
-  Widget _buildCarouselShimmer(BuildContext context) {
+  Widget _buildHeroShimmer(BuildContext context, {required bool isWidescreen}) {
     final size = MediaQuery.sizeOf(context);
-    final heroHeight = size.height * 0.60;
-    final isDesktop =
-        size.width > LayoutConstants.exploreCarouselDesktopBreakpoint;
-
-    if (isDesktop) {
+    final heroHeight = _heroHeight(size, isLarge: isWidescreen);
+    if (isWidescreen) {
       return Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: LayoutConstants.dashboardContentPadding,
-          vertical: LayoutConstants.spacingSm,
+        padding: const EdgeInsets.fromLTRB(
+          LayoutConstants.dashboardContentPadding,
+          4,
+          LayoutConstants.dashboardContentPadding,
+          0,
         ),
-        child: SizedBox(
-          height: heroHeight,
-          width: double.infinity,
-          child: ShimmerPlaceholder(borderRadius: 22),
-        ),
-      );
-    } else {
-      return SizedBox(
-        height: heroHeight,
-        width: double.infinity,
-        child: ShimmerPlaceholder.rectangular(
+        child: ShimmerPlaceholder(
           width: double.infinity,
           height: heroHeight,
-          borderRadius: 0,
+          borderRadius: YumeDesign.radiusPanel,
         ),
       );
     }
+    return ShimmerPlaceholder.rectangular(
+      width: double.infinity,
+      height: heroHeight,
+      borderRadius: 0,
+    );
   }
 
   Widget _buildListShimmer(BuildContext context) {
     final isDesktop = context.isDesktop;
     final cardWidth = isDesktop ? 200.0 : 130.0;
     final imageHeight = cardWidth / (2 / 3);
-    final listHeight = imageHeight + 40.0;
+    final inset = isDesktop
+        ? LayoutConstants.dashboardContentPadding
+        : YumeDesign.pageInset;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Title Placeholder
         Padding(
           padding: EdgeInsets.fromLTRB(
-            isDesktop
-                ? LayoutConstants.dashboardContentPadding
-                : LayoutConstants.spacingMd,
-            LayoutConstants.spacingLg,
-            isDesktop
-                ? LayoutConstants.dashboardContentPadding
-                : LayoutConstants.spacingMd,
-            LayoutConstants.spacingSm,
+            inset,
+            YumeDesign.sectionGap,
+            inset,
+            YumeDesign.space6,
           ),
           child: ShimmerPlaceholder.rectangular(
-            width: 150,
-            height: 24,
-            borderRadius: 4,
+            width: 170,
+            height: 26,
+            borderRadius: 6,
           ),
         ),
-        const SizedBox(height: LayoutConstants.spacingMd),
-        // List Placeholder
         SizedBox(
-          height: listHeight,
+          height: imageHeight,
           child: ListView.separated(
-            padding: EdgeInsets.symmetric(
-              horizontal: isDesktop
-                  ? LayoutConstants.dashboardContentPadding
-                  : LayoutConstants.spacingMd,
-            ),
+            padding: EdgeInsets.symmetric(horizontal: inset),
             scrollDirection: Axis.horizontal,
-            itemCount: 10,
-            separatorBuilder: (_, _) => SizedBox(
-              width: isDesktop
-                  ? LayoutConstants.spacingLg
-                  : LayoutConstants.spacingSm,
-            ),
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: 8,
+            separatorBuilder: (_, _) =>
+                SizedBox(width: isDesktop ? 16 : YumeDesign.railGap),
             itemBuilder: (context, index) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ShimmerPlaceholder.rectangular(
-                    width: cardWidth,
-                    height: imageHeight,
-                    borderRadius: 22,
-                  ),
-                ],
-              );
+              return ShimmerPlaceholder(width: cardWidth, height: imageHeight);
             },
           ),
         ),
@@ -975,9 +918,736 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 }
 
-/// Opens the provider picker. Public only so a widget test can drive the
-/// dialog through a pop mid-transition; [_HomeScreenState] is the caller
-/// that matters and resolves the provider list first.
+/// Hero height per form factor. Phone portrait gets the poster's
+/// tall full-bleed art; landscape and TV keep enough of the first
+/// rail in view to invite scrolling/D-pad down.
+double _heroHeight(Size size, {required bool isLarge}) {
+  if (isLarge) return (size.height * 0.64).clamp(320.0, 600.0);
+  if (size.width > size.height) {
+    // Phone landscape: the hero is the screen, title over art.
+    return (size.height * 0.96).clamp(300.0, 440.0);
+  }
+  return (size.height * 0.64).clamp(460.0, 680.0);
+}
+
+// ── Hero carousel ─────────────────────────────────────────────────────
+
+class _HeroUpIntent extends Intent {
+  const _HeroUpIntent();
+}
+
+class _HeroPrevIntent extends Intent {
+  const _HeroPrevIntent();
+}
+
+class _HeroNextIntent extends Intent {
+  const _HeroNextIntent();
+}
+
+/// Full-bleed hero carousel (poster): backdrop art with left/bottom/
+/// top scrims, display title + glass meta badges grouped left,
+/// animated dots, subtle Ken Burns drift and crossfade between
+/// slides.
+///
+/// Motion/perf rules: the Ken Burns scale runs only on capable
+/// devices ([animateArtwork], i.e. real-glass quality) and never
+/// under reduce-motion; auto-advance pauses while the hero is
+/// D-pad focused, hovered, being touched, scrolled off screen, or
+/// the app is backgrounded. One focus stop for the whole hero:
+/// Left/Right change slide, Up goes to search, Select opens details.
+class _HomeHero extends StatefulWidget {
+  final List<MultimediaItem> items;
+  final ScrollController scrollController;
+  final bool isLarge;
+  final bool autofocus;
+  final bool animateArtwork;
+  final VoidCallback onNavigateUp;
+  final void Function(MultimediaItem item) onTap;
+
+  const _HomeHero({
+    super.key,
+    required this.items,
+    required this.scrollController,
+    required this.isLarge,
+    required this.autofocus,
+    required this.animateArtwork,
+    required this.onNavigateUp,
+    required this.onTap,
+  });
+
+  @override
+  State<_HomeHero> createState() => _HomeHeroState();
+}
+
+class _HomeHeroState extends State<_HomeHero>
+    with TickerProviderStateMixin, WidgetsBindingObserver {
+  int _index = 0;
+  int? _previousIndex;
+  bool _focused = false;
+  bool _hovered = false;
+  bool _pointerDown = false;
+  bool _visible = true;
+  bool _resumed = true;
+  Timer? _timer;
+
+  late final AnimationController _crossfade = AnimationController(
+    vsync: this,
+    duration: YumeDesign.heroCrossfadeDuration,
+  );
+  late final AnimationController _kenBurns = AnimationController(
+    vsync: this,
+    duration: YumeDesign.heroHoldDuration,
+  );
+
+  bool get _reduceMotion =>
+      MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
+  bool get _canAutoAdvance =>
+      widget.items.length > 1 &&
+      !_focused &&
+      !_hovered &&
+      !_pointerDown &&
+      _visible &&
+      _resumed &&
+      !_reduceMotion;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.scrollController.addListener(_onParentScroll);
+    _crossfade.addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted) {
+        setState(() => _previousIndex = null);
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncAutoAdvance());
+  }
+
+  @override
+  void didUpdateWidget(covariant _HomeHero oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_index >= widget.items.length) {
+      _index = widget.items.isEmpty ? 0 : widget.items.length - 1;
+      _previousIndex = null;
+    }
+    if (oldWidget.items.length != widget.items.length) {
+      _syncAutoAdvance();
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    widget.scrollController.removeListener(_onParentScroll);
+    WidgetsBinding.instance.removeObserver(this);
+    _crossfade.dispose();
+    _kenBurns.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (resumed != _resumed) {
+      _resumed = resumed;
+      _syncAutoAdvance();
+    }
+  }
+
+  void _onParentScroll() {
+    if (!widget.scrollController.hasClients) return;
+    final height = _heroHeight(
+      MediaQuery.sizeOf(context),
+      isLarge: widget.isLarge,
+    );
+    final visible = widget.scrollController.offset < height * 0.65;
+    if (visible != _visible) {
+      _visible = visible;
+      _syncAutoAdvance();
+    }
+  }
+
+  /// (Re)arms the auto-advance timer and the Ken Burns drift, or
+  /// parks both when any pause condition holds.
+  void _syncAutoAdvance() {
+    _timer?.cancel();
+    _timer = null;
+    if (!_canAutoAdvance) {
+      _kenBurns.stop();
+      return;
+    }
+    _timer = Timer(YumeDesign.heroHoldDuration, next);
+    if (widget.animateArtwork) {
+      if (_kenBurns.status != AnimationStatus.forward) {
+        _kenBurns.forward();
+      }
+    }
+  }
+
+  void _goTo(int index) {
+    if (widget.items.length <= 1 || index == _index || !mounted) return;
+    setState(() {
+      _previousIndex = _index;
+      _index = index;
+    });
+    if (_reduceMotion) {
+      _previousIndex = null;
+      _crossfade.value = 1;
+    } else {
+      _crossfade.forward(from: 0);
+    }
+    _kenBurns.reset();
+    _syncAutoAdvance();
+  }
+
+  void next() {
+    if (widget.items.isEmpty) return;
+    _goTo((_index + 1) % widget.items.length);
+  }
+
+  void previous() {
+    if (widget.items.isEmpty) return;
+    _goTo((_index - 1 + widget.items.length) % widget.items.length);
+  }
+
+  void _activate() {
+    if (widget.items.isEmpty) return;
+    widget.onTap(widget.items[_index]);
+  }
+
+  String _typeLabel(MultimediaItem item, AppLocalizations l10n) {
+    return switch (item.contentType) {
+      MultimediaContentType.movie => l10n.movies,
+      MultimediaContentType.series => l10n.series,
+      MultimediaContentType.anime => l10n.anime,
+      MultimediaContentType.livestream => l10n.liveStreams,
+      MultimediaContentType.other => l10n.movies,
+    }.toUpperCase();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.items.isEmpty) return const SizedBox.shrink();
+    final size = MediaQuery.sizeOf(context);
+    final height = _heroHeight(size, isLarge: widget.isLarge);
+    final inset = widget.isLarge
+        ? LayoutConstants.dashboardContentPadding
+        : YumeDesign.pageInset;
+    final item = widget.items[_index];
+
+    final hero = SizedBox(
+      height: height,
+      width: double.infinity,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Artwork: previous slide fading/scaling out under the
+          // current one fading in. RepaintBoundary so the crossfade
+          // never repaints the rails below.
+          RepaintBoundary(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (_previousIndex != null)
+                  AnimatedBuilder(
+                    animation: _crossfade,
+                    builder: (context, _) {
+                      final t = YumeDesign.curveEmphasized.transform(
+                        _crossfade.value,
+                      );
+                      return Opacity(
+                        opacity: 1 - t,
+                        child: Transform.scale(
+                          scale: 1 + 0.03 * t,
+                          child: _artwork(
+                            context,
+                            widget.items[_previousIndex!],
+                            height,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                AnimatedBuilder(
+                  animation: Listenable.merge([_crossfade, _kenBurns]),
+                  builder: (context, _) {
+                    final t = _previousIndex == null
+                        ? 1.0
+                        : YumeDesign.curveEmphasized.transform(
+                            _crossfade.value,
+                          );
+                    // Ken Burns: 1.0 -> 1.07 across the hold. A
+                    // Transform on the image only; no blur, no layout.
+                    final drift = widget.animateArtwork && !_reduceMotion
+                        ? 1.0 + 0.07 * _kenBurns.value
+                        : 1.0;
+                    return Opacity(
+                      opacity: t,
+                      child: Transform.scale(
+                        scale: drift * (1.04 - 0.04 * t),
+                        child: _artwork(context, item, height),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+
+          // Scrims: left for the title block, top for branding/pills,
+          // bottom melting into the canvas.
+          const Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(gradient: YumeDesign.heroLeftScrim),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: height * 0.32,
+            child: const IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(gradient: YumeDesign.heroTopScrim),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: 0,
+            left: 0,
+            right: 0,
+            height: height * 0.62,
+            child: const IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(gradient: YumeDesign.heroBottomScrim),
+              ),
+            ),
+          ),
+
+          // Title block, grouped left (poster). No fixed height: the
+          // block sizes to its text, so large text scaling wraps
+          // instead of clipping.
+          Positioned(
+            left: inset,
+            right: inset,
+            bottom: 34,
+            child: AnimatedSwitcher(
+              duration: _reduceMotion ? Duration.zero : YumeDesign.durationSlow,
+              switchInCurve: YumeDesign.curveEntrance,
+              switchOutCurve: Curves.easeIn,
+              transitionBuilder: (child, animation) {
+                return FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, 0.06),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: child,
+                  ),
+                );
+              },
+              child: _titleBlock(context, item, size, key: ValueKey(_index)),
+            ),
+          ),
+
+          // Animated dots, bottom-left under the badges (poster).
+          if (widget.items.length > 1)
+            Positioned(
+              left: inset,
+              bottom: 14,
+              child: Row(
+                children: [
+                  for (var i = 0; i < widget.items.length; i++)
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _goTo(i),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 3,
+                          vertical: 6,
+                        ),
+                        child: AnimatedContainer(
+                          duration: YumeDesign.durationMedium,
+                          curve: YumeDesign.curveEmphasized,
+                          width: i == _index ? 30 : 9,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: i == _index
+                                ? Colors.white
+                                : Colors.white.withValues(alpha: 0.38),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+
+    // Widescreen hero is a rounded panel inset from the rails'
+    // margin; phone hero runs edge-to-edge under the top bar.
+    final framed = widget.isLarge
+        ? Padding(
+            padding: const EdgeInsets.fromLTRB(
+              LayoutConstants.dashboardContentPadding,
+              4,
+              LayoutConstants.dashboardContentPadding,
+              0,
+            ),
+            child: Container(
+              foregroundDecoration: BoxDecoration(
+                borderRadius: YumeDesign.panelRadius,
+                border: Border.all(
+                  color: showFocusIndicator(context, _focused)
+                      ? Colors.white
+                      : YumeDesign.hairline,
+                  width: showFocusIndicator(context, _focused) ? 2.5 : 1,
+                ),
+              ),
+              child: ClipRRect(
+                borderRadius: YumeDesign.panelRadius,
+                child: hero,
+              ),
+            ),
+          )
+        : hero;
+
+    return FocusableActionDetector(
+      autofocus: widget.autofocus,
+      mouseCursor: SystemMouseCursors.click,
+      shortcuts: const <ShortcutActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.arrowUp): _HeroUpIntent(),
+        SingleActivator(LogicalKeyboardKey.arrowLeft): _HeroPrevIntent(),
+        SingleActivator(LogicalKeyboardKey.arrowRight): _HeroNextIntent(),
+      },
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            _activate();
+            return null;
+          },
+        ),
+        _HeroUpIntent: CallbackAction<_HeroUpIntent>(
+          onInvoke: (_) {
+            widget.onNavigateUp();
+            return null;
+          },
+        ),
+        _HeroPrevIntent: CallbackAction<_HeroPrevIntent>(
+          onInvoke: (_) {
+            previous();
+            return null;
+          },
+        ),
+        _HeroNextIntent: CallbackAction<_HeroNextIntent>(
+          onInvoke: (_) {
+            next();
+            return null;
+          },
+        ),
+      },
+      onShowFocusHighlight: (focused) {
+        setState(() => _focused = focused);
+        _syncAutoAdvance();
+      },
+      onShowHoverHighlight: (hovered) {
+        _hovered = hovered;
+        _syncAutoAdvance();
+      },
+      child: Listener(
+        onPointerDown: (_) {
+          _pointerDown = true;
+          _syncAutoAdvance();
+        },
+        onPointerUp: (_) {
+          _pointerDown = false;
+          _syncAutoAdvance();
+        },
+        onPointerCancel: (_) {
+          _pointerDown = false;
+          _syncAutoAdvance();
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: _activate,
+          onHorizontalDragEnd: (details) {
+            final velocity = details.primaryVelocity ?? 0;
+            if (velocity < -300) {
+              next();
+            } else if (velocity > 300) {
+              previous();
+            }
+          },
+          child: framed,
+        ),
+      ),
+    );
+  }
+
+  Widget _artwork(BuildContext context, MultimediaItem item, double height) {
+    final width = MediaQuery.sizeOf(context).width;
+    return CachedNetworkImage(
+      imageUrl: item.backdropImageUrl,
+      fit: BoxFit.cover,
+      width: double.infinity,
+      height: height,
+      memCacheWidth: ImageUtils.coverDecodeWidth(
+        context,
+        width: width,
+        height: height,
+        sourceAspectRatio: ImageUtils.backdropAspectRatio,
+      ),
+      placeholder: (context, url) =>
+          const ColoredBox(color: YumeDesign.surface),
+      errorWidget: (context, url, error) =>
+          const ColoredBox(color: YumeDesign.surface),
+    );
+  }
+
+  Widget _titleBlock(
+    BuildContext context,
+    MultimediaItem item,
+    Size size, {
+    required Key key,
+  }) {
+    final l10n = AppLocalizations.of(context)!;
+    final titleSize = widget.isLarge
+        ? YumeDesign.heroTitleSizeLarge
+        : (size.width < 380 ? 36.0 : YumeDesign.heroTitleSize);
+    return Column(
+      key: key,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: size.width * (widget.isLarge ? 0.62 : 0.88),
+          ),
+          child: Text(
+            item.title.toUpperCase(),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: titleSize,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.5,
+              height: 1.04,
+              color: Colors.white,
+              shadows: const [
+                Shadow(
+                  color: Colors.black87,
+                  blurRadius: 12,
+                  offset: Offset(0, 2),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            GlassChip.accent(_typeLabel(item, l10n)),
+            if (item.year != null)
+              GlassChip(
+                label: item.year.toString(),
+                icon: Icons.calendar_today_rounded,
+              ),
+            if (item.score != null && item.score! > 0)
+              GlassChip.rating(item.score!.toStringAsFixed(1)),
+            if (item.duration != null && item.duration! > 0)
+              GlassChip(
+                label: _formatDuration(item.duration!),
+                icon: Icons.schedule_rounded,
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  String _formatDuration(int minutes) {
+    final h = minutes ~/ 60;
+    final m = minutes % 60;
+    if (h > 0) return m > 0 ? '${h}h ${m}m' : '${h}h';
+    return '${m}m';
+  }
+}
+
+// ── Featured fan (phone / tablet portrait) ────────────────────────────
+
+/// The poster's fanned, tilted poster trio — used only here, as the
+/// phone/tablet-portrait Trending feature, where the three cards are
+/// large tap targets and nothing is D-pad traversed card-by-card.
+/// Widescreen/TV gets a clean Trending rail instead (see _buildBody),
+/// and every other rail stays a clean rail everywhere: tilt is a
+/// showcase treatment, not a browsing one.
+class _FeaturedFan extends StatelessWidget {
+  final String title;
+  final List<MultimediaItem> items;
+  final void Function(MultimediaItem item) onTap;
+  final VoidCallback onViewAll;
+
+  const _FeaturedFan({
+    required this.title,
+    required this.items,
+    required this.onTap,
+    required this.onViewAll,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    // Prefer titles the hero is not already showing; fall back to the
+    // first three when the section is short.
+    final fanItems = (items.length >= 6 ? items.skip(3) : items)
+        .take(3)
+        .toList();
+    if (fanItems.isEmpty) return const SizedBox.shrink();
+
+    final width = MediaQuery.sizeOf(context).width;
+    final cardWidth = (width * 0.36).clamp(124.0, 176.0);
+    final cardHeight = cardWidth * 1.5;
+    // Fan geometry: side cards tilted out and dropped, centre card
+    // raised. Total height reserves room for the tilt so nothing
+    // clips into the next section.
+    final fanHeight = cardHeight + 44;
+
+    Widget card(int index, double angle, double drop) {
+      final item = fanItems[index];
+      return Transform.translate(
+        offset: Offset(0, drop),
+        child: Transform.rotate(
+          angle: angle,
+          child: SizedBox(
+            width: cardWidth,
+            height: cardHeight,
+            child: MultimediaCard(
+              imageUrl: item.posterImageUrl,
+              title: item.title,
+              heroTag: 'home_fan_${item.id}_${item.title.hashCode}_$index',
+              rating: item.score,
+              year: item.year,
+              durationMinutes: item.duration,
+              width: cardWidth,
+              onTap: () => onTap(item),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            YumeDesign.pageInset,
+            YumeDesign.sectionGap,
+            YumeDesign.pageInset,
+            YumeDesign.space6,
+          ),
+          child: SectionHeader(
+            title: title,
+            trailing: SectionHeader.viewAllPill(
+              label: l10n.viewAll,
+              onTap: onViewAll,
+            ),
+          ),
+        ),
+        SizedBox(
+          height: fanHeight,
+          child: Center(
+            child: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.topCenter,
+              children: [
+                if (fanItems.length > 1)
+                  Positioned(
+                    left: -cardWidth * 0.72,
+                    child: StaggeredEntrance(
+                      index: 0,
+                      child: card(1, -0.10, 26),
+                    ),
+                  ),
+                if (fanItems.length > 2)
+                  Positioned(
+                    right: -cardWidth * 0.72,
+                    child: StaggeredEntrance(
+                      index: 2,
+                      child: card(2, 0.10, 26),
+                    ),
+                  ),
+                StaggeredEntrance(index: 1, child: card(0, 0.02, 0)),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Three tilted glass placeholder cards for the no-provider state —
+/// the fan treatment with no artwork to show yet. Pure decoration.
+class _FannedGlassPlaceholders extends StatelessWidget {
+  const _FannedGlassPlaceholders();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget panel(double angle, double drop, IconData icon) {
+      return Transform.translate(
+        offset: Offset(0, drop),
+        child: Transform.rotate(
+          angle: angle,
+          child: GlassSurface(
+            borderRadius: YumeDesign.cardRadius,
+            padding: EdgeInsets.zero,
+            child: SizedBox(
+              width: 104,
+              height: 156,
+              child: Icon(
+                icon,
+                size: 34,
+                color: Colors.white.withValues(alpha: 0.55),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: 196,
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.topCenter,
+        children: [
+          Positioned(left: 0, child: panel(-0.12, 22, Icons.movie_outlined)),
+          Positioned(right: 0, child: panel(0.12, 22, Icons.live_tv_outlined)),
+          panel(0.02, 0, Icons.extension_outlined),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Provider selector dialog ──────────────────────────────────────────
+
+/// Opens the provider picker. Public only so a widget test can drive
+/// the dialog through a pop mid-transition; [_HomeScreenState] is the
+/// caller that matters and resolves the provider list first.
 @visibleForTesting
 Future<void> showProviderSelectorDialog(
   BuildContext context, {
@@ -993,11 +1663,8 @@ Future<void> showProviderSelectorDialog(
   );
 }
 
-/// The dialog owns its scroll controllers so they live exactly as long as
-/// its element tree. Creating them in the caller and disposing them once
-/// `showDialog` resolved left the still-animating list and chip row holding
-/// dead controllers - the same lifetime bug that took down the text-input
-/// dialogs, and DesktopScrollWrapper listens on the chip controller.
+/// The dialog owns its scroll controllers so they live exactly as
+/// long as its element tree.
 class _ProviderSelectorDialog extends StatefulWidget {
   final List<NovaFlixProvider> providers;
   final NovaFlixProvider? activeProvider;
@@ -1118,12 +1785,9 @@ class _ProviderSelectorDialogState extends State<_ProviderSelectorDialog> {
                             .where((p) => p.supportedTypes.contains(filter))
                             .toList();
 
-                  // Auto-scroll to selected provider on initial show
                   int targetIndex = -1;
                   if (activeProvider == null) {
-                    if (filter == null) {
-                      targetIndex = 0;
-                    }
+                    if (filter == null) targetIndex = 0;
                   } else {
                     final idx = filteredProviders.indexWhere(
                       (p) => p.packageName == activeProvider.packageName,
@@ -1134,11 +1798,9 @@ class _ProviderSelectorDialogState extends State<_ProviderSelectorDialog> {
                       targetIndex = 0;
                     }
                   }
-
-                  // If still -1 (e.g. activeProvider == null and filter != null), focus first item
                   if (targetIndex == -1) targetIndex = 0;
 
-                  if (!_didInitialScroll && targetIndex != -1) {
+                  if (!_didInitialScroll) {
                     _didInitialScroll = true;
                     WidgetsBinding.instance.addPostFrameCallback((_) {
                       if (_scrollController.hasClients) {

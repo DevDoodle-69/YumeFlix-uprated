@@ -10,6 +10,7 @@ import 'package:yumeflix/shared/widgets/desktop_scroll_wrapper.dart';
 import 'package:yumeflix/shared/widgets/section_header.dart';
 import 'package:yumeflix/l10n/generated/app_localizations.dart';
 import 'package:yumeflix/core/services/notification_service.dart';
+import 'package:yumeflix/core/theme/design_tokens.dart';
 
 class ContinueWatchingSection extends ConsumerStatefulWidget {
   final String title;
@@ -43,7 +44,15 @@ class _ContinueWatchingSectionState
     final isLarge = context.isTabletOrLarger;
 
     final double width = isLarge ? 360.0 : 280.0;
-    final double listHeight = isLarge ? 200.0 : 150.0;
+    // The card lays its text out inside this height; grow the rail
+    // with the user's text scaling (capped) instead of clipping it.
+    final textScale = MediaQuery.textScalerOf(context)
+        .scale(1)
+        .clamp(1.0, 1.35);
+    final double listHeight = (isLarge ? 200.0 : 150.0) * textScale;
+    final double inset = isLarge
+        ? LayoutConstants.dashboardContentPadding
+        : YumeDesign.pageInset;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -55,10 +64,10 @@ class _ContinueWatchingSectionState
           // `topPadding` override that home_screen set to 0 on widescreen,
           // which is how the title ended up flush against the carousel.
           padding: EdgeInsets.fromLTRB(
-            isLarge ? LayoutConstants.dashboardContentPadding : 16,
-            LayoutConstants.spacingLg,
-            isLarge ? LayoutConstants.dashboardContentPadding : 16,
-            LayoutConstants.spacingSm,
+            inset,
+            YumeDesign.sectionGap,
+            inset,
+            YumeDesign.space6,
           ),
           child: SectionHeader(
             title: widget.title,
@@ -66,8 +75,9 @@ class _ContinueWatchingSectionState
             trailing: Material(
               color: Colors.transparent,
               child: InkWell(
-                borderRadius: BorderRadius.circular(LayoutConstants.radiusMd),
-                hoverColor: Colors.red.withValues(alpha: 0.15),
+                borderRadius: YumeDesign.pillRadius,
+                hoverColor: Theme.of(context).colorScheme.error
+                    .withValues(alpha: 0.12),
                 onTap: () {
                   final l10n = AppLocalizations.of(context)!;
                   showDialog<void>(
@@ -105,26 +115,35 @@ class _ContinueWatchingSectionState
                     ),
                   );
                 },
-                child: Padding(
+                child: Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.onSurface
+                        .withValues(alpha: 0.08),
+                    borderRadius: YumeDesign.pillRadius,
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.14),
+                      width: 1,
+                    ),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(
-                        Icons.delete_outline,
+                      Icon(
+                        Icons.delete_outline_rounded,
                         size: 16,
-                        color: Colors.red,
+                        color: Theme.of(context).colorScheme.error,
                       ),
                       const SizedBox(width: 8),
                       Text(
                         AppLocalizations.of(context)!.clearAll,
-                        style: const TextStyle(
-                          color: Colors.red,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ],
@@ -152,11 +171,7 @@ class _ContinueWatchingSectionState
                   // blurs a shadow 8 dp further still, and a clipping viewport
                   // would cut both off with a hard edge on a television.
                   clipBehavior: Clip.none,
-                  padding: EdgeInsets.symmetric(
-                    horizontal: isLarge
-                        ? LayoutConstants.dashboardContentPadding
-                        : 16,
-                  ),
+                  padding: EdgeInsets.symmetric(horizontal: inset),
                   scrollDirection: Axis.horizontal,
                   itemCount: widget.items.length,
                   itemExtent: width + spacing,
@@ -164,11 +179,14 @@ class _ContinueWatchingSectionState
                     final historyItem = widget.items[index];
                     return Padding(
                       padding: const EdgeInsets.only(right: spacing),
-                      child: ContinueWatchingCard(
-                        key: ValueKey(historyItem.item.url),
-                        historyItem: historyItem,
-                        width: width,
-                        isLarge: isLarge,
+                      child: StaggeredEntrance(
+                        index: index,
+                        child: ContinueWatchingCard(
+                          key: ValueKey(historyItem.item.url),
+                          historyItem: historyItem,
+                          width: width,
+                          isLarge: isLarge,
+                        ),
                       ),
                     );
                   },

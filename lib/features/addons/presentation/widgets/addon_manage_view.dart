@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:dpad/dpad.dart';
 import 'package:flutter/material.dart';
+
+import '../../../../core/theme/design_tokens.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -189,7 +192,7 @@ class _AddonManageViewState extends ConsumerState<AddonManageView> {
                       builder: (context, focusState, _) {
                         final isFocused = focusState.focused;
                         return AnimatedContainer(
-                          duration: const Duration(milliseconds: 150),
+                          duration: YumeDesign.durationFast,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             border: Border.all(
@@ -228,11 +231,15 @@ class _AddonManageViewState extends ConsumerState<AddonManageView> {
                   builder: (context, focusState, _) {
                     final isFocused = focusState.focused;
                     return AnimatedContainer(
-                      duration: const Duration(milliseconds: 150),
+                      duration: YumeDesign.durationFast,
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(
+                          YumeDesign.radiusControl,
+                        ),
                         border: Border.all(
-                          color: isFocused ? Colors.white : Colors.transparent,
+                          color: isFocused
+                              ? AppFocus.ringColor(context)
+                              : Colors.transparent,
                           width: 2,
                         ),
                       ),
@@ -271,11 +278,15 @@ class _AddonManageViewState extends ConsumerState<AddonManageView> {
                 builder: (context, focusState, _) {
                   final isFocused = focusState.focused;
                   return AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
+                    duration: YumeDesign.durationFast,
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(
+                        YumeDesign.radiusChip,
+                      ),
                       border: Border.all(
-                        color: isFocused ? Colors.white : Colors.transparent,
+                        color: isFocused
+                            ? AppFocus.ringColor(context)
+                            : Colors.transparent,
                         width: 2,
                       ),
                     ),
@@ -458,19 +469,29 @@ class _AddonTileState extends State<_AddonTile> {
           final isTileFocused = focusState.focused && !_menuFocusNode.hasFocus;
 
           return AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
+            duration: YumeDesign.durationFast,
             margin: const EdgeInsets.only(bottom: 10),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: YumeDesign.cardRadius,
               border: Border.all(
-                color: isTileFocused ? Colors.white : Colors.transparent,
+                color: isTileFocused
+                    ? AppFocus.ringColor(context)
+                    : Colors.transparent,
                 width: 2,
               ),
             ),
             child: Card(
               margin: EdgeInsets.zero,
+              color: theme.brightness == Brightness.dark
+                  ? YumeDesign.surface
+                  : cs.surfaceContainerLow,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: YumeDesign.cardRadius,
+                side: BorderSide(
+                  color: theme.brightness == Brightness.dark
+                      ? YumeDesign.glassBorder
+                      : cs.outlineVariant,
+                ),
               ),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(10, 10, 8, 10),
@@ -491,7 +512,9 @@ class _AddonTileState extends State<_AddonTile> {
                       Padding(
                         padding: const EdgeInsets.only(right: 12),
                         child: ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(
+                            YumeDesign.radiusChip,
+                          ),
                           child: Image.network(
                             manifest.logoUrl!,
                             width: 36,
@@ -560,7 +583,7 @@ class _AddonTileState extends State<_AddonTile> {
                                     color: cs.primaryContainer.withValues(
                                       alpha: 0.6,
                                     ),
-                                    borderRadius: BorderRadius.circular(4),
+                                    borderRadius: YumeDesign.pillRadius,
                                   ),
                                   child: Text(
                                     resource,
@@ -624,7 +647,7 @@ class _AddonTileState extends State<_AddonTile> {
                             builder: (context, menuFocusState, _) {
                               final isMenuFocused = menuFocusState.focused;
                               return AnimatedContainer(
-                                duration: const Duration(milliseconds: 150),
+                                duration: YumeDesign.durationFast,
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
                                   border: Border.all(
@@ -694,20 +717,24 @@ class _AddonTileState extends State<_AddonTile> {
                                           ],
                                         ),
                                       ),
-                                    const PopupMenuItem(
+                                    PopupMenuItem(
                                       value: 'remove',
                                       child: Row(
                                         children: [
                                           Icon(
                                             Icons.delete_outline_rounded,
                                             size: 20,
-                                            color: Colors.redAccent,
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .error,
                                           ),
-                                          SizedBox(width: 8),
+                                          const SizedBox(width: 8),
                                           Text(
                                             'Remove',
                                             style: TextStyle(
-                                              color: Colors.redAccent,
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .error,
                                             ),
                                           ),
                                         ],
@@ -980,11 +1007,15 @@ class _DebridCardState extends ConsumerState<_DebridCard> {
                 builder: (context, focusState, _) {
                   final isFocused = focusState.focused;
                   return AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
+                    duration: YumeDesign.durationFast,
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(
+                        YumeDesign.radiusChip,
+                      ),
                       border: Border.all(
-                        color: isFocused ? Colors.white : Colors.transparent,
+                        color: isFocused
+                            ? AppFocus.ringColor(context)
+                            : Colors.transparent,
                         width: 2,
                       ),
                     ),
@@ -994,7 +1025,7 @@ class _DebridCardState extends ConsumerState<_DebridCard> {
                         hasKey
                             ? Icons.check_circle_outline_rounded
                             : Icons.key_rounded,
-                        color: hasKey ? Colors.green : cs.primary,
+                        color: hasKey ? YumeDesign.accentLight : cs.primary,
                       ),
                       label: Text(
                         hasKey
@@ -1026,11 +1057,15 @@ class _DebridCardState extends ConsumerState<_DebridCard> {
                   builder: (context, focusState, _) {
                     final isFocused = focusState.focused;
                     return AnimatedContainer(
-                      duration: const Duration(milliseconds: 150),
+                      duration: YumeDesign.durationFast,
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(
+                          YumeDesign.radiusChip,
+                        ),
                         border: Border.all(
-                          color: isFocused ? Colors.white : Colors.transparent,
+                          color: isFocused
+                              ? AppFocus.ringColor(context)
+                              : Colors.transparent,
                           width: 2,
                         ),
                       ),
@@ -1073,9 +1108,11 @@ class _DebridCardState extends ConsumerState<_DebridCard> {
                     builder: (context, focusState, _) {
                       final isFocused = focusState.focused;
                       return AnimatedContainer(
-                        duration: const Duration(milliseconds: 150),
+                        duration: YumeDesign.durationFast,
                         decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(
+                            YumeDesign.radiusChip,
+                          ),
                           border: Border.all(
                             color: isFocused
                                 ? Colors.white
@@ -1096,13 +1133,15 @@ class _DebridCardState extends ConsumerState<_DebridCard> {
                                     _keyController.clear();
                                   });
                                 },
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.link_off_rounded,
-                            color: Colors.redAccent,
+                            color: Theme.of(context).colorScheme.error,
                           ),
-                          label: const Text(
+                          label: Text(
                             'Disconnect',
-                            style: TextStyle(color: Colors.redAccent),
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
                           ),
                         ),
                       );
@@ -1142,11 +1181,13 @@ class _DpadDialogButton extends StatelessWidget {
       builder: (context, state, _) {
         final isFocused = showFocusIndicator(context, state.focused);
         return AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
+          duration: YumeDesign.durationFast,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(YumeDesign.radiusChip),
             border: Border.all(
-              color: isFocused ? Colors.white : Colors.transparent,
+              color: isFocused
+                  ? AppFocus.ringColor(context)
+                  : Colors.transparent,
               width: 2,
             ),
           ),
