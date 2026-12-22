@@ -73,217 +73,239 @@ class PlayerSettingsScreen extends ConsumerWidget {
               SettingsGroup(
                 title: l10n.player,
                 children: [
-                  SettingsTile(
-                    icon: Icons.smart_display_rounded,
-                    title: l10n.defaultPlayer,
-                    subtitle: getPlayerDisplayName(
-                      playerSettings.preferredPlayer,
-                      l10n,
-                    ),
-                    onTap: () => showDefaultPlayerDialog(
-                      context,
-                      ref,
-                      playerSettings.preferredPlayer,
-                    ),
+                  SettingsGroup(
+                    title: 'Playback & Video Quality',
+                    description: 'Player, stream quality and decoding',
+                    children: [
+                      SettingsTile(
+                        icon: Icons.smart_display_rounded,
+                        title: l10n.defaultPlayer,
+                        subtitle: getPlayerDisplayName(
+                          playerSettings.preferredPlayer,
+                          l10n,
+                        ),
+                        onTap: () => showDefaultPlayerDialog(
+                          context,
+                          ref,
+                          playerSettings.preferredPlayer,
+                        ),
+                      ),
+                      SettingsTile(
+                        icon: Icons.wifi_rounded,
+                        title: l10n.unmeteredQualityPreference,
+                        subtitle: qualityPreferenceLabel(
+                          playerSettings.wifiQuality,
+                          l10n,
+                        ),
+                        onTap: () => showQualityDialog(
+                          context,
+                          ref,
+                          title: l10n.unmeteredQualityPreference,
+                          current: playerSettings.wifiQuality,
+                          onChanged: ref
+                              .read(playerSettingsProvider.notifier)
+                              .setWifiQuality,
+                        ),
+                      ),
+                      SettingsTile(
+                        icon: Icons.signal_cellular_alt_rounded,
+                        title: l10n.mobileQualityPreference,
+                        subtitle: qualityPreferenceLabel(
+                          playerSettings.mobileQuality,
+                          l10n,
+                        ),
+                        onTap: () => showQualityDialog(
+                          context,
+                          ref,
+                          title: l10n.mobileQualityPreference,
+                          current: playerSettings.mobileQuality,
+                          onChanged: ref
+                              .read(playerSettingsProvider.notifier)
+                              .setMobileQuality,
+                        ),
+                      ),
+                      SettingsTile(
+                        icon: Icons.filter_list_rounded,
+                        title: 'Quality Filter Mode',
+                        subtitle: _qualityFilterModeLabel(
+                          playerSettings.qualityFilterMode,
+                        ),
+                        onTap: () => showQualityFilterModeDialog(
+                          context,
+                          ref,
+                          current: playerSettings.qualityFilterMode,
+                          onChanged: ref
+                              .read(playerSettingsProvider.notifier)
+                              .setQualityFilterMode,
+                        ),
+                      ),
+                      SettingsTile(
+                        icon: Icons.download_for_offline_rounded,
+                        title: l10n.networkBuffer,
+                        subtitle: formatNetworkBuffer(bufferMb),
+                        onTap: () =>
+                            showNetworkBufferDialog(context, ref, bufferMb),
+                      ),
+                      SettingsTile(
+                        icon: Icons.aspect_ratio_rounded,
+                        title: l10n.defaultResizeMode,
+                        subtitle: getResizeModeLabel(
+                          playerSettings.defaultResizeMode,
+                          l10n,
+                        ),
+                        onTap: () => showResizeDialog(
+                          context,
+                          ref,
+                          playerSettings.defaultResizeMode,
+                        ),
+                      ),
+                      SettingsTile(
+                        icon: Icons.av_timer_rounded,
+                        title: l10n.seekDuration,
+                        subtitle: formatSeekDuration(
+                          playerSettings.seekDuration,
+                          l10n,
+                        ),
+                        onTap: () => showDurationDialog(
+                          context,
+                          ref,
+                          playerSettings.seekDuration,
+                        ),
+                      ),
+                      if (_switchReachesDecoder(context))
+                        SettingsTile(
+                          icon: Icons.high_quality_rounded,
+                          title: l10n.hardwareDecoding,
+                          subtitle: playerSettings.hardwareDecoding
+                              ? '${l10n.enabled} (${l10n.recommended})'
+                              : l10n.disabled,
+                          trailing: Switch(
+                            value: playerSettings.hardwareDecoding,
+                            onChanged: (val) => ref
+                                .read(playerSettingsProvider.notifier)
+                                .setHardwareDecoding(val),
+                          ),
+                          onTap: () => ref
+                              .read(playerSettingsProvider.notifier)
+                              .setHardwareDecoding(
+                                !playerSettings.hardwareDecoding,
+                              ),
+                        ),
+                      SettingsTile(
+                        icon: Icons.tune_rounded,
+                        title: l10n.playerControls,
+                        subtitle: l10n.playerControlsSubtitle,
+                        isLast: true,
+                        onTap: () => showPlayerControlsDialog(context, ref),
+                      ),
+                    ],
                   ),
+                  const SizedBox(height: YumeDesign.sectionGap),
                   if (isTouchDevice) ...[
-                    SettingsTile(
-                      icon: Icons.swipe_vertical_rounded,
-                      title: l10n.leftGesture,
-                      subtitle: getGestureLabel(
-                        playerSettings.leftGesture,
-                        l10n,
-                      ),
-                      onTap: () => showGestureDialog(
-                        context,
-                        ref,
-                        true,
-                        playerSettings.leftGesture,
-                      ),
-                    ),
-                    SettingsTile(
-                      icon: Icons.swipe_vertical_rounded,
-                      title: l10n.rightGesture,
-                      subtitle: getGestureLabel(
-                        playerSettings.rightGesture,
-                        l10n,
-                      ),
-                      onTap: () => showGestureDialog(
-                        context,
-                        ref,
-                        false,
-                        playerSettings.rightGesture,
-                      ),
-                    ),
-                    SettingsTile(
-                      icon: Icons.touch_app_rounded,
-                      title: l10n.doubleTapToSeek,
-                      subtitle: playerSettings.doubleTapEnabled
-                          ? l10n.enabled
-                          : l10n.disabled,
-                      trailing: Switch(
-                        value: playerSettings.doubleTapEnabled,
-                        onChanged: (val) => ref
-                            .read(playerSettingsProvider.notifier)
-                            .setDoubleTapEnabled(val),
-                      ),
-                      onTap: () => ref
-                          .read(playerSettingsProvider.notifier)
-                          .setDoubleTapEnabled(
-                            !playerSettings.doubleTapEnabled,
+                    SettingsGroup(
+                      title: 'Gestures',
+                      description: 'Touch controls while watching',
+                      children: [
+                        SettingsTile(
+                          icon: Icons.swipe_vertical_rounded,
+                          title: l10n.leftGesture,
+                          subtitle: getGestureLabel(
+                            playerSettings.leftGesture,
+                            l10n,
                           ),
-                    ),
-                    SettingsTile(
-                      icon: Icons.swipe_rounded,
-                      title: l10n.swipeToSeek,
-                      subtitle: playerSettings.swipeSeekEnabled
-                          ? l10n.enabled
-                          : l10n.disabled,
-                      trailing: Switch(
-                        value: playerSettings.swipeSeekEnabled,
-                        onChanged: (val) => ref
-                            .read(playerSettingsProvider.notifier)
-                            .setSwipeSeekEnabled(val),
-                      ),
-                      onTap: () => ref
-                          .read(playerSettingsProvider.notifier)
-                          .setSwipeSeekEnabled(
-                            !playerSettings.swipeSeekEnabled,
+                          onTap: () => showGestureDialog(
+                            context,
+                            ref,
+                            true,
+                            playerSettings.leftGesture,
                           ),
+                        ),
+                        SettingsTile(
+                          icon: Icons.swipe_vertical_rounded,
+                          title: l10n.rightGesture,
+                          subtitle: getGestureLabel(
+                            playerSettings.rightGesture,
+                            l10n,
+                          ),
+                          onTap: () => showGestureDialog(
+                            context,
+                            ref,
+                            false,
+                            playerSettings.rightGesture,
+                          ),
+                        ),
+                        SettingsTile(
+                          icon: Icons.touch_app_rounded,
+                          title: l10n.doubleTapToSeek,
+                          subtitle: playerSettings.doubleTapEnabled
+                              ? l10n.enabled
+                              : l10n.disabled,
+                          trailing: Switch(
+                            value: playerSettings.doubleTapEnabled,
+                            onChanged: (val) => ref
+                                .read(playerSettingsProvider.notifier)
+                                .setDoubleTapEnabled(val),
+                          ),
+                          onTap: () => ref
+                              .read(playerSettingsProvider.notifier)
+                              .setDoubleTapEnabled(
+                                !playerSettings.doubleTapEnabled,
+                              ),
+                        ),
+                        SettingsTile(
+                          icon: Icons.swipe_rounded,
+                          title: l10n.swipeToSeek,
+                          subtitle: playerSettings.swipeSeekEnabled
+                              ? l10n.enabled
+                              : l10n.disabled,
+                          trailing: Switch(
+                            value: playerSettings.swipeSeekEnabled,
+                            onChanged: (val) => ref
+                                .read(playerSettingsProvider.notifier)
+                                .setSwipeSeekEnabled(val),
+                          ),
+                          isLast: true,
+                          onTap: () => ref
+                              .read(playerSettingsProvider.notifier)
+                              .setSwipeSeekEnabled(
+                                !playerSettings.swipeSeekEnabled,
+                              ),
+                        ),
+                      ],
                     ),
+                    const SizedBox(height: YumeDesign.sectionGap),
                   ],
-                  SettingsTile(
-                    icon: Icons.av_timer_rounded,
-                    title: l10n.seekDuration,
-                    subtitle: formatSeekDuration(
-                      playerSettings.seekDuration,
-                      l10n,
-                    ),
-                    onTap: () => showDurationDialog(
-                      context,
-                      ref,
-                      playerSettings.seekDuration,
-                    ),
-                  ),
-                  SettingsTile(
-                    icon: Icons.download_for_offline_rounded,
-                    title: l10n.networkBuffer,
-                    subtitle: formatNetworkBuffer(bufferMb),
-                    onTap: () =>
-                        showNetworkBufferDialog(context, ref, bufferMb),
-                  ),
-                  SettingsTile(
-                    icon: Icons.aspect_ratio_rounded,
-                    title: l10n.defaultResizeMode,
-                    subtitle: getResizeModeLabel(
-                      playerSettings.defaultResizeMode,
-                      l10n,
-                    ),
-                    onTap: () => showResizeDialog(
-                      context,
-                      ref,
-                      playerSettings.defaultResizeMode,
-                    ),
-                  ),
-                  SettingsTile(
-                    icon: Icons.subtitles_rounded,
-                    title: l10n.subtitleDefault,
-                    subtitle: subtitleDefaultLabel(
-                      playerSettings.subtitleDefault,
-                      l10n,
-                    ),
-                    onTap: () => showSubtitleDefaultDialog(
-                      context,
-                      ref,
-                      playerSettings.subtitleDefault,
-                    ),
-                  ),
-                  if (_switchReachesDecoder(context))
-                    SettingsTile(
-                      icon: Icons.high_quality_rounded,
-                      title: l10n.hardwareDecoding,
-                      subtitle: playerSettings.hardwareDecoding
-                          ? '${l10n.enabled} (${l10n.recommended})'
-                          : l10n.disabled,
-                      trailing: Switch(
-                        value: playerSettings.hardwareDecoding,
-                        onChanged: (val) => ref
-                            .read(playerSettingsProvider.notifier)
-                            .setHardwareDecoding(val),
+                  SettingsGroup(
+                    title: 'Subtitles & Audio',
+                    description: 'Subtitle behaviour and volume',
+                    children: [
+                      SettingsTile(
+                        icon: Icons.subtitles_rounded,
+                        title: l10n.subtitleDefault,
+                        subtitle: subtitleDefaultLabel(
+                          playerSettings.subtitleDefault,
+                          l10n,
+                        ),
+                        onTap: () => showSubtitleDefaultDialog(
+                          context,
+                          ref,
+                          playerSettings.subtitleDefault,
+                        ),
                       ),
-                      onTap: () => ref
-                          .read(playerSettingsProvider.notifier)
-                          .setHardwareDecoding(
-                            !playerSettings.hardwareDecoding,
-                          ),
-                    ),
-                  SettingsTile(
-                    icon: Icons.volume_up_rounded,
-                    title: 'Maximum volume',
-                    subtitle: playerSettings.maxVolumePercent <= 100
-                        ? '100% (no boost)'
-                        : '${playerSettings.maxVolumePercent}% — boost enabled',
-                    onTap: () =>
-                        showMaxVolumeDialog(context, ref, playerSettings),
+                      SettingsTile(
+                        icon: Icons.volume_up_rounded,
+                        title: 'Maximum volume',
+                        subtitle: playerSettings.maxVolumePercent <= 100
+                            ? '100% (no boost)'
+                            : '${playerSettings.maxVolumePercent}% — boost enabled',
+                        isLast: true,
+                        onTap: () =>
+                            showMaxVolumeDialog(context, ref, playerSettings),
+                      ),
+                    ],
                   ),
-                  // The pair splits on metered vs unmetered, not on Wi-Fi:
-                  // Ethernet, a VPN tunnel and no link at all take this one.
-                  SettingsTile(
-                    icon: Icons.wifi_rounded,
-                    title: l10n.unmeteredQualityPreference,
-                    subtitle: qualityPreferenceLabel(
-                      playerSettings.wifiQuality,
-                      l10n,
-                    ),
-                    onTap: () => showQualityDialog(
-                      context,
-                      ref,
-                      title: l10n.unmeteredQualityPreference,
-                      current: playerSettings.wifiQuality,
-                      onChanged: ref
-                          .read(playerSettingsProvider.notifier)
-                          .setWifiQuality,
-                    ),
-                  ),
-                  SettingsTile(
-                    icon: Icons.signal_cellular_alt_rounded,
-                    title: l10n.mobileQualityPreference,
-                    subtitle: qualityPreferenceLabel(
-                      playerSettings.mobileQuality,
-                      l10n,
-                    ),
-                    onTap: () => showQualityDialog(
-                      context,
-                      ref,
-                      title: l10n.mobileQualityPreference,
-                      current: playerSettings.mobileQuality,
-                      onChanged: ref
-                          .read(playerSettingsProvider.notifier)
-                          .setMobileQuality,
-                    ),
-                  ),
-                  SettingsTile(
-                    icon: Icons.filter_list_rounded,
-                    title: 'Quality Filter Mode',
-                    subtitle: _qualityFilterModeLabel(
-                      playerSettings.qualityFilterMode,
-                    ),
-                    onTap: () => showQualityFilterModeDialog(
-                      context,
-                      ref,
-                      current: playerSettings.qualityFilterMode,
-                      onChanged: ref
-                          .read(playerSettingsProvider.notifier)
-                          .setQualityFilterMode,
-                    ),
-                  ),
-                  SettingsTile(
-                    icon: Icons.tune_rounded,
-                    title: l10n.playerControls,
-                    subtitle: l10n.playerControlsSubtitle,
-                    isLast: true,
-                    onTap: () => showPlayerControlsDialog(context, ref),
-                  ),
+                  const SizedBox(height: YumeDesign.sectionGap),
+                  SubtitleAppearanceGroup(settings: playerSettings),
                 ],
               ),
               SubtitleAppearanceGroup(settings: playerSettings),

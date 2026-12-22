@@ -20,6 +20,7 @@ import '../../library/presentation/library_state.dart';
 
 import '../../player/domain/back_navigation.dart';
 import 'details_controller.dart';
+import 'playback_launcher.dart';
 import "widgets/details_layout_widgets.dart";
 import "widgets/details_desktop_hero.dart";
 import "widgets/premium_details_widgets.dart";
@@ -43,6 +44,7 @@ class DetailsScreen extends ConsumerStatefulWidget {
 
 class _DetailsScreenState extends ConsumerState<DetailsScreen> {
   bool _didTriggerAutoPlay = false;
+  bool _didPrewarm = false;
 
   /// One press, one pop: an echoed TV Back (or a double-tapped back arrow)
   /// during the exit transition used to pop this route and then the shell
@@ -99,6 +101,14 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Pre-warm playback once details land: resolve sources and probe the
+    // top hosts in the background so Play skips the plugin round trip.
+    // Best-effort and single-flight in the launcher; never blocks the UI.
+    ref.listen(detailsControllerProvider(widget.item.url), (prev, next) {
+      if (_didPrewarm || !next.details.hasValue) return;
+      _didPrewarm = true;
+      ref.read(playbackLauncherProvider).prewarmForDetails(widget.item.url);
+    });
     ref.listen(detailsControllerProvider(widget.item.url), (prev, next) {
       if (!widget.autoPlay || _didTriggerAutoPlay) return;
       final prevState = prev ?? const DetailsState();

@@ -8,21 +8,72 @@ import '../../core/theme/design_tokens.dart';
 import '../focus/app_focus.dart';
 import 'glass_card.dart';
 
+/// The floating liquid-glass dock (phone only; TV/tablet get the
+/// sidebar).
+///
+/// Glass: real clipped backdrop blur on capable phones, fake glass
+/// (translucent fill + hairline + shadow, no saveLayer) on TV /
+/// low-end via [GlassQualityScope] — the shell installs the scope
+/// from the device profile, so this bar no longer defaults to real
+/// blur on a low-end phone. Low-opacity canvas tint so content
+/// scrolling underneath stays present but icons stay readable, a
+/// 1 dp specular highlight along the top edge, and a soft black
+/// shadow. The active tab is a sliding pill that morphs (spring
+/// travel + a brief stretch) between destinations while the icon
+/// scales up on the same spring.
+///
+/// [compact] shrinks the dock while the user scrolls down a phone
+/// feed and restores it on scroll up / at the top. It is driven by
+/// the shell's scroll listener; the reserved bottom padding never
+/// changes with it, so content does not jump, and every tab stays
+/// tappable/focusable in both states (nothing is hidden, so D-pad or
+/// switch-access focus can never be trapped by the shrink).
 class CustomBottomNavBar extends StatelessWidget {
   final int currentIndex;
   final void Function(int) onTap;
+
+  /// Compact (scrolled-down) form: shorter dock, slightly smaller
+  /// icons. Phone-only behaviour, driven by the shell.
+  final bool compact;
 
   const CustomBottomNavBar({
     super.key,
     required this.currentIndex,
     required this.onTap,
+    this.compact = false,
   });
 
-  static const double height = 64;
+  /// Full (resting) dock height.
+  static const double height = 62;
 
-  /// The pill's offset from the screen bottom (matching 4c-app convention).
+  /// Compact dock height while scrolling down.
+  static const double compactHeight = 52;
+
+  /// Horizontal margin between the dock and the screen edges.
+  static const double horizontalMargin = 16;
+
+  /// The dock's offset from the screen bottom, respecting the system
+  /// gesture inset. Call this with a context *above* the shell's
+  /// injected bottom padding (the shell itself does); contexts inside
+  /// the shell already carry the reserved inset in their MediaQuery.
   static double bottomInsetFor(BuildContext context) =>
       math.max(MediaQuery.viewPaddingOf(context).bottom - 8, 12);
+
+  /// Total vertical space the dock reserves at the bottom of the
+  /// screen: dock height + its bottom offset. The shell injects this
+  /// into MediaQuery padding for every branch screen.
+  static double reservedHeightFor(BuildContext context) =>
+      height + bottomInsetFor(context);
+
+  /// Bottom padding a scrollable should add so its last item can
+  /// scroll fully clear of the dock, with breathing room. For use
+  /// *inside* the shell, where MediaQuery bottom padding already
+  /// includes [reservedHeightFor]; on screens without the dock
+  /// (TV/widescreen) it degrades to the system inset plus breathing
+  /// room. Other screens can adopt this instead of hard-coding a
+  /// number that drifts from the dock's real size.
+  static double contentBottomPadding(BuildContext context) =>
+      MediaQuery.paddingOf(context).bottom + 24;
 
   @override
   Widget build(BuildContext context) {
@@ -54,71 +105,82 @@ class CustomBottomNavBar extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final count = destinations.length;
-
-    // Sliding highlight indicator
-    final highlight = AnimatedAlign(
-      duration: const Duration(milliseconds: 260),
-      curve: Curves.easeOutCubic,
-      alignment: count <= 1
-          ? Alignment.center
-          : Alignment(-1 + 2 * (currentIndex / (count - 1)), 0),
-      child: FractionallySizedBox(
-        widthFactor: count == 0 ? 1 : 1 / count,
-        child: Padding(
-          padding: const EdgeInsets.all(6),
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular((height - 12) / 2),
-              color: isDark
-                  ? YumeDesign.accentContainer
-                  : colorScheme.primaryContainer,
-            ),
-          ),
-        ),
-      ),
-    );
-
-    final tabs = <Widget>[
-      for (final (i, d) in destinations.indexed)
-        Expanded(
-          child: _NavTabCell(
-            destination: d,
-            isSelected: i == currentIndex,
-            onTap: () {
-              HapticFeedback.selectionClick();
-              onTap(i);
-            },
-          ),
-        ),
-    ];
+    final dockHeight = compact ? compactHeight : height;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final fullWidth = constraints.maxWidth.clamp(0.0, 420.0);
+        final cellWidth = fullWidth / count;
         return Align(
           alignment: Alignment.bottomCenter,
           heightFactor: 1,
-          child: SizedBox(
+          child: AnimatedContainer(
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 320),
+            curve: YumeDesign.curveEmphasized,
             width: fullWidth,
+            height: dockHeight,
             child: GlassSurface(
-              borderRadius: BorderRadius.circular(height / 2),
-              // Poster dock: deep translucent fill so icons stay readable
-              // over bright hero art scrolling underneath.
+              borderRadius: BorderRadius.circular(dockHeight / 2),
+              topHighlight: true,
+              sigma: YumeDesign.glassSigma,
+              // Liquid glass: a low-opacity canvas tint over the blur
+              // so artwork scrolling underneath stays alive. Fake
+              // glass (no blur to soften it) needs a denser fill for
+              // the same icon legibility.
               fill: isDark
-                  ? YumeDesign.fakeGlassFillStrong
-                  : colorScheme.surface.withValues(alpha: 0.82),
+                  ? YumeDesign.background.withValues(alpha: 0.46)
+                  : colorScheme.surface.withValues(alpha: 0.62),
               fakeFill: isDark
-                  ? YumeDesign.fakeGlassFillStrong
+                  ? YumeDesign.background.withValues(alpha: 0.82)
                   : colorScheme.surface.withValues(alpha: 0.94),
-              child: SizedBox(
-                height: height,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    highlight,
-                    Row(children: tabs),
-                  ],
-                ),
+              borderColor: Colors.white.withValues(alpha: isDark ? 0.16 : 0.5),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Sliding, morphing active pill. It travels on a
+                  // spring curve and stretches slightly mid-flight
+                  // (width overshoot keyed to the travel), then
+                  // settles — the liquid part of the liquid glass.
+                  AnimatedPositioned(
+                    duration: reduceMotion
+                        ? Duration.zero
+                        : const Duration(milliseconds: 420),
+                    curve: YumeDesign.curveSpring,
+                    left: cellWidth * currentIndex + 5,
+                    top: 5,
+                    bottom: 5,
+                    width: cellWidth - 10,
+                    child: _MorphingPill(
+                      travelKey: currentIndex,
+                      reduceMotion: reduceMotion,
+                      color: isDark
+                          ? YumeDesign.accentContainer.withValues(alpha: 0.92)
+                          : colorScheme.primaryContainer,
+                      borderColor: isDark
+                          ? YumeDesign.accentLight.withValues(alpha: 0.20)
+                          : colorScheme.primary.withValues(alpha: 0.18),
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      for (final (i, d) in destinations.indexed)
+                        Expanded(
+                          child: _NavTabCell(
+                            destination: d,
+                            isSelected: i == currentIndex,
+                            compact: compact,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              onTap(i);
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ),
@@ -128,14 +190,60 @@ class CustomBottomNavBar extends StatelessWidget {
   }
 }
 
+/// The active-tab pill. Each time [travelKey] changes it briefly
+/// stretches horizontally (scaleX 1 → 1.14 → 1) while the
+/// [AnimatedPositioned] around it carries it to the new tab, so the
+/// indicator reads as liquid rather than a sliding block. Transform
+/// only; no layout, no blur animation.
+class _MorphingPill extends StatelessWidget {
+  final int travelKey;
+  final bool reduceMotion;
+  final Color color;
+  final Color borderColor;
+
+  const _MorphingPill({
+    required this.travelKey,
+    required this.reduceMotion,
+    required this.color,
+    required this.borderColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final pill = Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(999),
+        color: color,
+        border: Border.all(color: borderColor, width: 1),
+      ),
+    );
+    if (reduceMotion) return pill;
+    return TweenAnimationBuilder<double>(
+      // Restart the stretch whenever the destination changes.
+      key: ValueKey<int>(travelKey),
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
+      builder: (context, t, child) {
+        // sin arch: 0 at both ends, peak stretch mid-travel.
+        final stretch = 1 + 0.14 * math.sin(t * math.pi);
+        return Transform.scale(scaleX: stretch, child: child);
+      },
+      child: pill,
+    );
+  }
+}
+
 class _NavTabCell extends StatefulWidget {
   final _BottomNavDestination destination;
   final bool isSelected;
+  final bool compact;
   final VoidCallback onTap;
 
   const _NavTabCell({
     required this.destination,
     required this.isSelected,
+    required this.compact,
     required this.onTap,
   });
 
@@ -148,7 +256,20 @@ class _NavTabCellState extends State<_NavTabCell> {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+
+    final icon = Icon(
+      widget.isSelected
+          ? widget.destination.selectedIcon
+          : widget.destination.icon,
+      color: widget.isSelected
+          ? (isDark ? YumeDesign.accentLight : colorScheme.primary)
+          : colorScheme.onSurfaceVariant,
+      size: 24,
+    );
 
     return Semantics(
       button: true,
@@ -160,9 +281,10 @@ class _NavTabCellState extends State<_NavTabCell> {
           onFocusChange: (focused) => setState(() => _isFocused = focused),
           child: AnimatedContainer(
             duration: AppFocus.duration,
-            // A neutral ring, and none of it on a phone being tapped - which
-            // is the only place this bar exists, so the accent shadow that used
-            // to be here was a television cue on a device with no remote.
+            // A neutral ring, and none of it on a phone being tapped -
+            // which is the only place this bar exists, so the accent
+            // shadow that used to be here was a television cue on a
+            // device with no remote.
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(26),
               border: AppFocus.border(
@@ -177,19 +299,25 @@ class _NavTabCellState extends State<_NavTabCell> {
               onTap: widget.onTap,
               child: Center(
                 child: AnimatedScale(
-                  scale: widget.isSelected ? 1.12 : 1.0,
-                  duration: YumeDesign.durationMedium,
+                  scale:
+                      (widget.isSelected ? 1.14 : 1.0) *
+                      (widget.compact ? 0.92 : 1.0),
+                  duration: reduceMotion
+                      ? Duration.zero
+                      : YumeDesign.durationMedium,
                   curve: YumeDesign.curveSpring,
-                  child: Icon(
-                    widget.isSelected
-                        ? widget.destination.selectedIcon
-                        : widget.destination.icon,
-                    color: widget.isSelected
-                        ? (Theme.of(context).brightness == Brightness.dark
-                              ? YumeDesign.accentLight
-                              : colorScheme.primary)
-                        : colorScheme.onSurfaceVariant,
-                    size: 24,
+                  child: AnimatedSwitcher(
+                    duration: reduceMotion
+                        ? Duration.zero
+                        : YumeDesign.durationFast,
+                    transitionBuilder: (child, animation) => ScaleTransition(
+                      scale: animation,
+                      child: FadeTransition(opacity: animation, child: child),
+                    ),
+                    child: KeyedSubtree(
+                      key: ValueKey<bool>(widget.isSelected),
+                      child: icon,
+                    ),
                   ),
                 ),
               ),

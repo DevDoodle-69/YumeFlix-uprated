@@ -6,7 +6,6 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import '../../../../core/services/discord_presence_service.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -44,6 +43,8 @@ import '../../domain/side_car_subtitles.dart';
 import '../../domain/skip_segments.dart';
 import '../../domain/source_row_status.dart';
 import '../../domain/playback_tracker.dart';
+import '../../domain/playback_prewarm.dart';
+import '../../domain/source_ranking.dart';
 import '../../domain/stream_resolver.dart';
 import '../../domain/subtitle_search_target.dart';
 import '../../domain/subtitle_style.dart';
@@ -111,12 +112,30 @@ enum _Advance {
   declined,
 }
 
-/// libVLC's output latency, in milliseconds (`--network-caching`), and the one
-/// number that decides how long a newly selected audio or subtitle track stays
-/// silent: a stream started mid-playback has to fill this buffer before it
-/// emits, while the picture, already full, carries on. Live uses the same
-/// value, so the two cannot drift apart.
-const int kNetworkCachingMs = 3000;
+/// libVLC's output latency for VOD, in milliseconds (`--network-caching`),
+/// and the one number that decides how long a newly selected audio or
+/// subtitle track stays silent: a stream started mid-playback has to fill
+/// this buffer before it emits, while the picture, already full, carries on.
+///
+/// Two seconds, down from three. This is latency, not resilience - the
+/// prefetch read-ahead buffer below is what rides out a network dip - so
+/// every millisecond here is startup delay and track-switch silence bought
+/// with nothing. Two seconds still absorbs ordinary jitter between the
+/// elementary streams (with `--clock-jitter` below compensating the rest);
+/// going lower trades that away for a start difference nobody can feel
+/// once the read-ahead is filling at network speed.
+const int kNetworkCachingMs = 2000;
+
+/// Live output latency (`--live-caching`). Kept at three seconds where VOD
+/// dropped to two: a live feed has no read-ahead to speak of - the edge is
+/// the edge - so this buffer is the only thing between a jittery feed and
+/// a rebuffer, and three seconds of latency on a channel is invisible.
+const int kLiveCachingMs = 3000;
+
+/// Local-file output latency (`--file-caching`). One second: the OS page
+/// cache does the real work, and this only smooths slow removable storage
+/// (a stick reading a download off USB) without delaying seeks.
+const int kFileCachingMs = 1000;
 
 /// How many times one source is re-opened before moving to the next. Only
 /// applies to a source that actually produced frames — one that never played is
@@ -372,6 +391,14 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// past the end of the list without becoming a loop. Cleared once a source
   /// has played for [_kHealthyPlayback] — see [_onProgress].
   final Set<int> _tried = <int>{};
+
+  /// Automatic next-source moves left in this incident. The walk used to be
+  /// unbounded: every dead candidate cost a first-frame deadline, so a long
+  /// list was minutes of spinner before the error state. Two alternates,
+  /// then the error state and its source list, where a pick is deliberate.
+  /// Reset with [_tried] wherever a fresh walk is earned - healthy
+  /// playback, a hand pick, a new resolve.
+  final FailoverBudget _failoverBudget = FailoverBudget();
 
   /// Set while a hand-picked source is on trial, holding the session it
   /// interrupted. A pick that will not open must cost the viewer nothing, so
@@ -688,13 +715,14 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         ref.read(playerSettingsProvider).asData?.value ??
         const PlayerSettings();
     _fit = _fitFromSettings(settings.defaultResizeMode);
+    // Unresolved is not "capable": a cold deep link can beat the provider
+    // here, and the conservative answer is the right one when nothing is
+    // known.
+    final deviceTier =
+        ref.read(deviceProfileProvider).asData?.value.tier ??
+        DeviceTier.standard;
     _deviceAdaptiveMaxHeight = _adaptiveMaxHeight = adaptiveMaxHeightFor(
-      // Unresolved is not "capable": a cold deep link can beat the provider
-      // here, and the conservative answer is the right one when nothing is
-      // known.
-      tier:
-          ref.read(deviceProfileProvider).asData?.value.tier ??
-          DeviceTier.standard,
+      tier: deviceTier,
       panelHeightPx: _panelHeightPx(),
       // What the silicon will do, not what the user asked for: the preference
       // below only reaches a decoder on Android, so Windows and Linux decode
@@ -733,6 +761,8 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
           // has no read-ahead-in-seconds control for this to stand in for, and
           // a large value here buys nothing but the silence above.
           networkCaching: kNetworkCachingMs,
+          liveCaching: kLiveCachingMs,
+          fileCaching: kFileCachingMs,
           // Read-ahead, which is the knob the caching one was mistaken for:
           // it buys resilience and cheap seeks without delaying a stream that
           // starts mid-playback. KiB is libVLC's unit.
@@ -762,12 +792,43 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
           hardwareAcceleration: settings.hardwareDecoding
               ? VlcHardwareAcceleration.automatic
               : VlcHardwareAcceleration.disabled,
+          // Drop frames that arrive too late for their presentation time
+          // rather than showing everything late: with the clock driven by
+          // audio, completeness here is what turns a brief decoder lag into
+          // permanent A/V desync. This is libVLC's own default, named so a
+          // future config change cannot silently flip the policy.
+          dropLateFrames: true,
+          // Weak silicon only: skipping the loop filter on non-reference
+          // frames is a small, mostly invisible quality cost that buys real
+          // decode headroom on a Fire Stick-class CPU when a rendition has
+          // no hardware profile. Standard and high tiers decode everything.
+          decodeThrift: deviceTier == DeviceTier.low
+              ? VlcDecodeThrift.light
+              : VlcDecodeThrift.none,
         ),
       ),
-      // Present in both shipped libVLC builds (VLCKit 3.7.3 and libvlc-all
-      // 3.7.0); see FORK.md section 8 on checking option names against the
-      // binary.
-      options: const <String>['--http-reconnect'],
+      // Raw libVLC core options with no typed field in the fork's config.
+      // --http-reconnect is verified present in both shipped builds (see
+      // FORK.md section 8). The clock options are standard libVLC 3 core
+      // options but have NOT been string-table-verified against the shipped
+      // binaries from here; libvlc logs and ignores an unknown option, so
+      // the worst case is that one is a no-op, never a failure to open.
+      // Device check owed: verbose log should show no "unknown option".
+      //
+      // --clock-synchro=1 keeps audio and video locked to one clock (the
+      // default, named for the same reason as dropLateFrames above).
+      // --clock-jitter=1000 caps jitter compensation at one second instead
+      // of the five-second default: enough to absorb network timestamp
+      // wobble, small enough that a spliced or discontinuous source resyncs
+      // promptly instead of drifting against the audio for seconds.
+      // --skip-frames lets the decoder skip frames it cannot show in time,
+      // the companion policy to drop-late-frames.
+      options: const <String>[
+        '--http-reconnect',
+        '--clock-synchro=1',
+        '--clock-jitter=1000',
+        '--skip-frames',
+      ],
     );
 
     _controller.addListener(_onPlaybackValue);
@@ -881,11 +942,23 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       // Plugin resolution is a network round trip and can be the longest part
       // of startup. The view narrates it from what [_onCandidates] and
       // [_onProbe] record, and a row picked during the probe race ends it.
+      // The details screen may already have resolved this title while the
+      // viewer was reading it. A fresh pre-warm skips the plugin round
+      // trip; everything downstream - quality, saved source, probe race -
+      // still runs, and the race usually settles from the probe samples
+      // the warm-up measured. A hand-picked list outranks it.
+      final preResolved = _preloaded == null
+          ? sharedPrewarmCoordinator.cache.get(
+              prewarmKey(itemUrl: widget.item.url, videoUrl: _videoUrl),
+              now: DateTime.now(),
+            )
+          : null;
       final resolved = await resolvePlayback(
         read: _read,
         item: widget.item,
         videoUrl: _videoUrl,
         preloadedStreams: _preloaded,
+        preResolvedStreams: preResolved,
         isCancelled: () => _disposed,
         onCandidates: (streams) => _onCandidates(generation, streams),
         onProbe: (index, outcome) => _onProbe(generation, index, outcome),
@@ -940,6 +1013,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       _liveReconnects = 0;
       _revertTo = null;
       _tried.clear();
+      _failoverBudget.reset();
 
       // Not awaited: both skip sources are network lookups against
       // crowdsourced databases, and playback must not wait on a convenience.
@@ -1171,15 +1245,16 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         uri: mediaUri,
         httpHeaders: headers,
         startPosition: startAt,
-        // A live input takes its latency from --live-caching, which the
-        // instance config does not carry, so the same interval VOD gets is
-        // named here for both.
+        // A live input takes its latency from --live-caching. The instance
+        // config carries it too; naming it per-media as well keeps the
+        // interval correct for a source only recognised as live at open
+        // time, whatever the instance was constructed with.
         //
         // The rendition ceiling rides here only once it has been lowered from
         // the seeded value, which is already on the instance config.
         mediaOptions: <String>[
-          if (_isLive) ':live-caching=$kNetworkCachingMs',
-          if (_isLive) ':network-caching=$kNetworkCachingMs',
+          if (_isLive) ':live-caching=$kLiveCachingMs',
+          if (_isLive) ':network-caching=$kLiveCachingMs',
           if (_adaptiveMaxHeight != _deviceAdaptiveMaxHeight)
             ':adaptive-maxheight=$_adaptiveMaxHeight',
         ],
@@ -1551,6 +1626,59 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     }
   }
 
+  /// The next candidate to fail over to: the highest-ranked one not yet
+  /// tried, by measured probe evidence where it exists.
+  ///
+  /// Priority order is the ring after the current attempt, as before. What
+  /// changed is that a candidate measured healthy and fast now beats an
+  /// unmeasured one ahead of it in the ring, and a measured-dead one is
+  /// walked last rather than dropped - the probe is wrong about slow
+  /// hosts, but a dead source that hangs costs the whole first-frame
+  /// deadline, so it should not be spent before a proven one. Samples come
+  /// from the shared probe cache (pre-warm and race measurements); a probe
+  /// outcome with no cached sample - an uncheckable candidate - is given a
+  /// neutral latency so it ranks by priority alone. With no evidence at
+  /// all this is exactly the old ring walk.
+  int? _rankedFailoverIndex(ResolvedPlayback resolved) {
+    final total = resolved.streams.length;
+    final ring = <int>[
+      for (var step = 1; step <= total; step++) (_attemptIndex + step) % total,
+    ];
+    final now = DateTime.now();
+    final samples = <int, ProbeSample>{};
+    for (final index in ring) {
+      final cached = sharedProbeCache.get(
+        resolved.streams[index].url,
+        now: now,
+      );
+      if (cached != null) {
+        samples[index] = cached;
+      } else if (_probes[index] == ProbeOutcome.healthy ||
+          _probes[index] == ProbeOutcome.unhealthy) {
+        samples[index] = ProbeSample(
+          healthy: _probes[index] == ProbeOutcome.healthy,
+          latency: const Duration(milliseconds: 500),
+          at: now,
+        );
+      }
+    }
+    if (samples.isEmpty) {
+      return nextFailoverIndex(
+        from: _attemptIndex,
+        total: total,
+        tried: _tried,
+      );
+    }
+    for (final index in rankCandidates(
+      priorityOrder: ring,
+      samples: samples,
+      now: now,
+    )) {
+      if (!_tried.contains(index)) return index;
+    }
+    return null;
+  }
+
   /// The current candidate failed. Retry it, or move to the next one.
   ///
   /// Resumes from [_resumePosition] rather than from `controller.value`, which
@@ -1613,21 +1741,10 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
 
     _markFailed(_attemptIndex);
     // [jumpTo] is a source already proven, which beats the next in line.
-    final next =
-        jumpTo ??
-        nextFailoverIndex(
-          from: _attemptIndex,
-          total: resolved.streams.length,
-          tried: _tried,
-          // Known dead before anything opened them, and a dead source that hangs
-          // rather than erroring costs the whole stall deadline. Walked last, not
-          // dropped: the probe is wrong about slow hosts.
-          unreachable: <int>{
-            for (final entry in _probes.entries)
-              if (entry.value == ProbeOutcome.unhealthy) entry.key,
-          },
-        );
-    if (next == null) {
+    // Otherwise the fastest measured-healthy candidate not yet tried, in
+    // ranked order - see [_rankedFailoverIndex].
+    final next = jumpTo ?? _rankedFailoverIndex(resolved);
+    if (next == null || !_failoverBudget.recordFailover()) {
       // Say what actually went wrong: a single-source channel refused for DRM
       // should name the scheme rather than just count to one.
       final total = resolved.streams.length;
@@ -1715,7 +1832,13 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   void _armFirstFrameDeadline(int generation, {required bool torrent}) {
     _firstFrameDeadline?.cancel();
     _firstFrameDeadline = Timer(
-      torrent ? kTorrentStallRecoverAfter : kFirstFrameDeadline,
+      // Shorter when another candidate is waiting: fifteen seconds of
+      // nothing from a host that answered the probe is a dead source, and
+      // the alternate might already be playing. See firstFrameDeadlineFor.
+      firstFrameDeadlineFor(
+        isTorrent: torrent,
+        hasAlternatives: (_resolved?.streams.length ?? 1) > 1,
+      ),
       () {
         if (_disposed || generation != _generation || _sawFrames) return;
         if (!_foreground || _inPip) {
@@ -2532,6 +2655,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       // A hand-picked source deserves the full ladder rather than the leftovers
       // of the walk that already failed.
       _tried.clear();
+      _failoverBudget.reset();
       _attemptRetries = 0;
     }
     unawaited(_openAttempt(index, startAt: at));
@@ -2818,8 +2942,8 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   ///
   /// Films are never episodes: plugins file a movie as a one-episode show
   /// (a dummy S1 E1), and an explicitly passed episode or a URL match
-  /// against that list used to leak "S1 E1" onto the movie's Discord
-  /// activity, top-bar title, and subtitle target.
+  /// against that list used to leak "S1 E1" onto the movie's
+  /// top-bar title and subtitle target.
   Episode? get _currentEpisode {
     final type = widget.item.contentType;
     final isSeries =
@@ -2830,68 +2954,9 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     return widget.item.episodes?.firstWhereOrNull((e) => e.url == _videoUrl);
   }
 
-  /// Samples progress, and only while playback is genuinely running.
-  ///
-  /// Every other state lies: `stopped` and `ended` report position zero, and a
-  /// value taken right after `setMedia` still carries the previous media's
-  /// numbers because VlcPlayerValue merges into its predecessor.
-  void _publishDiscordActivity(VlcPlayerValue value) {
-    final episode = _currentEpisode;
-    // Every artwork the player knows about, in preference order — episode
-    // still, item poster, banner. The presence service verifies each in
-    // turn; passing only the first usable one used to discard the item
-    // poster entirely when the episode still failed verification, which is
-    // how a series with a good poster ended up with no Discord cover.
-    final extensionPosters = [
-      episode?.posterUrl,
-      widget.item.posterUrl,
-      widget.item.bannerUrl,
-    ];
-    // The title is the clean item title; the S/E suffix applies only to a
-    // true series/anime episode with real numbering (see
-    // [DiscordPresenceService.formatWatchingTitle]), and the TMDB search
-    // title is the same clean title so the lookup cannot inherit the
-    // suffix. The TMDB id goes along so the lookup hits /movie/{id} or
-    // /tv/{id} instead of guessing from the title.
-    final isSeries =
-        widget.item.contentType == MultimediaContentType.series ||
-        widget.item.contentType == MultimediaContentType.anime;
-    final title = DiscordPresenceService.formatWatchingTitle(
-      title: widget.item.title,
-      isSeries: isSeries,
-      season: episode?.season,
-      episode: episode?.episode,
-    );
-    unawaited(
-      DiscordPresenceService.instance.updateWatching(
-        title: title,
-        state: episode?.name ?? 'Watching',
-        posterUrl: extensionPosters.firstWhere(
-          (url) => url?.trim().isNotEmpty == true,
-          orElse: () => null,
-        ),
-        posterUrls: extensionPosters,
-        tmdbSearchTitle: widget.item.title,
-        tmdbMediaType: isSeries ? 'tv' : 'movie',
-        tmdbId: widget.item.tmdbId,
-        // The IMDb id drives the keyless Cinemeta poster fallback — the
-        // only cover source that works in builds shipped without a TMDB
-        // key. It is parsed from the plugin's syncData by
-        // MultimediaItem.fromJson (or enriched by the details controller);
-        // without it, a missing/unverifiable extension poster means no
-        // cover at all rather than a wrong one.
-        imdbId: widget.item.imdbId,
-        position: value.position,
-        duration: value.duration,
-        playing: value.isPlaying,
-      ),
-    );
-  }
-
   void _onPlaybackValue() {
     if (_disposed) return;
     final value = _controller.value;
-    _publishDiscordActivity(value);
     _syncPlayingState(value);
     _syncOrientation();
     // Ahead of every early return below: a subtitle the media selected for
@@ -3029,6 +3094,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     _tried
       ..clear()
       ..add(_attemptIndex);
+    _failoverBudget.reset();
   }
 
   /// Replaces the one line the viewer is given about what the player is doing.
@@ -3534,7 +3600,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // instead - which is exactly when this matters.
     unawaited(_platform.exitFullscreen());
     _controller.removeListener(_onPlaybackValue);
-    unawaited(DiscordPresenceService.instance.clearActivity());
     _controller.dispose();
     // The torrent server seeds in the background; nothing else stops it.
     if (_startedTorrent) unawaited(_read(torrentServiceProvider).stop());

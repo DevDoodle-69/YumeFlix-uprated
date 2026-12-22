@@ -28,6 +28,7 @@ import '../../../core/utils/app_utils.dart';
 import '../../../core/utils/stream_quality_sorter.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../library/presentation/history_provider.dart';
+import 'source_ranking.dart';
 import '../../settings/presentation/player_settings_provider.dart';
 
 /// Just enough of Riverpod to read providers. Both `Ref.read` and
@@ -212,6 +213,13 @@ enum ProbeOutcome { trying, healthy, unhealthy }
 /// re-sorted, re-filtered nor overridden by watch history — so its first entry
 /// is what opens.
 ///
+/// [preResolvedStreams] also short-circuits the plugin call, but it is the
+/// plugin's own raw answer fetched early by the details-screen pre-warm
+/// (see playback_prewarm.dart), not a viewer's choice: quality filtering,
+/// the saved-source preference and the probe race all still apply, exactly
+/// as if the plugin had just answered. Ignored when [preloadedStreams] is
+/// present, because a hand-picked list outranks a warmed one.
+///
 /// [probeCandidates] is how many candidates are health-checked at once, in
 /// priority order, with a dead one's place going to the next in line until a
 /// healthy one is known - so a dead link fails over before the engine spins on
@@ -234,6 +242,7 @@ Future<ResolvedPlayback> resolvePlayback({
   required MultimediaItem item,
   required String videoUrl,
   List<StreamResult>? preloadedStreams,
+  List<StreamResult>? preResolvedStreams,
   int probeCandidates = 3,
   Duration probeBudget = kProbeBudget,
   bool Function()? isCancelled,
@@ -250,11 +259,12 @@ Future<ResolvedPlayback> resolvePlayback({
   }
 
   final preloaded = preloadedStreams ?? const <StreamResult>[];
+  final preResolved = preResolvedStreams ?? const <StreamResult>[];
   final provider = _resolveProvider(read, item);
-  if (provider == null && preloaded.isEmpty) {
+  if (provider == null && preloaded.isEmpty && preResolved.isEmpty) {
     throw const StreamResolutionException(StreamResolutionFailure.noProvider);
   }
-  if (videoUrl.isEmpty && preloaded.isEmpty) {
+  if (videoUrl.isEmpty && preloaded.isEmpty && preResolved.isEmpty) {
     throw const StreamResolutionException(
       StreamResolutionFailure.nothingToPlay,
     );
@@ -267,6 +277,8 @@ Future<ResolvedPlayback> resolvePlayback({
   List<StreamResult> raw;
   if (handPicked) {
     raw = preloaded;
+  } else if (preResolved.isNotEmpty) {
+    raw = preResolved;
   } else {
     try {
       raw = await provider!.loadStreams(videoUrl);
@@ -439,19 +451,45 @@ int _savedStreamIndex(
 /// How long the rolling check may run before playback starts regardless: on
 /// the best candidate it has found, or the preferred one when it has found
 /// none. Fifty dead links at up to six seconds a batch is minutes of spinner.
-const Duration kProbeBudget = Duration(seconds: 10);
+///
+/// Six seconds, down from ten: a probe is now a single ranged request with a
+/// 2.5-second timeout (see [probeSource]), so two full rounds of dead
+/// candidates fit inside the budget, and anything still unanswered after
+/// that is a host playback should not wait on. Fresh samples from the
+/// pre-warm usually settle the race with no network at all.
+const Duration kProbeBudget = Duration(seconds: 6);
 
-/// Checks candidates in priority order, [limit] at a time, and resolves as
-/// soon as the highest-priority healthy one is known - with [0,1,2], a
-/// healthy 0 returns immediately rather than waiting on 1 and 2.
+/// How long one probe waits for its ranged request to answer.
+///
+/// Long enough for a cold TLS handshake to a distant CDN, short enough that
+/// a dead host costs less than the first-frame deadline it is protecting
+/// the viewer from. The pre-warm probes with a shorter timeout still,
+/// because nobody is waiting on those.
+const Duration kProbeTimeout = Duration(milliseconds: 2500);
+
+/// Checks candidates in priority order, [limit] at a time, and resolves to
+/// the best healthy one by ranked score (see source_ranking.dart): quality
+/// order, unless a lower candidate answered faster by more than its
+/// priority penalty.
 ///
 /// Rolling: a candidate found dead hands its place to the next unchecked one
 /// in line, so the check keeps [limit] going until something answers - and
 /// carries on doing so after it has answered, in the background, for the ones
 /// still out: the source list shows every slot filled rather than a dead one
-/// left where it fell. It used to look at the top three and stop, which left
-/// a dead one among them unreplaced and, with all three dead, opened the
-/// first of them anyway. Completing the caller's `abandon` stops it.
+/// left where it fell. Completing the caller's `abandon` stops it.
+///
+/// The ranking grace: a preferred candidate answering inside
+/// [kFastEnoughLatency] wins on the spot, because waiting to compare it
+/// against slower-priority hosts would only add spinner. Any other first
+/// healthy answer - slow, or not the preferred one - opens a
+/// [kRankingGrace] window for the probes already in flight to beat it by
+/// score. That window is the most ranking can ever add to startup, and it
+/// is only spent when the start was already slow.
+///
+/// Fresh samples in [sharedProbeCache] - measured by the details-screen
+/// pre-warm seconds earlier - settle candidates with no network at all.
+/// That is the common case after a pre-warm, and it is what makes the
+/// ranking free exactly when the viewer has been reading the synopsis.
 ///
 /// Falls back to [startIndex] if every candidate fails, so a wrong probe never
 /// blocks playback outright, and to the best found so far once [budget] runs
@@ -477,65 +515,126 @@ Future<int> _firstHealthyStream(
   if (order.length <= 1) return start;
 
   final completer = Completer<int>();
-  final results = <int, bool>{};
+  final samples = <int, ProbeSample>{};
   var dispatched = 0;
+  var inFlight = 0;
   var abandoned = false;
   Timer? deadline;
+  Timer? grace;
 
-  /// Ends the check on [index]. The deadline goes in the same breath, not
+  /// Ends the check on [index]. Both timers go in the same breath, not
   /// after the caller wakes: a probe answering as the screen closes would
-  /// otherwise leave it armed for up to [budget] behind a dead screen.
+  /// otherwise leave them armed behind a dead screen.
   void finish(int index) {
     if (completer.isCompleted) return;
     deadline?.cancel();
+    grace?.cancel();
     completer.complete(index);
   }
 
-  /// The best answer the check has actually produced: the highest-priority
+  /// The best answer the check has actually produced: the highest-ranked
   /// healthy candidate, or [start] when there is none.
   int bestSoFar() {
-    for (final c in order) {
-      if (results[c] ?? false) return c;
-    }
-    return start;
+    final ranked = rankCandidates(
+      priorityOrder: order,
+      samples: samples,
+      now: DateTime.now(),
+    );
+    final best = ranked.first;
+    return (samples[best]?.healthy ?? false) ? best : start;
   }
 
   void decide() {
     if (completer.isCompleted) return;
-    // Dispatch follows priority, so nothing undispatched can outrank what is.
-    for (final c in order.take(dispatched)) {
-      final answer = results[c];
-      if (answer == null) return; // a better one is still in flight
-      if (answer) {
-        finish(c);
-        return;
-      }
+    final healthy = <int>[
+      for (final index in order)
+        if (samples[index]?.healthy ?? false) index,
+    ];
+    if (healthy.isEmpty) {
+      if (dispatched == order.length && inFlight == 0) finish(start);
+      return;
     }
-    if (dispatched == order.length) finish(start); // all failed
+    final best = bestSoFar();
+    // The preferred source, answering fast: nothing in flight can justify
+    // making the viewer wait for a comparison.
+    if (best == order.first && samples[best]!.latency <= kFastEnoughLatency) {
+      finish(best);
+      return;
+    }
+    // Nothing left to compare against.
+    if (inFlight == 0) {
+      finish(best);
+      return;
+    }
+    // A slow or low-priority winner: give the probes already out one short
+    // window to beat it by score, then open the best known.
+    grace ??= Timer(kRankingGrace, () => finish(bestSoFar()));
   }
 
-  late final void Function() dispatchNext;
+  late final void Function() pump;
 
-  void record(int idx, bool healthy) {
+  void record(int idx, ProbeSample sample) {
     // Reported before the completion guard, so a candidate that answers after
     // the check is over still explains itself rather than staying "trying"
     // on screen forever.
-    onProbe?.call(idx, healthy ? ProbeOutcome.healthy : ProbeOutcome.unhealthy);
-    results[idx] = healthy;
+    onProbe?.call(
+      idx,
+      sample.healthy ? ProbeOutcome.healthy : ProbeOutcome.unhealthy,
+    );
+    samples[idx] = sample;
     // Also once decided: the replacement is for the list, not the choice.
-    if (!healthy && !abandoned) dispatchNext();
+    if (!sample.healthy && !abandoned) pump();
     decide();
   }
 
-  dispatchNext = () {
-    if (dispatched >= order.length) return;
-    final idx = order[dispatched++];
-    onProbe?.call(idx, ProbeOutcome.trying);
-    unawaited(
-      _isHealthy(streams[idx])
-          .then((h) => record(idx, h))
-          .catchError((_) => record(idx, false)),
-    );
+  void pumpRace() {
+    while (!abandoned && inFlight < limit && dispatched < order.length) {
+      final idx = order[dispatched++];
+      final cached = sharedProbeCache.get(
+        streams[idx].url,
+        now: DateTime.now(),
+      );
+      if (cached != null) {
+        // Measured moments ago by the pre-warm. Reporting it through the
+        // same path as a live answer keeps the source list honest about
+        // which rows are known-good.
+        record(idx, cached);
+        continue;
+      }
+      inFlight++;
+      onProbe?.call(idx, ProbeOutcome.trying);
+      unawaited(
+        probeSource(streams[idx]).then((sample) {
+          inFlight--;
+          // Uncheckable candidates pass without a measurement; the zero
+          // latency keeps them ranked by priority alone.
+          record(
+            idx,
+            sample ??
+                ProbeSample(
+                  healthy: true,
+                  latency: Duration.zero,
+                  at: DateTime.now(),
+                ),
+          );
+        }),
+      );
+    }
+  }
+
+  var pumping = false;
+  pump = () {
+    // record() calls back into pump for a dead candidate's replacement.
+    // Cached answers settle synchronously, so without this guard a long
+    // list of cached-dead candidates recurses once per candidate; the
+    // outer loop already re-checks its condition after every record.
+    if (pumping) return;
+    pumping = true;
+    try {
+      pumpRace();
+    } finally {
+      pumping = false;
+    }
   };
 
   // Armed before the probes are dispatched: a pick that has already happened
@@ -559,9 +658,7 @@ Future<int> _firstHealthyStream(
   }
   deadline = Timer(budget, () => finish(bestSoFar()));
 
-  for (var i = 0; i < limit; i++) {
-    dispatchNext();
-  }
+  pump();
 
   final winner = await completer.future;
   if (isCancelled?.call() ?? false) return start;
@@ -579,38 +676,66 @@ bool isUncheckableSource(StreamResult stream) =>
     stream.url.endsWith('.torrent') ||
     stream.url.startsWith('/');
 
-/// The health probe for one source, outside the race: the same HEAD and
-/// ranged GET, for a source opened without having been checked - picked by
-/// the viewer from past the top few, or reached by failover.
-Future<bool> isReachable(StreamResult stream) => _isHealthy(stream);
+/// The health probe for one source, outside the race: the same ranged
+/// request, for a source opened without having been checked - picked by
+/// the viewer from past the top few, or reached by failover. Always a fresh
+/// measurement, never the cache: the caller is asking about a source it is
+/// about to open, and a stale "healthy" is exactly what it must not hear.
+Future<bool> isReachable(StreamResult stream) async =>
+    (await probeSource(stream))?.healthy ?? true;
 
-/// HEAD first, then a one-byte ranged GET for servers that reject HEAD.
-Future<bool> _isHealthy(StreamResult stream) async {
-  if (isUncheckableSource(stream)) return true;
+/// Probes one source with a single one-byte ranged GET and times it.
+///
+/// One request, not HEAD-then-GET: a large share of CDNs reject or mishandle
+/// HEAD, and the old sequence paid a full timeout for the HEAD before the
+/// GET that actually answered - up to six seconds per dead candidate. A
+/// ranged GET is also the request playback itself will make, so a pass
+/// means the real thing works, headers and all, and the byte it returns
+/// warms the CDN edge for the engine's own request moments later.
+///
+/// The body is cancelled after the first chunk: a server that ignores the
+/// Range header starts sending the whole file, and the probe must never
+/// become a download competing with playback.
+///
+/// Returns null for a candidate that cannot be probed (see
+/// [isUncheckableSource]) - no measurement exists, and inventing one would
+/// rank a torrent against measured hosts on fiction. Every measured sample
+/// is written to [sharedProbeCache] so failover and the next resolve rank
+/// on evidence instead of re-asking.
+Future<ProbeSample?> probeSource(
+  StreamResult stream, {
+  Duration timeout = kProbeTimeout,
+}) async {
+  if (isUncheckableSource(stream)) return null;
 
   final uri = Uri.tryParse(stream.url);
-  if (uri == null || !uri.hasScheme) return false;
-  final headers = playbackHeaders(stream);
-
-  try {
-    final resp = await http
-        .head(uri, headers: headers)
-        .timeout(const Duration(seconds: 3));
-    if (resp.statusCode < 400) return true;
-  } catch (_) {
-    // Fall through to the ranged GET.
+  final stopwatch = Stopwatch()..start();
+  ProbeSample sample(bool healthy) {
+    stopwatch.stop();
+    final result = ProbeSample(
+      healthy: healthy,
+      latency: stopwatch.elapsed,
+      at: DateTime.now(),
+    );
+    sharedProbeCache.put(stream.url, result);
+    return result;
   }
+
+  if (uri == null || !uri.hasScheme) return sample(false);
 
   final client = http.Client();
   try {
     final request = http.Request('GET', uri);
-    request.headers.addAll(headers);
+    request.headers.addAll(playbackHeaders(stream));
     request.headers.putIfAbsent('Range', () => 'bytes=0-0');
-    final resp = await client.send(request).timeout(const Duration(seconds: 3));
+    final resp = await client.send(request).timeout(timeout);
+    // 416 means the range was refused but the resource answered - the host
+    // is alive and the engine's own request is a different shape.
+    final healthy = resp.statusCode < 400 || resp.statusCode == 416;
     await resp.stream.listen((_) {}).cancel();
-    return resp.statusCode < 400 || resp.statusCode == 416;
+    return sample(healthy);
   } catch (_) {
-    return false;
+    return sample(false);
   } finally {
     client.close();
   }

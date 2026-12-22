@@ -9,6 +9,7 @@ import 'package:yumeflix/core/utils/layout_constants.dart';
 import 'package:yumeflix/core/utils/responsive_breakpoints.dart';
 import 'package:yumeflix/shared/widgets/custom_bottom_nav.dart';
 import 'package:yumeflix/shared/widgets/app_sidebar.dart';
+import 'package:yumeflix/shared/widgets/glass_card.dart';
 import 'package:yumeflix/shared/widgets/tv_footer.dart';
 
 import 'package:yumeflix/l10n/generated/app_localizations.dart';
@@ -64,6 +65,15 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
   /// a clock that is already ticking. See [_setCursorAutoHide].
   bool _cursorAutoHide = false;
 
+  /// Whether the phone dock is in its compact (scrolled-down) form.
+  /// A notifier so a scroll-direction change rebuilds only the dock,
+  /// never the branch screens under it.
+  final ValueNotifier<bool> _navCompact = ValueNotifier<bool>(false);
+
+  /// Accumulated vertical scroll distance in the current direction,
+  /// for compact/expand hysteresis (see [_onScrollNotification]).
+  double _scrollAccum = 0;
+
   /// Where the pointer was when the clock was last re-armed.
   ///
   /// Motion is what counts: a hover is re-delivered at an unchanged position
@@ -76,10 +86,49 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
   @override
   void dispose() {
     _cursorIdleTimer?.cancel();
+    _navCompact.dispose();
     for (final n in _sidebarNodes) {
       n.dispose();
     }
     super.dispose();
+  }
+
+  /// Phone dock compact-on-scroll: shrink after a sustained scroll
+  /// down away from the top, restore on scroll up or back near the
+  /// top. Vertical scrollables only (horizontal rails must not drive
+  /// it), with distance hysteresis so it never flaps mid-gesture.
+  /// The dock is never hidden and its reserved padding never
+  /// changes, so focus/tap targets and content layout are stable in
+  /// both states. Returning false lets the notification keep
+  /// bubbling to any other listener.
+  bool _onScrollNotification(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    if (notification is ScrollUpdateNotification) {
+      final delta = notification.scrollDelta ?? 0;
+      if (notification.metrics.pixels <= 24) {
+        _scrollAccum = 0;
+        if (_navCompact.value) _navCompact.value = false;
+        return false;
+      }
+      // Reset accumulation when direction flips.
+      if ((_scrollAccum > 0 && delta < 0) || (_scrollAccum < 0 && delta > 0)) {
+        _scrollAccum = 0;
+      }
+      _scrollAccum += delta;
+      if (_scrollAccum > 72 && notification.metrics.pixels > 140) {
+        if (!_navCompact.value) _navCompact.value = true;
+        _scrollAccum = 0;
+      } else if (_scrollAccum < -48) {
+        if (_navCompact.value) _navCompact.value = false;
+        _scrollAccum = 0;
+      }
+    } else if (notification is ScrollEndNotification) {
+      _scrollAccum = 0;
+      if (notification.metrics.pixels <= 24 && _navCompact.value) {
+        _navCompact.value = false;
+      }
+    }
+    return false;
   }
 
   /// Every pointer event means the same two things: the focus highlight is no
@@ -261,105 +310,113 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
         );
 
         if (profile.isTv || context.isTabletOrLarger) {
-          return PopScope(
-            canPop: isAtDefaultHome,
-            onPopInvokedWithResult: (didPop, result) {
-              if (!didPop) {
-                widget.navigationShell.goBranch(defaultIndex);
-              }
-            },
-            child: Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerDown: _onPointerDown,
-              onPointerHover: _onPointerHover,
-              onPointerMove: _onPointerMove,
-              child: MouseRegion(
-                key: kTvCursorRegionKey,
-                // Not opaque: `deferToChild` adds no hit target of its own, so
-                // taking the cursor away cannot take a tap away with it.
-                opaque: false,
-                onEnter: _onPointerEnter,
-                // Present in every frame, cursor value or not. Putting the
-                // MouseRegion into the tree only when it has something to say
-                // would remount the branch Navigator under it and throw away
-                // the scroll position of every screen in the shell.
-                cursor: _cursorHidden
-                    ? SystemMouseCursors.none
-                    : MouseCursor.defer,
-                child: Focus(
-                  canRequestFocus: false,
-                  skipTraversal: true,
-                  onKeyEvent: (node, event) {
-                    if (event is KeyDownEvent) {
-                      final key = event.logicalKey;
-                      if (key == LogicalKeyboardKey.arrowDown ||
-                          key == LogicalKeyboardKey.arrowUp ||
-                          key == LogicalKeyboardKey.arrowLeft ||
-                          key == LogicalKeyboardKey.arrowRight ||
-                          key == LogicalKeyboardKey.enter ||
-                          key == LogicalKeyboardKey.select ||
-                          key == LogicalKeyboardKey.space ||
-                          key == LogicalKeyboardKey.tab) {
-                        ref
-                            .read<DpadActiveNotifier>(
-                              isDpadActiveProvider.notifier,
-                            )
-                            .set(true);
+          // Fake glass on TV / Fire Stick / low-end (no BackdropFilter
+          // saveLayer); capable tablets/desktops keep real blur. This
+          // is the shell-wide scope the glass primitives read.
+          return GlassQualityScope(
+            quality: (profile.isTv || profile.isLowEnd)
+                ? GlassQuality.fake
+                : GlassQuality.real,
+            child: PopScope(
+              canPop: isAtDefaultHome,
+              onPopInvokedWithResult: (didPop, result) {
+                if (!didPop) {
+                  widget.navigationShell.goBranch(defaultIndex);
+                }
+              },
+              child: Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerDown: _onPointerDown,
+                onPointerHover: _onPointerHover,
+                onPointerMove: _onPointerMove,
+                child: MouseRegion(
+                  key: kTvCursorRegionKey,
+                  // Not opaque: `deferToChild` adds no hit target of its own, so
+                  // taking the cursor away cannot take a tap away with it.
+                  opaque: false,
+                  onEnter: _onPointerEnter,
+                  // Present in every frame, cursor value or not. Putting the
+                  // MouseRegion into the tree only when it has something to say
+                  // would remount the branch Navigator under it and throw away
+                  // the scroll position of every screen in the shell.
+                  cursor: _cursorHidden
+                      ? SystemMouseCursors.none
+                      : MouseCursor.defer,
+                  child: Focus(
+                    canRequestFocus: false,
+                    skipTraversal: true,
+                    onKeyEvent: (node, event) {
+                      if (event is KeyDownEvent) {
+                        final key = event.logicalKey;
+                        if (key == LogicalKeyboardKey.arrowDown ||
+                            key == LogicalKeyboardKey.arrowUp ||
+                            key == LogicalKeyboardKey.arrowLeft ||
+                            key == LogicalKeyboardKey.arrowRight ||
+                            key == LogicalKeyboardKey.enter ||
+                            key == LogicalKeyboardKey.select ||
+                            key == LogicalKeyboardKey.space ||
+                            key == LogicalKeyboardKey.tab) {
+                          ref
+                              .read<DpadActiveNotifier>(
+                                isDpadActiveProvider.notifier,
+                              )
+                              .set(true);
+                        }
                       }
-                    }
-                    return KeyEventResult.ignored;
-                  },
-                  child: Material(
-                    color: Theme.of(context).scaffoldBackgroundColor,
-                    child: SafeArea(
-                      bottom: false,
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          // Content in its own traversal group, positioned first (bottom layer)
-                          Positioned.fill(
-                            child: Padding(
-                              padding: const EdgeInsets.only(
-                                left: LayoutConstants.sidebarWidthCompact,
+                      return KeyEventResult.ignored;
+                    },
+                    child: Material(
+                      color: Theme.of(context).scaffoldBackgroundColor,
+                      child: SafeArea(
+                        bottom: false,
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            // Content in its own traversal group, positioned first (bottom layer)
+                            Positioned.fill(
+                              child: Padding(
+                                padding: const EdgeInsets.only(
+                                  left: LayoutConstants.sidebarWidthCompact,
+                                ),
+                                child: FocusTraversalGroup(
+                                  policy: WidgetOrderTraversalPolicy(),
+                                  child: Focus(
+                                    canRequestFocus: false,
+                                    skipTraversal: true,
+                                    onKeyEvent: _onContentKeyEvent,
+                                    child: widget.navigationShell,
+                                  ),
+                                ),
                               ),
+                            ),
+                            // Sidebar in its own traversal group, positioned second (top layer)
+                            Positioned(
+                              left: 0,
+                              top: 0,
+                              bottom: 0,
+                              width: LayoutConstants.sidebarWidthCompact,
                               child: FocusTraversalGroup(
                                 policy: WidgetOrderTraversalPolicy(),
-                                child: Focus(
-                                  canRequestFocus: false,
-                                  skipTraversal: true,
-                                  onKeyEvent: _onContentKeyEvent,
-                                  child: widget.navigationShell,
+                                child: AppSidebar(
+                                  currentIndex: _sidebarIndexForBranch(
+                                    widget.navigationShell.currentIndex,
+                                  ),
+                                  onItemTapped: (int index) =>
+                                      _onSidebarItemTapped(index, context),
+                                  focusNodes: _sidebarNodes,
                                 ),
                               ),
                             ),
-                          ),
-                          // Sidebar in its own traversal group, positioned second (top layer)
-                          Positioned(
-                            left: 0,
-                            top: 0,
-                            bottom: 0,
-                            width: LayoutConstants.sidebarWidthCompact,
-                            child: FocusTraversalGroup(
-                              policy: WidgetOrderTraversalPolicy(),
-                              child: AppSidebar(
-                                currentIndex: _sidebarIndexForBranch(
-                                  widget.navigationShell.currentIndex,
-                                ),
-                                onItemTapped: (int index) =>
-                                    _onSidebarItemTapped(index, context),
-                                focusNodes: _sidebarNodes,
+                            if (widget.navigationShell.currentIndex == 1 ||
+                                widget.navigationShell.currentIndex == 3)
+                              const Positioned(
+                                left: LayoutConstants.sidebarWidthCompact,
+                                right: 0,
+                                bottom: 0,
+                                child: TvFooter(),
                               ),
-                            ),
-                          ),
-                          if (widget.navigationShell.currentIndex == 1 ||
-                              widget.navigationShell.currentIndex == 3)
-                            const Positioned(
-                              left: LayoutConstants.sidebarWidthCompact,
-                              right: 0,
-                              bottom: 0,
-                              child: TvFooter(),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -371,39 +428,61 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
 
         // Mobile uses Bottom Navigation
         final bottomInset = CustomBottomNavBar.bottomInsetFor(context);
-        final navBarTotalHeight = CustomBottomNavBar.height + bottomInset;
+        // Reserved space is always the full dock height, even while
+        // the dock is compact: content must not jump when it shrinks.
+        final navBarTotalHeight = CustomBottomNavBar.reservedHeightFor(context);
         final mq = MediaQuery.of(context);
 
-        return PopScope(
-          canPop: isAtDefaultHome,
-          onPopInvokedWithResult: (didPop, result) {
-            if (!didPop) {
-              widget.navigationShell.goBranch(defaultIndex);
-            }
-          },
-          child: Scaffold(
-            resizeToAvoidBottomInset: false,
-            extendBody: true,
-            body: MediaQuery(
-              data: mq.copyWith(
-                padding: mq.padding.copyWith(
-                  bottom: mq.padding.bottom + navBarTotalHeight,
+        // Glass quality for the whole shell, from the device profile:
+        // real clipped blur on capable phones, fake glass on low-end.
+        // (TV/tablet take the sidebar branch above; home installs its
+        // own scope too, with the same decision.) Without this the
+        // dock — which lives outside home — defaulted to real blur
+        // even on low-end phones.
+        final glassQuality = profile.isLowEnd
+            ? GlassQuality.fake
+            : GlassQuality.real;
+
+        return GlassQualityScope(
+          quality: glassQuality,
+          child: PopScope(
+            canPop: isAtDefaultHome,
+            onPopInvokedWithResult: (didPop, result) {
+              if (!didPop) {
+                widget.navigationShell.goBranch(defaultIndex);
+              }
+            },
+            child: Scaffold(
+              resizeToAvoidBottomInset: false,
+              extendBody: true,
+              body: MediaQuery(
+                data: mq.copyWith(
+                  padding: mq.padding.copyWith(
+                    bottom: mq.padding.bottom + navBarTotalHeight,
+                  ),
+                  viewPadding: mq.viewPadding.copyWith(
+                    bottom: mq.viewPadding.bottom + navBarTotalHeight,
+                  ),
                 ),
-                viewPadding: mq.viewPadding.copyWith(
-                  bottom: mq.viewPadding.bottom + navBarTotalHeight,
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: _onScrollNotification,
+                  child: widget.navigationShell,
                 ),
               ),
-              child: widget.navigationShell,
-            ),
-            bottomNavigationBar: Padding(
-              padding: EdgeInsets.only(
-                left: 24,
-                right: 24,
-                bottom: bottomInset,
-              ),
-              child: CustomBottomNavBar(
-                currentIndex: widget.navigationShell.currentIndex,
-                onTap: (index) => _onItemTapped(index, context),
+              bottomNavigationBar: Padding(
+                padding: EdgeInsets.only(
+                  left: CustomBottomNavBar.horizontalMargin,
+                  right: CustomBottomNavBar.horizontalMargin,
+                  bottom: bottomInset,
+                ),
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: _navCompact,
+                  builder: (context, compact, _) => CustomBottomNavBar(
+                    currentIndex: widget.navigationShell.currentIndex,
+                    compact: compact,
+                    onTap: (index) => _onItemTapped(index, context),
+                  ),
+                ),
               ),
             ),
           ),

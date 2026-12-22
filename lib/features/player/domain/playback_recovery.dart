@@ -48,6 +48,24 @@ const Duration kFirstFrameDeadline = Duration(seconds: 30);
 /// abandon every torrent before it had a chance to seed.
 const Duration kTorrentStallRecoverAfter = Duration(minutes: 3);
 
+/// The first-frame deadline for one attempt, given what else could be tried.
+///
+/// With another candidate waiting, a source that has shown nothing in
+/// fifteen seconds is costing the viewer the alternate that might already
+/// be playing: the probe race only opens a host that answered a ranged
+/// request (or the best available when none did), so fifteen seconds to a
+/// first picture is generous for a host that is actually serving. As the
+/// only candidate, the same source keeps the full [kFirstFrameDeadline] -
+/// there is nothing better to spend the wait on, and slow CDNs do
+/// occasionally take that long. A torrent always keeps its minutes.
+Duration firstFrameDeadlineFor({
+  required bool isTorrent,
+  required bool hasAlternatives,
+}) {
+  if (isTorrent) return kTorrentStallRecoverAfter;
+  return hasAlternatives ? const Duration(seconds: 15) : kFirstFrameDeadline;
+}
+
 /// Whether a stall of [stalledFor] warrants doing something about it yet.
 ///
 /// The input is elapsed-time-since-progress rather than the engine's state

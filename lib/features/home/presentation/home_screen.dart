@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -20,6 +21,7 @@ import 'package:yumeflix/features/extensions/providers/extensions_controller.dar
 import 'package:yumeflix/features/explore/presentation/widgets/media_horizontal_list.dart';
 import 'package:yumeflix/features/home/presentation/widgets/continue_watching_section.dart';
 import 'package:yumeflix/features/home/presentation/widgets/dashboard_header_bar.dart';
+import 'package:yumeflix/features/home/presentation/widgets/home_fan_trio.dart';
 import 'package:yumeflix/features/home/presentation/widgets/synced_progress_section.dart';
 import 'package:yumeflix/features/library/presentation/history_provider.dart';
 import 'package:yumeflix/features/search/presentation/search_provider.dart';
@@ -29,11 +31,10 @@ import 'package:yumeflix/features/tracking/domain/sync_progress_item.dart';
 import 'package:yumeflix/l10n/generated/app_localizations.dart';
 import 'package:yumeflix/shared/focus/app_focus.dart';
 import 'package:yumeflix/shared/widgets/cards_wrapper.dart';
+import 'package:yumeflix/shared/widgets/custom_bottom_nav.dart';
 import 'package:yumeflix/shared/widgets/custom_widgets.dart';
 import 'package:yumeflix/shared/widgets/desktop_scroll_wrapper.dart';
 import 'package:yumeflix/shared/widgets/glass_card.dart';
-import 'package:yumeflix/shared/widgets/loading_indicator.dart';
-import 'package:yumeflix/shared/widgets/multimedia_card.dart';
 import 'package:yumeflix/shared/widgets/section_header.dart';
 import 'package:yumeflix/shared/widgets/shimmer_placeholder.dart';
 
@@ -246,7 +247,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               top: 0,
               left: 0,
               right: 0,
-              child: _buildPhoneTopBar(context, l10n),
+              child: _buildPhoneTopBar(context, l10n, glassQuality),
             ),
           ],
         ),
@@ -256,31 +257,173 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     return GlassQualityScope(quality: glassQuality, child: scaffold);
   }
 
-  Widget _buildPhoneTopBar(BuildContext context, AppLocalizations l10n) {
+  /// Phone top bar: edge-to-edge feathered glass with no hard bottom
+  /// edge. The 3.0.0 bar was a solid container whose fill faded in on
+  /// scroll and ended in a 1 dp border — over bright hero art that
+  /// read as a harsh flat cutoff slicing the poster.
+  ///
+  /// Now the backdrop is two clipped blur layers (capable phones):
+  /// a soft sigma-8 layer extending [feather] below the bar content,
+  /// and a stronger sigma-14 layer over the content area only, both
+  /// carrying a canvas tint gradient that fades to fully transparent
+  /// at the feather's bottom edge. Sigmas are static (never animated);
+  /// only the tint alpha deepens subtly as the hero scrolls away.
+  /// Fake-glass devices (TV/low-end — the phone bar itself is not on
+  /// TV, but low-end phones take this path) get the same feathered
+  /// tint gradient with no BackdropFilter at all. The wordmark,
+  /// search circle and provider pill sit crisp on top, unblurred,
+  /// and the feather zone is pointer-transparent so hero taps and
+  /// scrolling pass straight through it.
+  Widget _buildPhoneTopBar(
+    BuildContext context,
+    AppLocalizations l10n,
+    GlassQuality glassQuality,
+  ) {
     final theme = Theme.of(context);
     final topInset = MediaQuery.paddingOf(context).top;
+    const feather = 34.0;
+    final contentHeight = topInset + 10 + 42 + 10;
+    final canvas = theme.scaffoldBackgroundColor;
+    // Passed in explicitly: this context sits above the
+    // GlassQualityScope installed in build(), so reading the scope
+    // here would always fall back to real glass.
+    final realGlass = glassQuality == GlassQuality.real;
+
     return ValueListenableBuilder<double>(
       valueListenable: _topBarOpacity,
-      builder: (context, opacity, child) {
-        return Container(
-          padding: EdgeInsets.fromLTRB(
-            YumeDesign.pageInset,
-            topInset + 10,
-            YumeDesign.pageInset,
-            10,
-          ),
-          decoration: BoxDecoration(
-            color: theme.scaffoldBackgroundColor.withValues(
-              alpha: opacity * 0.92,
-            ),
-            border: Border(
-              bottom: BorderSide(
-                color: Colors.white.withValues(alpha: opacity * 0.08),
-                width: 1,
+      builder: (context, t, child) {
+        // Tint deepens with scroll (t: 0 over hero → 1 hero gone).
+        // Even at t=0 there is a whisper of tint at the very top so
+        // the wordmark reads over bright art; it always reaches
+        // alpha 0 at the feather's bottom edge — no cutoff line.
+        final topAlpha = 0.42 + 0.34 * t;
+        final midAlpha = 0.20 + 0.34 * t;
+        Widget tintLayer(
+          double height,
+          List<double> alphas,
+          List<double> stops,
+        ) {
+          return Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: height,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      for (final a in alphas) canvas.withValues(alpha: a),
+                    ],
+                    stops: stops,
+                  ),
+                ),
               ),
             ),
+          );
+        }
+
+        Widget blurLayer(double height, double sigma, Widget tint) {
+          if (!realGlass) {
+            return Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: height,
+              child: IgnorePointer(child: tint),
+            );
+          }
+          return Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: height,
+            child: IgnorePointer(
+              child: ClipRect(
+                child: BackdropFilter(
+                  filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+                  child: tint,
+                ),
+              ),
+            ),
+          );
+        }
+
+        return SizedBox(
+          height: contentHeight + feather,
+          child: Stack(
+            children: [
+              // Feather layer: soft blur + tint fading to nothing.
+              blurLayer(
+                contentHeight + feather,
+                YumeDesign.glassSigmaSmall,
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        canvas.withValues(alpha: topAlpha * 0.55),
+                        canvas.withValues(alpha: midAlpha * 0.55),
+                        canvas.withValues(alpha: 0),
+                      ],
+                      stops: [
+                        0.0,
+                        contentHeight / (contentHeight + feather),
+                        1.0,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              // Content layer: stronger blur, tint already easing off
+              // at its bottom edge so the step down to the feather
+              // layer is invisible.
+              blurLayer(
+                contentHeight + feather * 0.45,
+                YumeDesign.glassSigma,
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        canvas.withValues(alpha: topAlpha),
+                        canvas.withValues(alpha: midAlpha),
+                        canvas.withValues(alpha: 0),
+                      ],
+                      stops: const [0.0, 0.72, 1.0],
+                    ),
+                  ),
+                ),
+              ),
+              // Fake glass has no blur to carry the legibility, so it
+              // gets one extra feathered tint pass instead.
+              if (!realGlass)
+                tintLayer(
+                  contentHeight + feather,
+                  [0.34 + 0.30 * t, 0.16 + 0.26 * t, 0],
+                  [0.0, contentHeight / (contentHeight + feather), 1.0],
+                ),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: contentHeight,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    YumeDesign.pageInset,
+                    topInset + 10,
+                    YumeDesign.pageInset,
+                    10,
+                  ),
+                  child: child,
+                ),
+              ),
+            ],
           ),
-          child: child,
         );
       },
       child: Row(
@@ -436,14 +579,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         : MediaQuery.paddingOf(context).top + 68;
 
     if (isResolving) {
-      return Padding(
-        padding: EdgeInsets.only(top: topClearance),
-        child: Center(
-          child: AppLoadingIndicator(
-            color: Theme.of(context).colorScheme.primary,
-          ),
-        ),
-      );
+      return _buildLoadingSkeleton(context, isWidescreen: isWidescreen);
     }
 
     if (ref.watch(activeProviderProvider) == null) {
@@ -454,18 +590,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     }
 
     return switch (state) {
-      HomeLoading() => _withGradientEdgeHint(
-        CustomScrollView(
-          controller: _scrollController,
-          slivers: [
-            SliverToBoxAdapter(
-              child: _buildHeroShimmer(context, isWidescreen: isWidescreen),
-            ),
-            SliverToBoxAdapter(child: _buildListShimmer(context)),
-            SliverToBoxAdapter(child: _buildListShimmer(context)),
-            SliverToBoxAdapter(child: _buildListShimmer(context)),
-          ],
-        ),
+      HomeLoading() => _buildLoadingSkeleton(
+        context,
+        isWidescreen: isWidescreen,
       ),
       HomeNoProvider() => Padding(
         padding: EdgeInsets.only(top: topClearance),
@@ -591,7 +718,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 ),
               ),
 
-              const SliverPadding(padding: EdgeInsets.only(bottom: 110)),
+              SliverPadding(
+                padding: EdgeInsets.only(
+                  bottom: CustomBottomNavBar.contentBottomPadding(context),
+                ),
+              ),
             ],
           ),
         ),
@@ -850,28 +981,213 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
   }
 
+  /// Full home skeleton: hero, fanned Trending trio (phone) and
+  /// poster rails, in the exact silhouettes the real sections will
+  /// occupy, so nothing jumps when data lands. Used for both the
+  /// provider-resolving state (previously a bare spinner) and the
+  /// home-data loading state.
+  Widget _buildLoadingSkeleton(
+    BuildContext context, {
+    required bool isWidescreen,
+  }) {
+    return _withGradientEdgeHint(
+      CustomScrollView(
+        controller: _scrollController,
+        physics: const NeverScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(
+            child: _buildHeroShimmer(context, isWidescreen: isWidescreen),
+          ),
+          if (!isWidescreen)
+            SliverToBoxAdapter(child: _buildFanShimmer(context)),
+          SliverToBoxAdapter(child: _buildListShimmer(context)),
+          SliverToBoxAdapter(child: _buildListShimmer(context)),
+          SliverToBoxAdapter(child: _buildListShimmer(context)),
+          SliverPadding(
+            padding: EdgeInsets.only(
+              bottom: CustomBottomNavBar.contentBottomPadding(context),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildHeroShimmer(BuildContext context, {required bool isWidescreen}) {
     final size = MediaQuery.sizeOf(context);
     final heroHeight = _heroHeight(size, isLarge: isWidescreen);
-    if (isWidescreen) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(
-          LayoutConstants.dashboardContentPadding,
-          4,
-          LayoutConstants.dashboardContentPadding,
-          0,
+    final canvas = Theme.of(context).scaffoldBackgroundColor;
+    final inset = isWidescreen
+        ? LayoutConstants.dashboardContentPadding
+        : YumeDesign.pageInset;
+
+    // Artwork block with the same bottom melt as the real hero, plus
+    // title / badge / dots placeholders grouped left, so the loaded
+    // hero replaces it without a layout shift.
+    final hero = SizedBox(
+      height: heroHeight,
+      width: double.infinity,
+      child: ClipRRect(
+        borderRadius: isWidescreen ? YumeDesign.panelRadius : BorderRadius.zero,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ShimmerPlaceholder.rectangular(
+              width: double.infinity,
+              height: heroHeight,
+              borderRadius: 0,
+            ),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        canvas.withValues(alpha: 0),
+                        canvas.withValues(alpha: 0.55),
+                        canvas,
+                      ],
+                      stops: const [0.45, 0.82, 1.0],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              left: inset,
+              bottom: 34,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ShimmerPlaceholder.rectangular(
+                    width: size.width * 0.52,
+                    height: 38,
+                    borderRadius: 8,
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      ShimmerPlaceholder.rectangular(
+                        width: 76,
+                        height: 24,
+                        borderRadius: 999,
+                      ),
+                      const SizedBox(width: 8),
+                      ShimmerPlaceholder.rectangular(
+                        width: 58,
+                        height: 24,
+                        borderRadius: 999,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            Positioned(
+              left: inset,
+              bottom: 14,
+              child: Row(
+                children: [
+                  for (var i = 0; i < 5; i++) ...[
+                    if (i > 0) const SizedBox(width: 6),
+                    Container(
+                      width: i == 0 ? 30 : 9,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(
+                          alpha: i == 0 ? 0.5 : 0.22,
+                        ),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ),
-        child: ShimmerPlaceholder(
-          width: double.infinity,
-          height: heroHeight,
-          borderRadius: YumeDesign.radiusPanel,
+      ),
+    );
+
+    if (!isWidescreen) return hero;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        LayoutConstants.dashboardContentPadding,
+        4,
+        LayoutConstants.dashboardContentPadding,
+        0,
+      ),
+      child: hero,
+    );
+  }
+
+  /// Fanned-trio skeleton matching [HomeFanTrio]'s geometry: header
+  /// line, then three tilted poster blocks, centre raised.
+  Widget _buildFanShimmer(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final cardWidth = (width * 0.36).clamp(124.0, 176.0);
+    final cardHeight = cardWidth * 1.5;
+    final centreX = (width - cardWidth) / 2;
+
+    Widget card(double left, double top, double angle) {
+      return Positioned(
+        left: left,
+        top: top,
+        width: cardWidth,
+        height: cardHeight,
+        child: Transform.rotate(
+          angle: angle,
+          child: ShimmerPlaceholder(
+            width: cardWidth,
+            height: cardHeight,
+            borderRadius: 18,
+          ),
         ),
       );
     }
-    return ShimmerPlaceholder.rectangular(
-      width: double.infinity,
-      height: heroHeight,
-      borderRadius: 0,
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            YumeDesign.pageInset,
+            YumeDesign.sectionGap,
+            YumeDesign.pageInset,
+            YumeDesign.space6,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              ShimmerPlaceholder.rectangular(
+                width: 150,
+                height: 26,
+                borderRadius: 6,
+              ),
+              ShimmerPlaceholder.rectangular(
+                width: 92,
+                height: 34,
+                borderRadius: 999,
+              ),
+            ],
+          ),
+        ),
+        SizedBox(
+          height: cardHeight + 44,
+          width: width,
+          child: Stack(
+            clipBehavior: Clip.hardEdge,
+            children: [
+              card(centreX - cardWidth * 0.72, 26, -0.10),
+              card(centreX + cardWidth * 0.72, 26, 0.10),
+              card(centreX, 0, 0.02),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -1135,159 +1451,204 @@ class _HomeHeroState extends State<_HomeHero>
         ? LayoutConstants.dashboardContentPadding
         : YumeDesign.pageInset;
     final item = widget.items[_index];
+    final canvas = Theme.of(context).scaffoldBackgroundColor;
 
+    // Seam fix (3.0.1): a strip of un-scrimmed poster leaked below
+    // the hero's bottom gradient, above Trending. The artwork layer
+    // is scaled past the hero box by the Ken Burns drift (up to
+    // 1.07x) and the crossfade (up to 1.04x) inside a
+    // RepaintBoundary + Opacity layer stack, and the sliver viewport
+    // does not clip per-sliver paint overflow — so scaled artwork
+    // rows painted below the hero's layout box, through the
+    // transparent background of the next section, with no scrim over
+    // them (the bottom scrim ended at the hero's bottom edge and
+    // only reached full opacity on its very last pixel row).
+    // Belt and braces now: an explicit hard ClipRect around the
+    // whole hero, a canvas backing, 2 dp artwork overscan so no
+    // transform/rounding can expose an edge, and a bottom gradient
+    // that reaches fully opaque canvas well before the bottom edge
+    // and stays opaque to it. Zero poster pixels below the hero at
+    // any scroll position.
     final hero = SizedBox(
       height: height,
       width: double.infinity,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // Artwork: previous slide fading/scaling out under the
-          // current one fading in. RepaintBoundary so the crossfade
-          // never repaints the rails below.
-          RepaintBoundary(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (_previousIndex != null)
-                  AnimatedBuilder(
-                    animation: _crossfade,
-                    builder: (context, _) {
-                      final t = YumeDesign.curveEmphasized.transform(
-                        _crossfade.value,
-                      );
-                      return Opacity(
-                        opacity: 1 - t,
-                        child: Transform.scale(
-                          scale: 1 + 0.03 * t,
-                          child: _artwork(
-                            context,
-                            widget.items[_previousIndex!],
-                            height,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                AnimatedBuilder(
-                  animation: Listenable.merge([_crossfade, _kenBurns]),
-                  builder: (context, _) {
-                    final t = _previousIndex == null
-                        ? 1.0
-                        : YumeDesign.curveEmphasized.transform(
+      child: ClipRect(
+        clipBehavior: Clip.hardEdge,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ColoredBox(color: canvas),
+            // Artwork: previous slide fading/scaling out under the
+            // current one fading in. RepaintBoundary so the crossfade
+            // never repaints the rails below. Overscanned by 2 dp on
+            // every side; the ClipRect above trims it to the hero box.
+            Positioned(
+              left: -2,
+              top: -2,
+              right: -2,
+              bottom: -2,
+              child: RepaintBoundary(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (_previousIndex != null)
+                      AnimatedBuilder(
+                        animation: _crossfade,
+                        builder: (context, _) {
+                          final t = YumeDesign.curveEmphasized.transform(
                             _crossfade.value,
                           );
-                    // Ken Burns: 1.0 -> 1.07 across the hold. A
-                    // Transform on the image only; no blur, no layout.
-                    final drift = widget.animateArtwork && !_reduceMotion
-                        ? 1.0 + 0.07 * _kenBurns.value
-                        : 1.0;
-                    return Opacity(
-                      opacity: t,
-                      child: Transform.scale(
-                        scale: drift * (1.04 - 0.04 * t),
-                        child: _artwork(context, item, height),
+                          return Opacity(
+                            opacity: 1 - t,
+                            child: Transform.scale(
+                              scale: 1 + 0.03 * t,
+                              child: _artwork(
+                                context,
+                                widget.items[_previousIndex!],
+                                height,
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                    );
-                  },
+                    AnimatedBuilder(
+                      animation: Listenable.merge([_crossfade, _kenBurns]),
+                      builder: (context, _) {
+                        final t = _previousIndex == null
+                            ? 1.0
+                            : YumeDesign.curveEmphasized.transform(
+                                _crossfade.value,
+                              );
+                        // Ken Burns: 1.0 -> 1.07 across the hold. A
+                        // Transform on the image only; no blur, no layout.
+                        final drift = widget.animateArtwork && !_reduceMotion
+                            ? 1.0 + 0.07 * _kenBurns.value
+                            : 1.0;
+                        return Opacity(
+                          opacity: t,
+                          child: Transform.scale(
+                            scale: drift * (1.04 - 0.04 * t),
+                            child: _artwork(context, item, height),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
-          ),
 
-          // Scrims: left for the title block, top for branding/pills,
-          // bottom melting into the canvas.
-          const Positioned.fill(
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(gradient: YumeDesign.heroLeftScrim),
+            // Scrims: left for the title block, top for branding/pills,
+            // bottom melting into the canvas.
+            const Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(gradient: YumeDesign.heroLeftScrim),
+                ),
               ),
             ),
-          ),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: height * 0.32,
-            child: const IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(gradient: YumeDesign.heroTopScrim),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: height * 0.32,
+              child: const IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(gradient: YumeDesign.heroTopScrim),
+                ),
               ),
             ),
-          ),
-          Positioned(
-            bottom: 0,
-            left: 0,
-            right: 0,
-            height: height * 0.62,
-            child: const IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(gradient: YumeDesign.heroBottomScrim),
-              ),
-            ),
-          ),
-
-          // Title block, grouped left (poster). No fixed height: the
-          // block sizes to its text, so large text scaling wraps
-          // instead of clipping.
-          Positioned(
-            left: inset,
-            right: inset,
-            bottom: 34,
-            child: AnimatedSwitcher(
-              duration: _reduceMotion ? Duration.zero : YumeDesign.durationSlow,
-              switchInCurve: YumeDesign.curveEntrance,
-              switchOutCurve: Curves.easeIn,
-              transitionBuilder: (child, animation) {
-                return FadeTransition(
-                  opacity: animation,
-                  child: SlideTransition(
-                    position: Tween<Offset>(
-                      begin: const Offset(0, 0.06),
-                      end: Offset.zero,
-                    ).animate(animation),
-                    child: child,
+            // Bottom melt: full-height multi-stop gradient into the
+            // exact canvas colour the sections below sit on, fully
+            // opaque from 96% down so the seam row is canvas, never
+            // poster, even under fractional-pixel scroll offsets.
+            Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        canvas.withValues(alpha: 0),
+                        canvas.withValues(alpha: 0.18),
+                        canvas.withValues(alpha: 0.52),
+                        canvas.withValues(alpha: 0.82),
+                        canvas.withValues(alpha: 0.96),
+                        canvas,
+                        canvas,
+                      ],
+                      stops: const [0.40, 0.58, 0.74, 0.86, 0.93, 0.97, 1.0],
+                    ),
                   ),
-                );
-              },
-              child: _titleBlock(context, item, size, key: ValueKey(_index)),
+                ),
+              ),
             ),
-          ),
 
-          // Animated dots, bottom-left under the badges (poster).
-          if (widget.items.length > 1)
+            // Title block, grouped left (poster). No fixed height: the
+            // block sizes to its text, so large text scaling wraps
+            // instead of clipping.
             Positioned(
               left: inset,
-              bottom: 14,
-              child: Row(
-                children: [
-                  for (var i = 0; i < widget.items.length; i++)
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => _goTo(i),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 3,
-                          vertical: 6,
-                        ),
-                        child: AnimatedContainer(
-                          duration: YumeDesign.durationMedium,
-                          curve: YumeDesign.curveEmphasized,
-                          width: i == _index ? 30 : 9,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: i == _index
-                                ? Colors.white
-                                : Colors.white.withValues(alpha: 0.38),
-                            borderRadius: BorderRadius.circular(2),
+              right: inset,
+              bottom: 34,
+              child: AnimatedSwitcher(
+                duration: _reduceMotion
+                    ? Duration.zero
+                    : YumeDesign.durationSlow,
+                switchInCurve: YumeDesign.curveEntrance,
+                switchOutCurve: Curves.easeIn,
+                transitionBuilder: (child, animation) {
+                  return FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0, 0.06),
+                        end: Offset.zero,
+                      ).animate(animation),
+                      child: child,
+                    ),
+                  );
+                },
+                child: _titleBlock(context, item, size, key: ValueKey(_index)),
+              ),
+            ),
+
+            // Animated dots, bottom-left under the badges (poster).
+            if (widget.items.length > 1)
+              Positioned(
+                left: inset,
+                bottom: 14,
+                child: Row(
+                  children: [
+                    for (var i = 0; i < widget.items.length; i++)
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _goTo(i),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 3,
+                            vertical: 6,
+                          ),
+                          child: AnimatedContainer(
+                            duration: YumeDesign.durationMedium,
+                            curve: YumeDesign.curveEmphasized,
+                            width: i == _index ? 30 : 9,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: i == _index
+                                  ? Colors.white
+                                  : Colors.white.withValues(alpha: 0.38),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
 
@@ -1493,7 +1854,7 @@ class _HomeHeroState extends State<_HomeHero>
 /// Widescreen/TV gets a clean Trending rail instead (see _buildBody),
 /// and every other rail stays a clean rail everywhere: tilt is a
 /// showcase treatment, not a browsing one.
-class _FeaturedFan extends StatelessWidget {
+class _FeaturedFan extends ConsumerWidget {
   final String title;
   final List<MultimediaItem> items;
   final void Function(MultimediaItem item) onTap;
@@ -1507,46 +1868,17 @@ class _FeaturedFan extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
+    final titleInside =
+        ref.watch(generalSettingsProvider.select((s) => s.titlePosition)) ==
+        'inside';
     // Prefer titles the hero is not already showing; fall back to the
     // first three when the section is short.
     final fanItems = (items.length >= 6 ? items.skip(3) : items)
         .take(3)
         .toList();
     if (fanItems.isEmpty) return const SizedBox.shrink();
-
-    final width = MediaQuery.sizeOf(context).width;
-    final cardWidth = (width * 0.36).clamp(124.0, 176.0);
-    final cardHeight = cardWidth * 1.5;
-    // Fan geometry: side cards tilted out and dropped, centre card
-    // raised. Total height reserves room for the tilt so nothing
-    // clips into the next section.
-    final fanHeight = cardHeight + 44;
-
-    Widget card(int index, double angle, double drop) {
-      final item = fanItems[index];
-      return Transform.translate(
-        offset: Offset(0, drop),
-        child: Transform.rotate(
-          angle: angle,
-          child: SizedBox(
-            width: cardWidth,
-            height: cardHeight,
-            child: MultimediaCard(
-              imageUrl: item.posterImageUrl,
-              title: item.title,
-              heroTag: 'home_fan_${item.id}_${item.title.hashCode}_$index',
-              rating: item.score,
-              year: item.year,
-              durationMinutes: item.duration,
-              width: cardWidth,
-              onTap: () => onTap(item),
-            ),
-          ),
-        ),
-      );
-    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1566,33 +1898,14 @@ class _FeaturedFan extends StatelessWidget {
             ),
           ),
         ),
-        SizedBox(
-          height: fanHeight,
-          child: Center(
-            child: Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.topCenter,
-              children: [
-                if (fanItems.length > 1)
-                  Positioned(
-                    left: -cardWidth * 0.72,
-                    child: StaggeredEntrance(
-                      index: 0,
-                      child: card(1, -0.10, 26),
-                    ),
-                  ),
-                if (fanItems.length > 2)
-                  Positioned(
-                    right: -cardWidth * 0.72,
-                    child: StaggeredEntrance(
-                      index: 2,
-                      child: card(2, 0.10, 26),
-                    ),
-                  ),
-                StaggeredEntrance(index: 1, child: card(0, 0.02, 0)),
-              ],
-            ),
-          ),
+        // Poster-only fanned trio: no title text on or under the
+        // cards, every card opens its own title on tap, swipe
+        // rotates the centre card. See HomeFanTrio for why the old
+        // stack geometry made the side cards untappable.
+        HomeFanTrio(
+          items: fanItems,
+          onTap: onTap,
+          showTitleOnCard: titleInside,
         ),
       ],
     );

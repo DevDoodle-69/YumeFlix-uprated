@@ -57,6 +57,7 @@ class _DeveloperOptionsScreenState
             children: [
               SettingsGroup(
                 title: l10n.debugTools,
+                description: 'Play a file, URL or torrent directly',
                 children: [
                   SettingsTile(
                     icon: Icons.video_file_rounded,
@@ -96,6 +97,7 @@ class _DeveloperOptionsScreenState
               ),
               SettingsGroup(
                 title: l10n.diagnostics,
+                description: 'Logs for troubleshooting',
                 children: [
                   SettingsTile(
                     icon: Icons.bug_report_rounded,

@@ -81,6 +81,11 @@ class GlassSurface extends StatelessWidget {
   final bool shadow;
   final GlassQuality? quality;
 
+  /// A 1 dp specular highlight along the top edge, fading out toward
+  /// the corners — the "liquid glass" catch-light. Used by the
+  /// floating bottom dock; off everywhere else.
+  final bool topHighlight;
+
   const GlassSurface({
     super.key,
     required this.child,
@@ -93,6 +98,7 @@ class GlassSurface extends StatelessWidget {
     this.sigma = YumeDesign.glassSigma,
     this.shadow = true,
     this.quality,
+    this.topHighlight = false,
   });
 
   @override
@@ -116,8 +122,35 @@ class GlassSurface extends StatelessWidget {
       child: child,
     );
 
+    final content = topHighlight
+        ? Stack(
+            children: [
+              panel,
+              Positioned(
+                top: 0,
+                left: 28,
+                right: 28,
+                height: 1,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          Colors.white.withValues(alpha: 0),
+                          Colors.white.withValues(alpha: 0.38),
+                          Colors.white.withValues(alpha: 0),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          )
+        : panel;
+
     if (isFake) {
-      return ClipRRect(borderRadius: borderRadius, child: panel);
+      return ClipRRect(borderRadius: borderRadius, child: content);
     }
     // Clip first, then blur: the filter only ever touches this
     // surface's own small rect, never the screen behind it at large.
@@ -125,7 +158,7 @@ class GlassSurface extends StatelessWidget {
       borderRadius: borderRadius,
       child: BackdropFilter(
         filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-        child: panel,
+        child: content,
       ),
     );
   }

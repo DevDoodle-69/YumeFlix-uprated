@@ -7,6 +7,9 @@ import '../../../../shared/widgets/glass_card.dart';
 
 class SettingsGroup extends StatelessWidget {
   final String title;
+
+  /// One quiet line under the category title saying what lives here.
+  final String? description;
   final List<Widget> children;
 
   /// Whether the rows sit on a card of their own.
@@ -22,6 +25,7 @@ class SettingsGroup extends StatelessWidget {
   const SettingsGroup({
     super.key,
     required this.title,
+    this.description,
     required this.children,
     this.filled = true,
   });
@@ -54,6 +58,15 @@ class SettingsGroup extends StatelessWidget {
                   letterSpacing: YumeDesign.overlineTracking,
                 ),
               ),
+              if (description != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  description!,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
               const SizedBox(height: 6),
               Container(
                 width: 30,
@@ -226,9 +239,12 @@ class _SettingsTileState extends State<SettingsTile> {
                         ),
                       )
                     : null,
+                // Switches stay out of traversal (the row itself toggles
+                // them on OK); anything else trailing — segmented pills —
+                // is a real control and must be D-pad reachable.
                 trailing: widget.trailing != null
                     ? ExcludeFocus(
-                        excluding: true,
+                        excluding: widget.trailing is Switch,
                         child: showFocus
                             ? SwitchTheme(
                                 data: SwitchThemeData(
@@ -274,6 +290,132 @@ class _SettingsTileState extends State<SettingsTile> {
                 : Theme.of(context).dividerColor.withValues(alpha: 0.8),
           ),
       ],
+    );
+  }
+}
+
+/// A row of selectable pills for a small, closed choice (theme mode and
+/// the like), shown inline instead of behind a dialog: the current value
+/// is visible at a glance and changing it is one tap / one D-pad OK.
+/// Each pill is its own focus target, in reading order, with the shared
+/// neutral focus ring — no accent glow.
+class SettingsSegmentedPills<T> extends StatelessWidget {
+  final List<({T value, String label, IconData icon})> options;
+  final T selected;
+  final ValueChanged<T> onChanged;
+
+  const SettingsSegmentedPills({
+    super.key,
+    required this.options,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final option in options)
+          _Pill<T>(
+            option: option,
+            selected: option.value == selected,
+            dark: dark,
+            onTap: () => onChanged(option.value),
+          ),
+      ],
+    );
+  }
+}
+
+class _Pill<T> extends StatefulWidget {
+  final ({T value, String label, IconData icon}) option;
+  final bool selected;
+  final bool dark;
+  final VoidCallback onTap;
+  const _Pill({
+    required this.option,
+    required this.selected,
+    required this.dark,
+    required this.onTap,
+  });
+
+  @override
+  State<_Pill<T>> createState() => _PillState<T>();
+}
+
+class _PillState<T> extends State<_Pill<T>> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final showFocus = showFocusIndicator(context, _focused);
+    final selected = widget.selected;
+    return Focus(
+      onFocusChange: (f) => setState(() => _focused = f),
+      child: AnimatedContainer(
+        duration: AppFocus.duration,
+        decoration: BoxDecoration(
+          borderRadius: YumeDesign.pillRadius,
+          color: selected
+              ? (widget.dark
+                    ? YumeDesign.accentContainer
+                    : colors.primaryContainer)
+              : Colors.transparent,
+          border:
+              AppFocus.border(context, focused: showFocus) ??
+              Border.all(
+                color: selected
+                    ? (widget.dark ? YumeDesign.accent : colors.primary)
+                    : (widget.dark
+                          ? YumeDesign.hairlineStrong
+                          : colors.outlineVariant),
+                width: AppFocus.ringWidth,
+              ),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: YumeDesign.pillRadius,
+            focusColor: Colors.transparent,
+            hoverColor: colors.onSurface.withValues(alpha: 0.06),
+            onTap: widget.onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    widget.option.icon,
+                    size: 15,
+                    color: selected
+                        ? (widget.dark
+                              ? YumeDesign.accentLight
+                              : colors.onPrimaryContainer)
+                        : colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    widget.option.label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected
+                          ? (widget.dark
+                                ? YumeDesign.textPrimary
+                                : colors.onPrimaryContainer)
+                          : colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -158,13 +158,6 @@ class SettingsRepository {
     return _storageService.isGithubProxyEnabled();
   }
 
-  Future<void> setDiscordToken(String token) =>
-      _storageService.setDiscordToken(token);
-  Future<String?> getDiscordToken() => _storageService.getDiscordToken();
-  Future<void> setDiscordEnabled(bool enabled) =>
-      _storageService.setDiscordEnabled(enabled);
-  bool isDiscordEnabled() => _storageService.isDiscordEnabled();
-
   Future<void> setIntroDbIntegrationEnabled(bool enabled) async {
     await _storageService.setIntroDbIntegrationEnabled(enabled);
   }

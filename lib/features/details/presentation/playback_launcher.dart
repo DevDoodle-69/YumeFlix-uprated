@@ -12,6 +12,8 @@ import '../../../core/extensions/extension_manager.dart';
 import '../../../core/extensions/base_provider.dart';
 import '../../../core/extensions/providers.dart';
 import '../../settings/presentation/player_settings_provider.dart';
+import '../../player/domain/playback_prewarm.dart';
+import '../../player/domain/stream_resolver.dart' show pluginFor, probeSource;
 
 import 'package:collection/collection.dart';
 
@@ -45,6 +47,58 @@ class PlaybackLauncher {
   /// the top player revealed the other one still playing. One player at a
   /// time, cleared when its route pops.
   bool _playerOpen = false;
+
+  /// Pre-resolves the title the viewer is looking at, so Play does not
+  /// start with a plugin round trip. Fire-and-forget and best-effort: see
+  /// playback_prewarm.dart for what is warmed (candidate list plus one-byte
+  /// probes of the top hosts) and what deliberately is not (media bytes).
+  ///
+  /// Skipped when an external player is preferred - that path resolves for
+  /// itself and shows a picker, so warming would only double the plugin
+  /// calls - and when a player is already open. Single-flight and bounded
+  /// inside the coordinator, so calling this on every details rebuild is
+  /// safe; the details screen calls it once when details land.
+  void prewarm({required MultimediaItem item, required String videoUrl}) {
+    if (_playerOpen || videoUrl.isEmpty) return;
+    final settings = _ref.read(playerSettingsProvider).value;
+    if (settings?.preferredPlayer != null) return;
+    final provider = pluginFor(_ref.read, item, videoUrl);
+    if (provider == null) return;
+    unawaited(
+      sharedPrewarmCoordinator.warm(
+        key: prewarmKey(itemUrl: item.url, videoUrl: videoUrl),
+        load: () => provider.loadStreams(videoUrl),
+        // Shorter than the race's probe: nobody is waiting on this, and a
+        // host that cannot answer a byte in 1.5s has told us enough for
+        // ranking. The race re-measures anything stale or missing.
+        probe: (stream) =>
+            probeSource(stream, timeout: const Duration(milliseconds: 1500)),
+      ),
+    );
+  }
+
+  /// [prewarm] for the episode Play would open from this details screen,
+  /// mirroring `DetailsController.handlePlayPress`'s choice: the movie's
+  /// sole episode, the resume target, or the first episode of the first
+  /// season. No-ops until details have landed.
+  void prewarmForDetails(String itemUrl) {
+    final state = _ref.read(detailsControllerProvider(itemUrl));
+    final details = state.details.value;
+    if (details == null) return;
+    final String? videoUrl;
+    if (state.isMovie) {
+      videoUrl = details.episodes?.firstOrNull?.url;
+    } else if (state.targetEpisode != null) {
+      videoUrl = state.targetEpisode!.url;
+    } else {
+      final firstSeason = state.seasonMap.keys.toList()..sort();
+      videoUrl = firstSeason.isEmpty
+          ? null
+          : state.seasonMap[firstSeason.first]?.firstOrNull?.url;
+    }
+    if (videoUrl == null) return;
+    prewarm(item: details, videoUrl: videoUrl);
+  }
 
   Future<void> play(
     BuildContext context,

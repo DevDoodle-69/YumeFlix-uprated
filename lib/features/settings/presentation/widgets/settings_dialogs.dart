@@ -1424,8 +1424,7 @@ void showClearCacheDialog(BuildContext context, WidgetRef ref) {
         TextButton(
           onPressed: () async {
             Navigator.pop<void>(dialogContext);
-            await ref.read(settingsRepositoryProvider).clearImageVideoCache();
-            ref.invalidate(cacheSizeProvider);
+            await clearAppCache(ref);
             ref
                 .read(notificationServiceProvider)
                 .showSuccess(

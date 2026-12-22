@@ -44,8 +44,21 @@ int defaultNetworkBufferMb(DeviceTier tier) => switch (tier) {
 
 /// The buffer to actually use: what the viewer chose, or this device's default
 /// when they have not chosen.
-int resolveNetworkBufferMb(int? chosen, DeviceTier tier) =>
-    chosen ?? defaultNetworkBufferMb(tier);
+///
+/// The chosen value is clamped to the offered range at the point of use, not
+/// only where the setting is written. The stored value is read raw, so a
+/// number written by an older or newer build - or a corrupted store - would
+/// otherwise be reserved exactly, and this buffer is resident memory
+/// competing with the decoder's picture pool: an unbounded value on a 2 GB
+/// stick is an out-of-memory kill, not a bigger buffer. The cap is the top
+/// of [kNetworkBufferChoicesMb], so no choice the UI offers is ever reduced.
+int resolveNetworkBufferMb(int? chosen, DeviceTier tier) {
+  if (chosen == null) return defaultNetworkBufferMb(tier);
+  return chosen.clamp(
+    kNetworkBufferChoicesMb.first,
+    kNetworkBufferChoicesMb.last,
+  );
+}
 
 /// The most of a torrent cache worth spending on data already played.
 ///

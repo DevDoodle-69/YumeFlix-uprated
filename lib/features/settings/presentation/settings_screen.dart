@@ -1,25 +1,40 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/utils/layout_constants.dart';
+import '../../../core/providers/locale_provider.dart';
+import '../../../core/router/app_router.dart';
+import '../../../core/theme/design_tokens.dart';
 import '../../../core/theme/theme_provider.dart';
-
-import 'widgets/settings_widgets.dart';
-import 'widgets/settings_dialogs.dart';
-import 'full_screen_mode_provider.dart';
-import 'general_settings_provider.dart';
+import '../../../core/utils/layout_constants.dart';
+import '../../../shared/widgets/section_header.dart';
 
 import 'package:yumeflix/l10n/generated/app_localizations.dart';
 
-import '../../../core/theme/design_tokens.dart';
-import '../../../shared/widgets/section_header.dart';
-import '../../../core/providers/locale_provider.dart';
-import '../../../core/router/app_router.dart';
+import 'app_version_provider.dart';
 import 'cache_provider.dart';
-import 'widgets/discord_integration_tile.dart';
+import 'full_screen_mode_provider.dart';
+import 'general_settings_provider.dart';
 import 'widgets/preferred_audio_language_tile.dart';
+import 'widgets/settings_dialogs.dart';
+import 'widgets/settings_widgets.dart';
 
+/// Settings, grouped by what the viewer is trying to change rather than by
+/// which provider happens to own the value (3.0.1):
+///
+///  1. Playback & Video Quality — the player screen (quality, decoding,
+///     gestures, controls).
+///  2. Subtitles & Audio — preferred audio language, subtitle/tracking
+///     accounts, network & downloads (the account screen).
+///  3. Appearance & Interface — theme (inline segmented pills), language,
+///     home screen, title position, desktop full-screen.
+///  4. Cache & Storage — cache size/clear, watch-history recording, resets.
+///  5. Sources & Extensions — providers, Nuvio plugins, Stremio add-ons.
+///  6. About — version, developer options.
+///
+/// Every row is a [SettingsTile] inside a glass [SettingsGroup] card, in
+/// reading order, so D-pad traversal walks the page top to bottom with no
+/// traps. Persisted preference keys are unchanged from 3.0.0.
 class SettingsScreen extends ConsumerWidget {
   final String? initialCategory;
   const SettingsScreen({super.key, this.initialCategory});
@@ -27,9 +42,66 @@ class SettingsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
-
     final themeMode = ref.watch(appThemeModeProvider);
     final generalSettings = ref.watch(generalSettingsProvider);
+
+    final groups = <Widget>[
+      SettingsGroup(
+        title: 'Playback & Video Quality',
+        description: 'Player, quality, decoding, gestures and controls',
+        children: [
+          SettingsTile(
+            icon: Icons.play_circle_outline_rounded,
+            title: l10n.player,
+            subtitle: 'Default player, gestures, decoding & quality',
+            isLast: true,
+            onTap: () => const PlayerSettingsRoute().go(context),
+          ),
+        ],
+      ),
+      SettingsGroup(
+        title: 'Subtitles & Audio',
+        description: 'Audio language, subtitle services and tracking',
+        children: [
+          const PreferredAudioLanguageTile(),
+          SettingsTile(
+            icon: Icons.manage_accounts_rounded,
+            title: '${l10n.accounts}, ${l10n.network} & ${l10n.downloads}',
+            subtitle: 'Subtitles, tracking, network, DNS & downloads',
+            isLast: true,
+            onTap: () => const AccountSettingsRoute().go(context),
+          ),
+        ],
+      ),
+      _appearanceGroup(context, ref, l10n, themeMode, generalSettings),
+      _cacheGroup(context, ref, l10n, generalSettings),
+      SettingsGroup(
+        title: 'Sources & Extensions',
+        description: 'Where streams come from',
+        children: [
+          SettingsTile(
+            icon: Icons.extension_rounded,
+            title: 'YumeFlix Providers',
+            subtitle: l10n.installRemoveProviders,
+            onTap: () => const ExtensionsRoute().go(context),
+          ),
+          SettingsTile(
+            icon: Icons.hub_rounded,
+            title: 'Nuvio Plugins',
+            subtitle: 'Manage and configure Nuvio scrapers',
+            onTap: () => const NuvioPluginsRoute().go(context),
+          ),
+          SettingsTile(
+            icon: Icons.dashboard_customize_rounded,
+            title: 'Stremio Add-ons',
+            subtitle: 'Manage and discover installed add-ons',
+            isLast: true,
+            onTap: () => const AddonsRoute().go(context),
+          ),
+        ],
+      ),
+      _aboutGroup(context, ref, l10n),
+    ];
 
     return Scaffold(
       appBar: AppBar(
@@ -48,57 +120,15 @@ class SettingsScreen extends ConsumerWidget {
           child: FocusTraversalGroup(
             policy: ReadingOrderTraversalPolicy(),
             child: ListView(
-              // Vertical only. SettingsGroup already insets its title and its
-              // card by spacingMd, so a horizontal inset here would be paid
-              // for twice and the cards would sit further in than on the
-              // Accounts screen, which never added one.
+              // Vertical only; SettingsGroup owns the horizontal inset.
               padding: const EdgeInsets.symmetric(
                 vertical: LayoutConstants.spacingSm,
               ).copyWith(bottom: 100),
               children: [
-                StaggeredEntrance(
-                  index: 0,
-                  child: _buildGeneralSettingsGroup(
-                    context,
-                    ref,
-                    l10n,
-                    themeMode,
-                    generalSettings,
-                  ),
-                ),
-                const SizedBox(height: YumeDesign.sectionGap),
-                StaggeredEntrance(
-                  index: 1,
-                  child: SettingsGroup(
-                    title: l10n.extensions,
-                    children: [
-                      SettingsTile(
-                        icon: Icons.extension_rounded,
-                        title: 'YumeFlix Providers',
-                        subtitle: l10n.installRemoveProviders,
-                        onTap: () => const ExtensionsRoute().go(context),
-                      ),
-                      SettingsTile(
-                        icon: Icons.hub_rounded,
-                        title: 'Nuvio Plugins',
-                        subtitle: 'Manage and configure Nuvio scrapers',
-                        onTap: () => const NuvioPluginsRoute().go(context),
-                      ),
-                      SettingsTile(
-                        icon: Icons.dashboard_customize_rounded,
-                        title: 'Stremio Add-ons',
-                        subtitle: 'Manage and discover installed add-ons',
-                        isLast: true,
-                        onTap: () => const AddonsRoute().go(context),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: YumeDesign.sectionGap),
-                StaggeredEntrance(
-                  index: 2,
-                  child: _buildAppDataSettingsGroup(context, ref, l10n),
-                ),
+                for (var i = 0; i < groups.length; i++) ...[
+                  if (i > 0) const SizedBox(height: YumeDesign.sectionGap),
+                  StaggeredEntrance(index: i, child: groups[i]),
+                ],
                 const SizedBox(height: YumeDesign.sectionGap),
                 const _NovaFlixFooter(),
               ],
@@ -109,7 +139,7 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildGeneralSettingsGroup(
+  Widget _appearanceGroup(
     BuildContext context,
     WidgetRef ref,
     AppLocalizations l10n,
@@ -117,8 +147,10 @@ class SettingsScreen extends ConsumerWidget {
     GeneralSettings generalSettings,
   ) {
     final fullScreenModeEnabled = ref.watch(fullScreenModeProvider);
+    final showFullScreen = _supportsFullScreenMode(context);
     return SettingsGroup(
-      title: l10n.general,
+      title: 'Appearance & Interface',
+      description: 'Theme, language and layout',
       children: [
         SettingsTile(
           icon: Icons.dark_mode_rounded,
@@ -126,6 +158,30 @@ class SettingsScreen extends ConsumerWidget {
           subtitle: themeMode == ThemeMode.system
               ? l10n.system
               : (themeMode == ThemeMode.dark ? l10n.dark : l10n.light),
+          // Inline segmented pills replace the old theme dialog: the
+          // current choice is visible without opening anything.
+          trailing: SettingsSegmentedPills<ThemeMode>(
+            selected: themeMode,
+            onChanged: (mode) =>
+                ref.read(appThemeModeProvider.notifier).setThemeMode(mode),
+            options: [
+              (
+                value: ThemeMode.system,
+                label: l10n.system,
+                icon: Icons.brightness_auto_rounded,
+              ),
+              (
+                value: ThemeMode.dark,
+                label: l10n.dark,
+                icon: Icons.dark_mode_rounded,
+              ),
+              (
+                value: ThemeMode.light,
+                label: l10n.light,
+                icon: Icons.light_mode_rounded,
+              ),
+            ],
+          ),
           onTap: () => showThemeDialog(context, ref, themeMode),
         ),
         SettingsTile(
@@ -135,7 +191,6 @@ class SettingsScreen extends ConsumerWidget {
           onTap: () =>
               showLanguageDialog(context, ref, ref.read(localeProvider)),
         ),
-        const PreferredAudioLanguageTile(),
         SettingsTile(
           icon: Icons.home_rounded,
           title: l10n.defaultHomeScreen,
@@ -146,6 +201,63 @@ class SettingsScreen extends ConsumerWidget {
             generalSettings.defaultHomeScreen,
           ),
         ),
+        SettingsTile(
+          icon: Icons.title_rounded,
+          title: l10n.titlePosition,
+          subtitle: getTitlePositionLabel(generalSettings.titlePosition, l10n),
+          isLast: !showFullScreen,
+          onTap: () => showTitlePositionDialog(
+            context,
+            ref,
+            generalSettings.titlePosition,
+          ),
+        ),
+        // Only shown where it means something. A phone, a tablet and a
+        // television are already the size they are going to be; only a
+        // desktop has a window that can change.
+        if (showFullScreen)
+          SettingsTile(
+            icon: Icons.tv_rounded,
+            title: l10n.fullScreenMode,
+            subtitle: l10n.fullScreenModeSubtitle,
+            isLast: true,
+            trailing: Switch(
+              value: fullScreenModeEnabled,
+              onChanged: (val) =>
+                  ref.read(fullScreenModeProvider.notifier).setEnabled(val),
+            ),
+            onTap: () => ref
+                .read(fullScreenModeProvider.notifier)
+                .setEnabled(!fullScreenModeEnabled),
+          ),
+      ],
+    );
+  }
+
+  Widget _cacheGroup(
+    BuildContext context,
+    WidgetRef ref,
+    AppLocalizations l10n,
+    GeneralSettings generalSettings,
+  ) {
+    return SettingsGroup(
+      title: 'Cache & Storage',
+      description: 'Cached images and video, history and resets',
+      children: [
+        if (!kIsWeb)
+          SettingsTile(
+            icon: Icons.cleaning_services_rounded,
+            title: l10n.clearCache,
+            subtitle: ref
+                .watch(cacheSizeProvider)
+                .when(
+                  data: (bytes) =>
+                      '${l10n.clearCacheSubtitle} • ${_formatBytes(bytes)}',
+                  loading: () => l10n.calculating,
+                  error: (_, _) => l10n.clearCacheSubtitle,
+                ),
+            onTap: () => showClearCacheDialog(context, ref),
+          ),
         SettingsTile(
           icon: Icons.history_rounded,
           title: l10n.recordWatchHistory,
@@ -163,73 +275,6 @@ class SettingsScreen extends ConsumerWidget {
               .setWatchHistoryEnabled(!generalSettings.watchHistoryEnabled),
         ),
         SettingsTile(
-          icon: Icons.title_rounded,
-          title: l10n.titlePosition,
-          subtitle: getTitlePositionLabel(generalSettings.titlePosition, l10n),
-          onTap: () => showTitlePositionDialog(
-            context,
-            ref,
-            generalSettings.titlePosition,
-          ),
-        ),
-        // Only shown where it means something. A phone, a tablet and a
-        // television are already the size they are going to be; only a
-        // desktop has a window that can change.
-        if (_supportsFullScreenMode(context))
-          SettingsTile(
-            icon: Icons.tv_rounded,
-            title: l10n.fullScreenMode,
-            subtitle: l10n.fullScreenModeSubtitle,
-            trailing: Switch(
-              value: fullScreenModeEnabled,
-              onChanged: (val) =>
-                  ref.read(fullScreenModeProvider.notifier).setEnabled(val),
-            ),
-            onTap: () => ref
-                .read(fullScreenModeProvider.notifier)
-                .setEnabled(!fullScreenModeEnabled),
-          ),
-        const DiscordIntegrationTile(),
-        SettingsTile(
-          icon: Icons.play_circle_outline_rounded,
-          title: l10n.player,
-          subtitle: 'Default player, gestures, decoding & quality',
-          onTap: () => const PlayerSettingsRoute().go(context),
-        ),
-        SettingsTile(
-          icon: Icons.manage_accounts_rounded,
-          title: '${l10n.accounts}, ${l10n.network} & ${l10n.downloads}',
-          subtitle: 'Subtitles, tracking, network, DNS & downloads',
-          isLast: true,
-          onTap: () => const AccountSettingsRoute().go(context),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildAppDataSettingsGroup(
-    BuildContext context,
-    WidgetRef ref,
-    AppLocalizations l10n,
-  ) {
-    return SettingsGroup(
-      title: '${l10n.appData} & ${l10n.developer}',
-      children: [
-        if (!kIsWeb)
-          SettingsTile(
-            icon: Icons.cleaning_services_rounded,
-            title: l10n.clearCache,
-            subtitle: ref
-                .watch(cacheSizeProvider)
-                .when(
-                  data: (bytes) =>
-                      '${l10n.clearCacheSubtitle} • ${_formatBytes(bytes)}',
-                  loading: () => l10n.calculating,
-                  error: (_, _) => l10n.clearCacheSubtitle,
-                ),
-            onTap: () => showClearCacheDialog(context, ref),
-          ),
-        SettingsTile(
           icon: Icons.restore_rounded,
           title: l10n.resetDataKeepExtensions,
           subtitle: l10n.resetDataSubtitle,
@@ -239,7 +284,32 @@ class SettingsScreen extends ConsumerWidget {
           icon: Icons.delete_forever_rounded,
           title: l10n.factoryReset,
           subtitle: l10n.factoryResetSubtitle,
+          isLast: true,
           onTap: () => showFactoryResetDialog(context, ref),
+        ),
+      ],
+    );
+  }
+
+  Widget _aboutGroup(
+    BuildContext context,
+    WidgetRef ref,
+    AppLocalizations l10n,
+  ) {
+    return SettingsGroup(
+      title: l10n.about,
+      children: [
+        SettingsTile(
+          icon: Icons.info_outline_rounded,
+          title: l10n.version,
+          subtitle: ref
+              .watch(appVersionProvider)
+              .when(
+                data: (version) => version,
+                loading: () => l10n.calculating,
+                error: (_, _) => 'YumeFlix',
+              ),
+          onTap: () {},
         ),
         SettingsTile(
           icon: Icons.developer_mode_rounded,

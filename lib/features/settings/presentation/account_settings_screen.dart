@@ -103,7 +103,8 @@ class _AccountSettingsScreenState extends ConsumerState<AccountSettingsScreen> {
             children: [
               const SizedBox(height: LayoutConstants.spacingXs),
               SettingsGroup(
-                title: l10n.accounts,
+                title: 'Subtitles & Tracking Accounts',
+                description: 'Subtitle services and watch tracking',
                 children: [
                   SettingsTile(
                     icon: Icons.subtitles_rounded,
@@ -518,6 +519,7 @@ class _AccountSettingsScreenState extends ConsumerState<AccountSettingsScreen> {
               const SizedBox(height: LayoutConstants.spacingLg),
               SettingsGroup(
                 title: 'Integrations & Metadata',
+                description: 'Metadata key and skip-segment services',
                 children: [
                   SettingsTile(
                     icon: Icons.vpn_key_rounded,
@@ -574,6 +576,7 @@ class _AccountSettingsScreenState extends ConsumerState<AccountSettingsScreen> {
               const SizedBox(height: LayoutConstants.spacingLg),
               SettingsGroup(
                 title: l10n.network,
+                description: 'Encrypted DNS for provider requests',
                 children: [
                   Consumer(
                     builder: (context, ref, _) {
@@ -623,6 +626,7 @@ class _AccountSettingsScreenState extends ConsumerState<AccountSettingsScreen> {
               const SizedBox(height: LayoutConstants.spacingLg),
               SettingsGroup(
                 title: l10n.downloads,
+                description: 'Where downloads go and how fast they run',
                 children: [
                   SettingsTile(
                     icon: Icons.folder_copy_rounded,

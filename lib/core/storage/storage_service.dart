@@ -79,6 +79,20 @@ class StorageService {
       kDownloadMetadataBox,
     ); // Opened here; later reads go through Hive.box().
     await initHistory();
+    await _purgeRemovedDiscordData();
+  }
+
+  /// 3.0.1 removed Discord authentication entirely. Delete the token an
+  /// older build may have left in secure storage and the enabled flag in
+  /// the settings box, so no credential outlives the feature. Best effort:
+  /// a failure here must never block startup.
+  Future<void> _purgeRemovedDiscordData() async {
+    try {
+      await _settingsBox.delete('discord_presence_enabled');
+    } catch (_) {}
+    try {
+      await const FlutterSecureStorage().delete(key: 'discord_presence_token');
+    } catch (_) {}
   }
 
   /// Opens a box, and if it will not open, preserves whatever is on disk
@@ -448,31 +462,6 @@ class StorageService {
   }
 
   // --- Integrations ---
-  static const String kDiscordTokenKey = 'discord_presence_token';
-  static const String kDiscordEnabledKey = 'discord_presence_enabled';
-
-  Future<void> setDiscordToken(String? token) async {
-    const secure = FlutterSecureStorage();
-    if (token == null || token.trim().isEmpty) {
-      await secure.delete(key: kDiscordTokenKey);
-    } else {
-      await secure.write(key: kDiscordTokenKey, value: token.trim());
-    }
-  }
-
-  Future<String?> getDiscordToken() async {
-    const secure = FlutterSecureStorage();
-    return secure.read(key: kDiscordTokenKey);
-  }
-
-  Future<void> setDiscordEnabled(bool enabled) async {
-    await _settingsBox.put(kDiscordEnabledKey, enabled);
-  }
-
-  bool isDiscordEnabled() =>
-      (_settingsBox.get(kDiscordEnabledKey, defaultValue: false) as bool?) ??
-      false;
-
   Future<void> setIntroDbIntegrationEnabled(bool enabled) async {
     await _settingsBox.put('introdb_integration_enabled', enabled);
   }
