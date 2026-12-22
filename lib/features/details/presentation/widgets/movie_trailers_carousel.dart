@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+
 import '../../../../shared/widgets/section_header.dart';
+
 import 'package:url_launcher/url_launcher.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
@@ -90,7 +92,7 @@ class _MovieTrailersCarouselState extends State<MovieTrailersCarousel> {
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
-                  vertical: 4,
+                  vertical: 6,
                 ),
                 decoration: BoxDecoration(
                   border: Border.all(
@@ -100,14 +102,18 @@ class _MovieTrailersCarouselState extends State<MovieTrailersCarousel> {
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
                       "Official Trailers",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: Theme.of(context).colorScheme.onSurface,
                         fontSize: 12,
                       ),
                     ),
+                    const SizedBox(width: 4),
                     Icon(
                       Icons.keyboard_arrow_down,
                       color: Theme.of(context).colorScheme.onSurface,

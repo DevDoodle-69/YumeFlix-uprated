@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/design_tokens.dart';
@@ -81,7 +80,10 @@ class _UnifiedFilterDialogState extends ConsumerState<UnifiedFilterDialog>
                   child: Column(
                     children: [
                       Padding(
-                        padding: const EdgeInsets.all(20.0),
+                        // Right inset accounts for the close button's
+                        // own 48 dp slot so its icon mirrors the tune
+                        // icon's left inset.
+                        padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
                         child: Row(
                           children: [
                             Icon(
@@ -90,15 +92,20 @@ class _UnifiedFilterDialogState extends ConsumerState<UnifiedFilterDialog>
                               size: 28,
                             ),
                             const SizedBox(width: LayoutConstants.spacingSm),
-                            Text(
-                              "Filters",
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.onSurface,
-                                fontSize: 22,
-                                fontWeight: FontWeight.bold,
+                            Expanded(
+                              child: Text(
+                                "Filters",
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurface,
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ),
-                            const Spacer(),
                             IconButton(
                               onPressed: () => Navigator.of(context).pop(),
                               icon: Icon(
@@ -338,6 +345,8 @@ class _RatingTab extends ConsumerWidget {
           ),
           title: Text(
             label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: isSelected
                   ? Theme.of(context).colorScheme.primary
@@ -347,6 +356,8 @@ class _RatingTab extends ConsumerWidget {
           ),
           subtitle: Text(
             subtitle,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: isSelected
                   ? Theme.of(context).colorScheme.primary
@@ -395,9 +406,7 @@ class _LanguageTab extends ConsumerWidget {
           focusColor: Theme.of(context).colorScheme.primary
               .withValues(alpha: 0.6),
           child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: LayoutConstants.spacingMd,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
               color: isSelected
                   ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.2)
@@ -413,8 +422,8 @@ class _LanguageTab extends ConsumerWidget {
             child: Row(
               children: [
                 Container(
-                  width: 32,
-                  height: 32,
+                  width: 28,
+                  height: 28,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
@@ -432,7 +441,7 @@ class _LanguageTab extends ConsumerWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: LayoutConstants.spacingSm),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -465,12 +474,18 @@ class _LanguageTab extends ConsumerWidget {
                     ],
                   ),
                 ),
-                if (isSelected)
-                  Icon(
-                    Icons.check_circle,
-                    color: Theme.of(context).colorScheme.primary,
-                    size: 20,
-                  ),
+                // Reserved slot: the label column keeps its width
+                // whether or not this cell is the selected one.
+                SizedBox(
+                  width: 20,
+                  child: isSelected
+                      ? Icon(
+                          Icons.check_circle,
+                          color: Theme.of(context).colorScheme.primary,
+                          size: 20,
+                        )
+                      : null,
+                ),
               ],
             ),
           ),
@@ -549,6 +564,8 @@ class _GenreTab extends ConsumerWidget {
             ),
             title: Text(
               genre.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: isSelected
                     ? Theme.of(context).colorScheme.primary
@@ -560,10 +577,16 @@ class _GenreTab extends ConsumerWidget {
         },
       ),
       loading: () => const Center(child: AppLoadingIndicator()),
-      error: (_, _) => const Center(
-        child: Text(
-          "Failed to load genres",
-          style: TextStyle(color: Colors.white),
+      error: (_, _) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            "Failed to load genres",
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
         ),
       ),
     );
@@ -705,9 +728,7 @@ class _TitleLanguageTab extends ConsumerWidget {
           focusColor: Theme.of(context).colorScheme.primary
               .withValues(alpha: 0.6),
           child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: LayoutConstants.spacingMd,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
               color: isSelected
                   ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.2)
@@ -723,8 +744,8 @@ class _TitleLanguageTab extends ConsumerWidget {
             child: Row(
               children: [
                 Container(
-                  width: 32,
-                  height: 32,
+                  width: 28,
+                  height: 28,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
@@ -742,7 +763,7 @@ class _TitleLanguageTab extends ConsumerWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: LayoutConstants.spacingSm),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -775,12 +796,18 @@ class _TitleLanguageTab extends ConsumerWidget {
                     ],
                   ),
                 ),
-                if (isSelected)
-                  Icon(
-                    Icons.check_circle,
-                    color: Theme.of(context).colorScheme.primary,
-                    size: 20,
-                  ),
+                // Reserved slot: the label column keeps its width
+                // whether or not this cell is the selected one.
+                SizedBox(
+                  width: 20,
+                  child: isSelected
+                      ? Icon(
+                          Icons.check_circle,
+                          color: Theme.of(context).colorScheme.primary,
+                          size: 20,
+                        )
+                      : null,
+                ),
               ],
             ),
           ),

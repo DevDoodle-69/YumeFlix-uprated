@@ -24,6 +24,22 @@ class FirstRunSetupSheet extends ConsumerWidget {
 
   final bool useBlur;
 
+  /// Popup surface opacity. Was 0.72 dark / 0.82 light: home text bled
+  /// through the blur and collided with the popup's own text on the
+  /// Undroid pass. Near-opaque now — the blur + hairline border still
+  /// read as glass, but nothing behind it is legible. No glow.
+  static const double surfaceAlphaDark = 0.92;
+  static const double surfaceAlphaLight = 0.94;
+
+  /// Fake-glass (no blur) fill: a touch more opaque again, since there
+  /// is no blur to soften what is behind it.
+  static const double fakeSurfaceAlphaDark = 0.97;
+  static const double fakeSurfaceAlphaLight = 0.98;
+
+  /// Dim behind the popup (overlay + dialog barrier). Was 55% black;
+  /// 70% so the home screen recedes instead of competing.
+  static const Color scrimColor = Color(0xB3000000);
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final setup = ref.watch(firstRunSetupProvider);
@@ -57,7 +73,9 @@ class FirstRunSetupOverlay extends ConsumerWidget {
         type: MaterialType.transparency,
         child: Stack(
           children: [
-            const Positioned.fill(child: ColoredBox(color: Color(0x8C000000))),
+            const Positioned.fill(
+              child: ColoredBox(color: FirstRunSetupSheet.scrimColor),
+            ),
             Center(child: FirstRunSetupSheet(useBlur: useBlur)),
           ],
         ),
@@ -84,6 +102,7 @@ Future<FirstRunDecision> showFirstRunSetupIfNeeded(
   await showDialog<void>(
     context: context,
     barrierDismissible: false,
+    barrierColor: FirstRunSetupSheet.scrimColor,
     builder: (dialogContext) => Consumer(
       builder: (consumerContext, consumerRef, _) {
         final shouldShow = consumerRef.watch(
@@ -173,26 +192,52 @@ class _FirstRunSetupSheetBodyState extends State<_FirstRunSetupSheetBody> {
     final padding = isLarge ? 28.0 : 20.0;
     final radius = BorderRadius.circular(isLarge ? 28 : 24);
 
+    // Consume the engine's repository status as well as the phase:
+    // unreachable is unreachable even if a future phase presents it
+    // differently, and neither may render as completed progress.
+    final isOffline =
+        state.phase == FirstRunPhase.offline || state.repositoryUnreachable;
     final title = switch (state.phase) {
-      FirstRunPhase.offline => 'You are offline',
+      _ when isOffline => 'You are offline',
       FirstRunPhase.finished when state.hasFailures => 'Almost ready',
       FirstRunPhase.finished => 'You are ready to watch',
       _ => state.isResume ? 'Finishing setup' : 'Setting up YumeFlix',
     };
+    // Offline honesty: the repository was never reached, so there is
+    // no honest percentage or "N of N ready" to show — the old render
+    // showed the bundled plugin alone as "1 of 1 · 100%", implying
+    // setup had completed. Say what is actually true instead: the
+    // bundled plugin (if it landed) is ready, the repository could
+    // not be reached, and Retry is right there.
+    final bundledReadyName = state.bundledReady
+        ? state.items
+              .firstWhere(
+                (i) =>
+                    i.source == FirstRunItemSource.bundled && i.status.isReady,
+              )
+              .name
+        : null;
+    final offlineLine = bundledReadyName != null
+        ? '$bundledReadyName is ready to watch. '
+              "We couldn't reach the plugin repository for the rest."
+        : "We couldn't reach the plugin repository. "
+              'Check your connection and try again.';
     final subtitle =
         state.message ??
-        switch (state.phase) {
-          FirstRunPhase.checking ||
-          FirstRunPhase.discovering => 'Finding your plugins...',
-          FirstRunPhase.installing =>
-            'Downloading your plugins. This happens once.',
-          FirstRunPhase.finished when !state.hasFailures =>
-            'All plugins installed.',
-          _ => 'Downloading your plugins. This happens once.',
-        };
+        (isOffline
+            ? offlineLine
+            : switch (state.phase) {
+                FirstRunPhase.checking ||
+                FirstRunPhase.discovering => 'Finding your plugins...',
+                FirstRunPhase.installing =>
+                  'Downloading your plugins. This happens once.',
+                FirstRunPhase.finished when !state.hasFailures =>
+                  'All plugins installed.',
+                _ => 'Downloading your plugins. This happens once.',
+              });
 
     final showRetry =
-        state.phase == FirstRunPhase.offline ||
+        isOffline ||
         (state.phase == FirstRunPhase.finished && state.hasFailures);
     final showDontShowAgain = showRetry;
     final continueLabel = switch (state.phase) {
@@ -201,9 +246,17 @@ class _FirstRunSetupSheetBodyState extends State<_FirstRunSetupSheetBody> {
       FirstRunPhase.checking => 'Continue in background',
       _ => 'Continue',
     };
-    final indeterminate =
-        state.phase == FirstRunPhase.checking ||
-        state.phase == FirstRunPhase.discovering;
+    // State API: indeterminate bar while the total is not honestly
+    // known (checking/discovering/unreachable), and no "X of Y" or
+    // percent until totalIsKnown. Finished is terminal — its counts
+    // describe the settled set even if a legacy state never recorded
+    // repository status.
+    final indeterminate = state.progressIsIndeterminate;
+    final showCounts =
+        state.totalIsKnown || state.phase == FirstRunPhase.finished;
+    final preparingLine = bundledReadyName != null
+        ? '$bundledReadyName ready · finding more plugins...'
+        : 'Preparing...';
 
     final content = Padding(
       padding: EdgeInsets.all(padding),
@@ -214,7 +267,7 @@ class _FirstRunSetupSheetBodyState extends State<_FirstRunSetupSheetBody> {
           Row(
             children: [
               Icon(
-                state.phase == FirstRunPhase.offline
+                isOffline
                     ? Icons.cloud_off_rounded
                     : state.phase == FirstRunPhase.finished &&
                           !state.hasFailures
@@ -247,51 +300,82 @@ class _FirstRunSetupSheetBodyState extends State<_FirstRunSetupSheetBody> {
           const SizedBox(height: 18),
           // Overall progress. Semantics live region so screen readers hear
           // progress without stealing D-pad focus.
-          Semantics(
-            liveRegion: true,
-            label: indeterminate
-                ? 'Preparing setup'
-                : 'Setup ${state.progressPercent} percent, '
-                      '${state.readyCount} of ${state.totalCount} plugins ready',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(999),
-                  child: LinearProgressIndicator(
-                    value: indeterminate ? null : state.progress,
-                    minHeight: isLarge ? 8 : 6,
-                    backgroundColor: colors.surfaceContainerHighest,
-                    color: colors.primary,
+          if (isOffline)
+            // No bar, no percent, no counts: none of them would be
+            // true. The item rows below still show the bundled
+            // plugin's real state.
+            Semantics(
+              liveRegion: true,
+              label: offlineLine,
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.cloud_off_rounded,
+                    size: 18,
+                    color: colors.onSurfaceVariant,
                   ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        state.totalCount == 0
-                            ? 'Preparing...'
-                            : '${state.readyCount} of ${state.totalCount} '
-                                  'plugins ready'
-                                  '${state.hasFailures ? ' · ${state.failedCount} failed' : ''}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      bundledReadyName != null
+                          ? '$bundledReadyName ready · '
+                                'repository unreachable'
+                          : 'Repository unreachable',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                    if (!indeterminate)
-                      Text(
-                        '${state.progressPercent}%',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
+                  ),
+                ],
+              ),
+            )
+          else
+            Semantics(
+              liveRegion: true,
+              label: !showCounts
+                  ? preparingLine
+                  : 'Setup ${state.progressPercent} percent, '
+                        '${state.readyCount} of ${state.totalCount} plugins ready',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      value: indeterminate ? null : state.progress,
+                      minHeight: isLarge ? 8 : 6,
+                      backgroundColor: colors.surfaceContainerHighest,
+                      color: colors.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          !showCounts || state.totalCount == 0
+                              ? preparingLine
+                              : '${state.readyCount} of ${state.totalCount} '
+                                    'plugins ready'
+                                    '${state.hasFailures ? ' · ${state.failedCount} failed' : ''}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
                         ),
                       ),
-                  ],
-                ),
-              ],
+                      if (showCounts && !indeterminate)
+                        Text(
+                          '${state.progressPercent}%',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
           if (state.items.isNotEmpty) ...[
             const SizedBox(height: 14),
             Flexible(
@@ -348,7 +432,11 @@ class _FirstRunSetupSheetBodyState extends State<_FirstRunSetupSheetBody> {
     );
 
     final isDark = theme.brightness == Brightness.dark;
-    final fill = colors.surface.withValues(alpha: isDark ? 0.72 : 0.82);
+    final fill = colors.surface.withValues(
+      alpha: isDark
+          ? FirstRunSetupSheet.surfaceAlphaDark
+          : FirstRunSetupSheet.surfaceAlphaLight,
+    );
     final border = Border.all(
       color: colors.outlineVariant.withValues(alpha: 0.55),
     );
@@ -379,7 +467,11 @@ class _FirstRunSetupSheetBodyState extends State<_FirstRunSetupSheetBody> {
                   child: ColoredBox(color: fill, child: content),
                 )
               : ColoredBox(
-                  color: colors.surface.withValues(alpha: isDark ? 0.94 : 0.97),
+                  color: colors.surface.withValues(
+                    alpha: isDark
+                        ? FirstRunSetupSheet.fakeSurfaceAlphaDark
+                        : FirstRunSetupSheet.fakeSurfaceAlphaLight,
+                  ),
                   child: content,
                 ),
         ),
@@ -389,6 +481,9 @@ class _FirstRunSetupSheetBodyState extends State<_FirstRunSetupSheetBody> {
 
   ButtonStyle _buttonStyle(bool isLarge) {
     return ButtonStyle(
+      // Label (and Retry's icon+label group) centred; all three
+      // actions share one height so the row lines up.
+      alignment: Alignment.center,
       minimumSize: WidgetStatePropertyAll(Size(0, isLarge ? 56 : 48)),
       padding: WidgetStatePropertyAll(
         EdgeInsets.symmetric(horizontal: isLarge ? 26 : 20, vertical: 12),

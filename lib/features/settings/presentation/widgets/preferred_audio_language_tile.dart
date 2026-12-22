@@ -34,8 +34,10 @@ class _PreferredAudioLanguageTileState
         title: const Text('Preferred audio language'),
         children: [
           SimpleDialogOption(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             onPressed: () => Navigator.pop(context, 'all'),
             child: const ListTile(
+              contentPadding: EdgeInsets.symmetric(horizontal: 8),
               leading: Icon(Icons.public_rounded),
               title: Text('All available languages'),
               subtitle: Text('Do not filter search providers'),
@@ -43,9 +45,11 @@ class _PreferredAudioLanguageTileState
           ),
           ...languages.map(
             (language) => SimpleDialogOption(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               onPressed: () =>
                   Navigator.pop(context, language.code.split('-').first),
               child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                 leading: CircleAvatar(
                   radius: 16,
                   child: Text(language.code.substring(0, 2).toUpperCase()),

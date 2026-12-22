@@ -7,6 +7,7 @@ import 'widgets/media_horizontal_list.dart';
 import '../../../../core/utils/layout_constants.dart';
 import '../../../../core/utils/responsive_breakpoints.dart';
 import '../../../../shared/widgets/shimmer_placeholder.dart';
+import '../../../../shared/widgets/custom_bottom_nav.dart';
 import '../../../../core/theme/design_tokens.dart';
 import '../../../../core/domain/entity/multimedia_item.dart';
 import 'view_all_screen.dart';
@@ -35,7 +36,11 @@ class _AnilistExploreScreenState extends ConsumerState<AnilistExploreScreen> {
       controller: widget.scrollController,
       slivers: [
         ..._buildContentSlivers(context),
-        const SliverToBoxAdapter(child: SizedBox(height: 100)),
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: CustomBottomNavBar.contentBottomPadding(context),
+          ),
+        ),
       ],
     );
   }
@@ -75,31 +80,34 @@ class _AnilistExploreScreenState extends ConsumerState<AnilistExploreScreen> {
                   ),
                 ),
                 child: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.error_outline_rounded,
-                        size: 48,
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                      const SizedBox(height: 16),
-                      const Text(
-                        "Could not load trending anime",
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.error_outline_rounded,
+                          size: 48,
+                          color: Theme.of(context).colorScheme.error,
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      TextButton.icon(
-                        onPressed: () =>
-                            ref.invalidate(anilistHeroAnimeProvider),
-                        icon: const Icon(Icons.refresh),
-                        label: const Text("Retry"),
-                      ),
-                    ],
+                        const SizedBox(height: 16),
+                        const Text(
+                          "Could not load trending anime",
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton.icon(
+                          onPressed: () =>
+                              ref.invalidate(anilistHeroAnimeProvider),
+                          icon: const Icon(Icons.refresh),
+                          label: const Text("Retry"),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -220,7 +228,7 @@ class _AnilistExploreScreenState extends ConsumerState<AnilistExploreScreen> {
     final isDesktop = context.isDesktop;
     final cardWidth = isDesktop ? 200.0 : 130.0;
     final imageHeight = cardWidth / (2 / 3);
-    final listHeight = imageHeight + 40.0;
+    final listHeight = imageHeight + 43.0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -239,11 +247,10 @@ class _AnilistExploreScreenState extends ConsumerState<AnilistExploreScreen> {
           ),
           child: ShimmerPlaceholder.rectangular(
             width: 150,
-            height: 24,
+            height: 30,
             borderRadius: YumeDesign.radiusPill,
           ),
         ),
-        const SizedBox(height: LayoutConstants.spacingMd),
         // List Placeholder
         SizedBox(
           height: listHeight,
@@ -268,6 +275,18 @@ class _AnilistExploreScreenState extends ConsumerState<AnilistExploreScreen> {
                     width: cardWidth,
                     height: imageHeight,
                     borderRadius: YumeDesign.radiusCard,
+                  ),
+                  const SizedBox(height: 8),
+                  ShimmerPlaceholder.rectangular(
+                    width: cardWidth * 0.8,
+                    height: 14,
+                    borderRadius: 4,
+                  ),
+                  const SizedBox(height: 2),
+                  ShimmerPlaceholder.rectangular(
+                    width: cardWidth * 0.5,
+                    height: 11,
+                    borderRadius: 4,
                   ),
                 ],
               );

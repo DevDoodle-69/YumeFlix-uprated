@@ -333,8 +333,8 @@ class _EpisodeItemCardState extends State<_EpisodeItemCard> {
                           children: [
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 1.5,
+                                horizontal: 7,
+                                vertical: 2.5,
                               ),
                               decoration: BoxDecoration(
                                 color: cs.primary.withValues(alpha: 0.18),

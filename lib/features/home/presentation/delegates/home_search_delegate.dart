@@ -10,10 +10,12 @@ import '../../../../core/extensions/base_provider.dart';
 import '../../../../core/utils/image_fallbacks.dart';
 import '../../../search/presentation/search_history_provider.dart';
 import '../../../search/presentation/search_provider.dart';
+import '../../../search/presentation/widgets/search_failure_state.dart';
 import '../../../search/presentation/widgets/search_suggestion_row.dart';
 
 import 'package:yumeflix/shared/widgets/multimedia_card.dart';
 
+import '../../../../shared/widgets/custom_bottom_nav.dart';
 import '../../../../shared/widgets/loading_indicator.dart';
 import '../../../../shared/widgets/no_results_state.dart';
 
@@ -214,7 +216,7 @@ class _HomeSearchSuggestionsState
       if (trimmed.isEmpty) return const SizedBox.shrink();
       return Center(
         child: Text(
-          'No results found',
+          'No suggestions',
           style: TextStyle(
             color: Theme.of(context).colorScheme.onSurface
                 .withValues(alpha: 0.5),
@@ -226,7 +228,12 @@ class _HomeSearchSuggestionsState
     // At most ten recents and ten suggestions, so the whole list is cheap to
     // build eagerly - and that keeps the recents inside one Semantics group.
     return ListView(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      padding: EdgeInsets.fromLTRB(
+        8,
+        8,
+        8,
+        CustomBottomNavBar.contentBottomPadding(context),
+      ),
       children: [
         SearchHistorySection(
           queries: recents,
@@ -283,6 +290,11 @@ class _HomeSearchResultsState extends ConsumerState<_HomeSearchResults> {
   bool isLoading = true;
   ProviderSearchResult? result;
 
+  /// Set when the search failed (or there is no provider to search
+  /// with) instead of answering — that must not render as the
+  /// no-results state.
+  SearchFailureKind? failureKind;
+
   @override
   void initState() {
     super.initState();
@@ -305,11 +317,17 @@ class _HomeSearchResultsState extends ConsumerState<_HomeSearchResults> {
     setState(() {
       isLoading = true;
       result = null;
+      failureKind = null;
     });
 
     final NovaFlixProvider? provider = ref.read(activeProviderProvider);
     if (provider == null) {
-      if (mounted) setState(() => isLoading = false);
+      if (mounted) {
+        setState(() {
+          isLoading = false;
+          failureKind = SearchFailureKind.noProviders;
+        });
+      }
       return;
     }
 
@@ -329,6 +347,9 @@ class _HomeSearchResultsState extends ConsumerState<_HomeSearchResults> {
       if (mounted) {
         setState(() {
           isLoading = false;
+          failureKind = searchErrorLooksOffline(e)
+              ? SearchFailureKind.offline
+              : SearchFailureKind.error;
         });
       }
     }
@@ -340,15 +361,36 @@ class _HomeSearchResultsState extends ConsumerState<_HomeSearchResults> {
       return const Center(child: AppLoadingIndicator());
     }
 
+    if (failureKind != null) {
+      return SearchFailureState(
+        kind: failureKind!,
+        failedProviderCount: 1,
+        totalProviderCount: 1,
+        onRetry: _performSearch,
+        onSetupExtensions: () => const ExtensionsRoute().push<void>(context),
+        bottomPadding: CustomBottomNavBar.contentBottomPadding(context),
+      );
+    }
+
     if (result == null || result!.results.isEmpty) {
-      return const NoResultsState();
+      return Padding(
+        padding: EdgeInsets.only(
+          bottom: CustomBottomNavBar.contentBottomPadding(context),
+        ),
+        child: const NoResultsState(),
+      );
     }
 
     final isLarge = MediaQuery.of(context).size.width > 600;
     final maxExtent = isLarge ? 200.0 : 130.0;
 
     return GridView.builder(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        CustomBottomNavBar.contentBottomPadding(context),
+      ),
       gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: maxExtent,
         childAspectRatio: 2 / 3.2,

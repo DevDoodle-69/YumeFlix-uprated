@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/extensions/extension_manager.dart';
 import '../../core/extensions/models/extension_plugin.dart';
 import '../../core/extensions/providers.dart';
+import '../../core/extensions/services/repository_service.dart';
 import '../extensions/providers/extensions_controller.dart';
 import '../home/presentation/home_provider.dart';
 import 'first_run_setup_engine.dart';
@@ -45,8 +46,12 @@ typedef FirstRunDiscovery = ({
 
 /// Thrown inside the controller when the default repository is unreachable.
 /// Never escapes the controller; it becomes the offline popup state.
+/// Carries the friendly categorised reason so the popup can say "offline"
+/// vs "timed out" vs "server trouble" without raw transport text.
 class _OfflineException implements Exception {
-  const _OfflineException();
+  const _OfflineException([this.error]);
+
+  final RepositoryException? error;
 }
 
 final firstRunSetupProvider =
@@ -154,6 +159,7 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState> {
         defaultRepositoryShortcode:
             ExtensionsController.defaultRepositoryShortcode,
         defaultRepositoryAlias: ExtensionsController.defaultRepositoryAlias,
+        defaultRepositoryUrl: ExtensionsController.defaultRepositoryUrl,
       );
 
       switch (decision) {
@@ -212,6 +218,7 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState> {
             phase: FirstRunPhase.discovering,
             shouldShow: true,
             clearMessage: true,
+            repositoryStatus: FirstRunRepositoryStatus.unknown,
           ),
         );
         if (_completion.isCompleted) {
@@ -296,7 +303,12 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState> {
   }
 
   Future<void> _discoverAndInstall({bool retryFailedItems = false}) async {
-    _setState(state.copyWith(phase: FirstRunPhase.discovering));
+    _setState(
+      state.copyWith(
+        phase: FirstRunPhase.discovering,
+        repositoryStatus: FirstRunRepositoryStatus.unknown,
+      ),
+    );
     final FirstRunDiscovery discovery;
     try {
       discovery = await (_discovererOverride?.call() ?? _discover()).timeout(
@@ -304,9 +316,22 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState> {
       );
     } catch (e) {
       if (kDebugMode) debugPrint('FirstRunSetup discovery failed: $e');
+      await _finishOffline(_offlineMessage(e));
+      return;
+    }
+
+    // Manifest reached but nothing could be listed because sub-repos /
+    // plugin lists failed: that is unreachable, not an empty repository.
+    // Finishing here would mark setup complete with only the bundled
+    // plugin — the exact "1 of 1 ready" lie this state exists to avoid.
+    if (discovery.plugins.isEmpty && discovery.partialFailures > 0) {
       await _finishOffline(
-        'Could not reach the plugin repository. '
-        'Check your connection and retry.',
+        _offlineMessage(
+          const RepositoryException(
+            RepositoryErrorCategory.offline,
+            'Could not reach the plugin repository.',
+          ),
+        ),
       );
       return;
     }
@@ -348,6 +373,7 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState> {
     _setState(
       state.copyWith(
         phase: FirstRunPhase.installing,
+        repositoryStatus: FirstRunRepositoryStatus.reachable,
         items: items,
         message: discovery.partialFailures > 0
             ? 'Some plugin lists could not be loaded; '
@@ -375,6 +401,7 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState> {
       _setState(
         state.copyWith(
           phase: FirstRunPhase.finished,
+          repositoryStatus: FirstRunRepositoryStatus.reachable,
           items: items,
           clearMessage: true,
         ),
@@ -387,6 +414,7 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState> {
       _setState(
         state.copyWith(
           phase: FirstRunPhase.finished,
+          repositoryStatus: FirstRunRepositoryStatus.reachable,
           items: items,
           message:
               '${failed.length} plugin${failed.length == 1 ? '' : 's'} '
@@ -399,13 +427,48 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState> {
     _completeWaiters();
   }
 
+  /// Friendly offline-popup copy for a discovery failure, by category.
+  /// Leads with what IS ready (the bundled plugin) so the state reads as
+  /// "built-in ready + repository not reached", never as complete.
+  String _offlineMessage(Object error) {
+    final category = switch (error) {
+      _OfflineException(:final error) => error?.category,
+      RepositoryException(:final category) => category,
+      TimeoutException() => RepositoryErrorCategory.timeout,
+      _ => null,
+    };
+    final reason = switch (category) {
+      RepositoryErrorCategory.timeout =>
+        'Reaching the plugin repository took too long. '
+            'Check your connection and retry.',
+      RepositoryErrorCategory.server =>
+        'The plugin repository server is having trouble right now. '
+            'Retry in a little while.',
+      RepositoryErrorCategory.notFound =>
+        'The plugin repository could not be found. Retry, or add a '
+            'repository manually in Settings.',
+      _ =>
+        'Could not reach the plugin repository. '
+            'Check your connection and retry.',
+    };
+    return state.bundledReady
+        ? 'The built-in plugin is ready. $reason'
+        : reason;
+  }
+
   Future<void> _finishOffline(String message) async {
     final failedPackages = [
       for (final i in state.items)
         if (i.status == FirstRunItemStatus.failed) i.packageName,
     ];
     await _persistence.markIncomplete(failedPackages: failedPackages);
-    _setState(state.copyWith(phase: FirstRunPhase.offline, message: message));
+    _setState(
+      state.copyWith(
+        phase: FirstRunPhase.offline,
+        repositoryStatus: FirstRunRepositoryStatus.unreachable,
+        message: message,
+      ),
+    );
     // The bundled plugin may have installed; make it usable right away.
     await _refreshAfterSetup();
     _completeWaiters();
@@ -517,6 +580,10 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState> {
   /// does not mutate extensions state or persistence, so a failed
   /// discovery cannot leave the Extensions screen in an error state.
   ///
+  /// Starts from the direct manifest URL — no shortener in the path, so a
+  /// blocked/reset short link can no longer zero out first-run setup.
+  /// Retry re-runs this, so it re-attempts the direct URL too.
+  ///
   /// Throws [_OfflineException] only when the top-level repository itself
   /// is unreachable; sub-repository / plugin-list failures are counted as
   /// partial and everything found still installs.
@@ -526,28 +593,43 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState> {
     var partialFailures = 0;
 
     final queue = <({String url, int depth})>[
-      (url: ExtensionsController.defaultRepositoryShortcode, depth: 0),
+      (url: ExtensionsController.defaultRepositoryUrl, depth: 0),
     ];
     final visited = <String>{};
 
     while (queue.isNotEmpty) {
       final current = queue.removeAt(0);
-      if (!visited.add(current.url)) continue;
+      final canonical =
+          DefaultRepository.canonicalUrl(current.url) ?? current.url;
+      if (!visited.add(canonical)) continue;
 
-      final repo = await () async {
+      final result = await () async {
         try {
-          return await service
-              .fetchRepository(current.url)
+          final repo = await service
+              .fetchRepository(canonical)
               .timeout(const Duration(seconds: 30));
+          return (repo: repo, error: null as Object?);
         } catch (e) {
           if (kDebugMode) {
-            debugPrint('FirstRunSetup fetchRepo ${current.url}: $e');
+            debugPrint('FirstRunSetup fetchRepo $canonical: $e');
           }
-          return null;
+          return (repo: null, error: e);
         }
       }();
+      final repo = result.repo;
       if (repo == null) {
-        if (current.depth == 0) throw const _OfflineException();
+        if (current.depth == 0) {
+          throw _OfflineException(
+            result.error is RepositoryException
+                ? result.error as RepositoryException
+                : result.error is TimeoutException
+                ? const RepositoryException(
+                    RepositoryErrorCategory.timeout,
+                    'Reaching the plugin repository took too long.',
+                  )
+                : null,
+          );
+        }
         partialFailures++;
         continue;
       }
@@ -559,10 +641,11 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState> {
       }
 
       try {
-        final plugins = await service
-            .getRepoPlugins(repo)
+        final detailed = await service
+            .getRepoPluginsDetailed(repo)
             .timeout(const Duration(seconds: 30));
-        for (final plugin in plugins) {
+        partialFailures += detailed.failedLists;
+        for (final plugin in detailed.plugins) {
           final existing = byPackage[plugin.packageName];
           if (existing == null || plugin.version > existing.version) {
             byPackage[plugin.packageName] = plugin;
@@ -596,20 +679,28 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState> {
         );
       } catch (_) {}
       try {
-        final prefs = await SharedPreferences.getInstance();
-        final urls =
-            prefs.getStringList(ExtensionsController.repoUrlsKey) ?? const [];
-        final hasDefault = urls.any(
-          (u) =>
-              u.trim().toLowerCase() ==
-                  ExtensionsController.defaultRepositoryShortcode ||
-              u.trim().toLowerCase() ==
-                  ExtensionsController.defaultRepositoryAlias,
+        // The default repository must exist in Settings > Repositories
+        // even when setup ends offline — that is where manual retry
+        // lives. Seeding is persistence-only (no network), so it runs
+        // unconditionally; previously this step was skipped exactly in
+        // the offline case that needed it.
+        await extensions.seedDefaultRepository().timeout(
+          const Duration(seconds: 10),
         );
-        if (!hasDefault && state.phase != FirstRunPhase.offline) {
-          await extensions
-              .addRepository(ExtensionsController.defaultRepositoryShortcode)
-              .timeout(const Duration(seconds: 30));
+        // Online but still showing the seeded placeholder (init ran
+        // while offline earlier this session): expand it into the real
+        // leaf repositories now. A container URL in the list can only
+        // be the placeholder — a fetched container contributes leaves.
+        if (state.phase != FirstRunPhase.offline) {
+          final hasPlaceholder = ref
+              .read(extensionsControllerProvider)
+              .repositories
+              .any((r) => r.url == ExtensionsController.defaultRepositoryUrl);
+          if (hasPlaceholder) {
+            await extensions
+                .addRepository(ExtensionsController.defaultRepositoryUrl)
+                .timeout(const Duration(seconds: 30));
+          }
         }
       } catch (_) {}
       try {

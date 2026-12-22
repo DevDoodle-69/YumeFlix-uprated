@@ -159,7 +159,7 @@ class _SearchScopeSwitcherState extends State<SearchScopeSwitcher> {
                                   : unselectedTextColor,
                             ),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 7),
                           // The pill is a fixed 310 dp wide, so each half has
                           // ~150 dp for its label. At the larger text scales
                           // an unconstrained Text simply overflows the Row;
@@ -207,7 +207,7 @@ class _SearchScopeSwitcherState extends State<SearchScopeSwitcher> {
                               alpha: 0.6,
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 7),
                           Flexible(
                             child: Text(
                               'Live TV',
@@ -460,7 +460,13 @@ class _SearchHeaderBarState extends ConsumerState<SearchHeaderBar> {
                             Widget? suffix;
                             if (isSearching) {
                               suffix = Padding(
-                                padding: const EdgeInsets.all(14),
+                                // 46 wide like the clear slot below,
+                                // so the field text does not shift
+                                // when searching flips to clear.
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 13,
+                                  vertical: 14,
+                                ),
                                 child: SizedBox(
                                   width: 20,
                                   height: 20,
@@ -496,7 +502,7 @@ class _SearchHeaderBarState extends ConsumerState<SearchHeaderBar> {
                                           ? theme.colorScheme.primary
                                                 .withValues(alpha: 0.15)
                                           : Colors.transparent,
-                                      minimumSize: const Size(32, 32),
+                                      minimumSize: const Size(40, 40),
                                       padding: EdgeInsets.zero,
                                       tapTargetSize:
                                           MaterialTapTargetSize.shrinkWrap,

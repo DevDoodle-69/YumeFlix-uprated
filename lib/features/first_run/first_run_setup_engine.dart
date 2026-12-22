@@ -145,12 +145,20 @@ class FirstRunSetupEngine {
       }
 
       try {
-        final outcome = await installer(item, reportStatus).timeout(
-          perAttemptTimeout,
-          onTimeout: () => const FirstRunInstallOutcome.failure(
-            'Timed out. Check your connection.',
-          ),
-        );
+        // `.then<FirstRunInstallOutcome>` normalises the future's runtime
+        // type: an installer that only ever throws returns a
+        // `Future<Never>` at runtime, and `.timeout` on that throws a
+        // TypeError before subscribing — leaving the installer's real
+        // error unhandled in the zone. The engine's contract is that a
+        // misbehaving installer can only fail its own row.
+        final outcome = await installer(item, reportStatus)
+            .then<FirstRunInstallOutcome>((value) => value)
+            .timeout(
+              perAttemptTimeout,
+              onTimeout: () => const FirstRunInstallOutcome.failure(
+                'Timed out. Check your connection.',
+              ),
+            );
         attemptLive = false;
         if (outcome.success) {
           update(
@@ -176,9 +184,43 @@ class FirstRunSetupEngine {
     }
   }
 
+  /// Turns a thrown installer error into a short, user-safe row message.
+  ///
+  /// Installers are expected to return friendly failures, so a throw is
+  /// already off-contract; raw transport text ("Connection reset by peer
+  /// (0x0)", Dio/socket internals, URLs) must never reach the popup.
+  /// Recognised transport failures map to a connection message, anything
+  /// carrying raw-looking detail collapses to a generic line, and only a
+  /// short plain message passes through.
   static String _shortError(Object error) {
     final text = error.toString().replaceFirst('Exception: ', '').trim();
     if (text.isEmpty) return 'Something went wrong.';
-    return text.length <= 120 ? text : '${text.substring(0, 117)}...';
+    final lower = text.toLowerCase();
+    const transportMarkers = [
+      'socketexception',
+      'dioexception',
+      'handshakeexception',
+      'connection reset',
+      'connection refused',
+      'connection closed',
+      'connection terminated',
+      'failed host lookup',
+      'network is unreachable',
+      'errno',
+      '0x',
+      'http://',
+      'https://',
+    ];
+    if (transportMarkers.any(lower.contains)) {
+      return 'Download failed. Check your connection.';
+    }
+    if (lower.contains('timed out') || lower.contains('timeout')) {
+      return 'Timed out. Check your connection.';
+    }
+    // Long or multi-line text is a stack/diagnostic dump, not a message.
+    if (text.length > 120 || text.contains('\n')) {
+      return 'Install failed.';
+    }
+    return text;
   }
 }

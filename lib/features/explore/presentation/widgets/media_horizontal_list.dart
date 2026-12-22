@@ -151,11 +151,11 @@ class _MediaHorizontalListState extends ConsumerState<MediaHorizontalList> {
     // 2.6.0: with the title on the card (`inside`) the rail is exactly the
     // image height; with the title below it keeps the old 40 dp label strip.
     final titleInside =
-        ref.watch(
-          generalSettingsProvider.select((s) => s.titlePosition),
-        ) ==
+        ref.watch(generalSettingsProvider.select((s) => s.titlePosition)) ==
         'inside';
-    final double listHeight = imageHeight + (titleInside ? 0.0 : 40.0);
+    // 43 = 8 gap + title line + 2 + meta line; 40 clipped the meta
+    // descenders in below mode (the default).
+    final double listHeight = imageHeight + (titleInside ? 0.0 : 43.0);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -223,7 +223,10 @@ class _MediaHorizontalListState extends ConsumerState<MediaHorizontalList> {
                   ? LayoutConstants.spacingLg
                   : LayoutConstants.spacingSm;
 
-              return ListView.builder(
+              // Separated, not itemExtent+trailing padding: the last
+              // card used to carry an extra spacing of end gap that
+              // the first card's start inset did not have.
+              return ListView.separated(
                 controller: _scrollController,
                 clipBehavior: Clip.none,
                 padding: EdgeInsets.symmetric(
@@ -233,7 +236,7 @@ class _MediaHorizontalListState extends ConsumerState<MediaHorizontalList> {
                 ),
                 scrollDirection: Axis.horizontal,
                 itemCount: widget.mediaList.length,
-                itemExtent: cardWidth + spacing,
+                separatorBuilder: (_, _) => SizedBox(width: spacing),
                 itemBuilder: (context, index) {
                   final item = widget.mediaList[index];
                   final imageUrl = item.posterImageUrl;
@@ -242,34 +245,32 @@ class _MediaHorizontalListState extends ConsumerState<MediaHorizontalList> {
                   final uniqueTag =
                       '${prefix}_${widget.title}_${item.id}_${itemTitle.hashCode}_$index';
 
-                  return Padding(
-                    padding: EdgeInsets.only(right: spacing),
-                    child: StaggeredEntrance(
-                      index: index,
-                      child: MultimediaCard(
-                        imageUrl: imageUrl,
-                        title: itemTitle,
-                        heroTag: uniqueTag,
-                        isPortrait: _isPortrait,
-                        // Real metadata, already on the item — rating chip
-                        // and year • duration line on the card.
-                        rating: item.score,
-                        year: item.year,
-                        durationMinutes: item.duration,
-                        onTap: () {
-                          if (widget.onTap != null) {
-                            widget.onTap!(item);
-                          } else {
-                            TmdbDetailsRoute(
-                              movieId: item.id,
-                              mediaType: item.tmdbMediaType,
-                              heroTag: uniqueTag,
-                              placeholderPoster: imageUrl,
-                              source: item.source,
-                            ).push<void>(context);
-                          }
-                        },
-                      ),
+                  return StaggeredEntrance(
+                    index: index,
+                    child: MultimediaCard(
+                      width: cardWidth,
+                      imageUrl: imageUrl,
+                      title: itemTitle,
+                      heroTag: uniqueTag,
+                      isPortrait: _isPortrait,
+                      // Real metadata, already on the item — rating chip
+                      // and year • duration line on the card.
+                      rating: item.score,
+                      year: item.year,
+                      durationMinutes: item.duration,
+                      onTap: () {
+                        if (widget.onTap != null) {
+                          widget.onTap!(item);
+                        } else {
+                          TmdbDetailsRoute(
+                            movieId: item.id,
+                            mediaType: item.tmdbMediaType,
+                            heroTag: uniqueTag,
+                            placeholderPoster: imageUrl,
+                            source: item.source,
+                          ).push<void>(context);
+                        }
+                      },
                     ),
                   );
                 },
@@ -297,8 +298,8 @@ class _HeaderArrowButton extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Container(
-        width: 28,
-        height: 28,
+        width: 36,
+        height: 36,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: theme.colorScheme.surfaceContainerHighest.withValues(
@@ -306,7 +307,7 @@ class _HeaderArrowButton extends StatelessWidget {
           ),
           borderRadius: BorderRadius.circular(8),
         ),
-        child: Icon(icon, size: 12, color: theme.colorScheme.onSurface),
+        child: Icon(icon, size: 14, color: theme.colorScheme.onSurface),
       ),
     );
   }

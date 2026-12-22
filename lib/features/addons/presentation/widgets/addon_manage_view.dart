@@ -14,6 +14,7 @@ import '../../../../core/addons/data/debrid_service.dart';
 import '../../../../core/addons/models/addon_manifest.dart';
 import '../../../../shared/widgets/text_input_dialog.dart';
 import '../../../../shared/focus/app_focus.dart';
+import '../../../../shared/widgets/custom_bottom_nav.dart';
 
 /// One-tap starter add-ons: catalogs, streams and subtitles, so a fresh
 /// install can be useful in three taps.
@@ -162,7 +163,12 @@ class _AddonManageViewState extends ConsumerState<AddonManageView> {
     final cs = theme.colorScheme;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        12,
+        16,
+        CustomBottomNavBar.contentBottomPadding(context),
+      ),
       children: [
         // Top Management Card
         Card(
@@ -179,6 +185,8 @@ class _AddonManageViewState extends ConsumerState<AddonManageView> {
                     Expanded(
                       child: Text(
                         'Add-ons Management',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.bold,
                         ),
@@ -291,14 +299,28 @@ class _AddonManageViewState extends ConsumerState<AddonManageView> {
                       ),
                     ),
                     child: ActionChip(
-                      avatar: _busy.contains(preset.url)
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Icon(preset.icon, size: 18),
-                      label: Text(preset.name),
+                      // Fixed avatar slot so the chip does not shrink
+                      // while its install is busy.
+                      avatar: SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: Center(
+                          child: _busy.contains(preset.url)
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : Icon(preset.icon, size: 18),
+                        ),
+                      ),
+                      label: Text(
+                        preset.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                       tooltip: preset.description,
                       onPressed: _busy.contains(preset.url)
                           ? null
@@ -320,18 +342,26 @@ class _AddonManageViewState extends ConsumerState<AddonManageView> {
         // Installed Addons List
         Row(
           children: [
-            Text(
-              'Installed (${state.addons.length})',
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.bold,
+            Expanded(
+              child: Text(
+                'Installed (${state.addons.length})',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
-            const Spacer(),
             if (state.addons.isNotEmpty)
-              Text(
-                'Use 3-dot menu to reorder',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: cs.onSurfaceVariant,
+              Flexible(
+                child: Text(
+                  'Use 3-dot menu to reorder',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
                 ),
               ),
           ],
@@ -506,31 +536,40 @@ class _AddonTileState extends State<_AddonTile> {
                         size: 22,
                       ),
                     ),
-                    // Logo
-                    if (manifest?.logoUrl != null &&
-                        manifest!.logoUrl!.startsWith('http'))
-                      Padding(
-                        padding: const EdgeInsets.only(right: 12),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(
-                            YumeDesign.radiusChip,
-                          ),
-                          child: Image.network(
-                            manifest.logoUrl!,
-                            width: 36,
-                            height: 36,
-                            fit: BoxFit.cover,
-                            cacheWidth: 96,
-                            errorBuilder: (_, _, _) =>
-                                const Icon(Icons.extension_rounded, size: 28),
-                          ),
-                        ),
-                      )
-                    else
-                      const Padding(
-                        padding: EdgeInsets.only(right: 12),
-                        child: Icon(Icons.extension_rounded, size: 28),
+                    // Logo in a fixed 36 dp slot: the fallback icon
+                    // is 28, and without the slot the text column
+                    // started 8 dp earlier on logo-less tiles.
+                    Padding(
+                      padding: const EdgeInsets.only(right: 12),
+                      child: SizedBox(
+                        width: 36,
+                        height: 36,
+                        child:
+                            manifest?.logoUrl != null &&
+                                manifest!.logoUrl!.startsWith('http')
+                            ? ClipRRect(
+                                borderRadius: BorderRadius.circular(
+                                  YumeDesign.radiusChip,
+                                ),
+                                child: Image.network(
+                                  manifest.logoUrl!,
+                                  width: 36,
+                                  height: 36,
+                                  fit: BoxFit.cover,
+                                  cacheWidth: 96,
+                                  errorBuilder: (_, _, _) => const Center(
+                                    child: Icon(
+                                      Icons.extension_rounded,
+                                      size: 28,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : const Center(
+                                child: Icon(Icons.extension_rounded, size: 28),
+                              ),
                       ),
+                    ),
                     // Text and badges
                     Expanded(
                       child: Column(
@@ -576,8 +615,8 @@ class _AddonTileState extends State<_AddonTile> {
                               for (final resource in resources)
                                 Container(
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
+                                    horizontal: 7,
+                                    vertical: 3,
                                   ),
                                   decoration: BoxDecoration(
                                     color: cs.primaryContainer.withValues(
@@ -587,6 +626,8 @@ class _AddonTileState extends State<_AddonTile> {
                                   ),
                                   child: Text(
                                     resource,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       fontSize: 10,
                                       fontWeight: FontWeight.bold,
@@ -795,7 +836,13 @@ class _DebridApiKeyDialogState extends State<_DebridApiKeyDialog> {
         children: [
           const Icon(Icons.key_rounded),
           const SizedBox(width: 8),
-          Text('${widget.provider.label} API Key'),
+          Expanded(
+            child: Text(
+              '${widget.provider.label} API Key',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
         ],
       ),
       content: Column(
@@ -967,10 +1014,17 @@ class _DebridCardState extends ConsumerState<_DebridCard> {
                   ),
                 ),
                 if (config.username != null)
-                  Chip(
-                    avatar: const Icon(Icons.check_rounded, size: 16),
-                    label: Text(config.username!),
-                    visualDensity: VisualDensity.compact,
+                  Flexible(
+                    fit: FlexFit.loose,
+                    child: Chip(
+                      avatar: const Icon(Icons.check_rounded, size: 16),
+                      label: Text(
+                        config.username!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
                   ),
               ],
             ),
@@ -1019,21 +1073,26 @@ class _DebridCardState extends ConsumerState<_DebridCard> {
                         width: 2,
                       ),
                     ),
-                    child: OutlinedButton.icon(
-                      onPressed: _openApiKeyDialog,
-                      icon: Icon(
-                        hasKey
-                            ? Icons.check_circle_outline_rounded
-                            : Icons.key_rounded,
-                        color: hasKey ? YumeDesign.accentLight : cs.primary,
-                      ),
-                      label: Text(
-                        hasKey
-                            ? 'API Key Configured (Tap to change)'
-                            : 'Enter API Key',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: hasKey ? cs.onSurface : cs.primary,
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: _openApiKeyDialog,
+                        icon: Icon(
+                          hasKey
+                              ? Icons.check_circle_outline_rounded
+                              : Icons.key_rounded,
+                          color: hasKey ? YumeDesign.accentLight : cs.primary,
+                        ),
+                        label: Text(
+                          hasKey
+                              ? 'API Key Configured (Tap to change)'
+                              : 'Enter API Key',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: hasKey ? cs.onSurface : cs.primary,
+                          ),
                         ),
                       ),
                     ),
@@ -1071,15 +1130,23 @@ class _DebridCardState extends ConsumerState<_DebridCard> {
                       ),
                       child: FilledButton.icon(
                         onPressed: _saving ? null : () => unawaited(_save()),
-                        icon: _saving
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.link_rounded),
+                        // Fixed icon slot: button width holds while
+                        // the spinner replaces the icon.
+                        icon: SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: Center(
+                            child: _saving
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.link_rounded),
+                          ),
+                        ),
                         label: Text(
                           _provider == DebridProvider.none
                               ? 'Disable'
@@ -1196,7 +1263,11 @@ class _DpadDialogButton extends StatelessWidget {
                     ? FilledButton.icon(
                         onPressed: onPressed,
                         icon: Icon(icon, size: 18),
-                        label: Text(label),
+                        label: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                         style: FilledButton.styleFrom(
                           backgroundColor: isFocused ? cs.primary : null,
                         ),
@@ -1206,13 +1277,21 @@ class _DpadDialogButton extends StatelessWidget {
                         style: FilledButton.styleFrom(
                           backgroundColor: isFocused ? cs.primary : null,
                         ),
-                        child: Text(label),
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ))
               : (icon != null
                     ? TextButton.icon(
                         onPressed: onPressed,
                         icon: Icon(icon, size: 18),
-                        label: Text(label),
+                        label: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                         style: TextButton.styleFrom(
                           backgroundColor: isFocused
                               ? cs.surfaceContainerHighest
@@ -1226,7 +1305,11 @@ class _DpadDialogButton extends StatelessWidget {
                               ? cs.surfaceContainerHighest
                               : Colors.transparent,
                         ),
-                        child: Text(label),
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       )),
         );
       },

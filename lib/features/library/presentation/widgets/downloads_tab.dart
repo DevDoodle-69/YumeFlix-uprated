@@ -194,8 +194,15 @@ class _DownloadsTabState extends ConsumerState<DownloadsTab>
         );
       },
       loading: () => const Center(child: AppLoadingIndicator()),
-      error: (err, stack) =>
-          Center(child: Text(l10n.errorPrefix(err.toString()))),
+      error: (err, stack) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            l10n.errorPrefix(err.toString()),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -296,10 +303,14 @@ class _GroupedDownloadTile extends ConsumerWidget {
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                       const SizedBox(width: 4),
-                      Text(
-                        l10n.episodesCount(items.length, completedCount),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                      Flexible(
+                        child: Text(
+                          l10n.episodesCount(items.length, completedCount),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ),
                     ],
@@ -427,14 +438,21 @@ class _DownloadItemTile extends ConsumerWidget {
     final content = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (selectionMode)
-          Padding(
-            padding: const EdgeInsets.only(right: 8, top: 40),
-            child: Checkbox(
-              value: isSelected,
-              onChanged: (_) => onSelect?.call(),
+        if (selectionMode) ...[
+          // Centred on the 120 dp poster's midline (the old top:40
+          // put the box 4 dp low) in a fixed-width slot.
+          SizedBox(
+            width: 48,
+            height: 120,
+            child: Center(
+              child: Checkbox(
+                value: isSelected,
+                onChanged: (_) => onSelect?.call(),
+              ),
             ),
           ),
+          const SizedBox(width: 8),
+        ],
         // Poster
         ClipRRect(
           borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
@@ -502,14 +520,18 @@ class _DownloadItemTile extends ConsumerWidget {
                         : theme.colorScheme.onSurfaceVariant,
                   ),
                   const SizedBox(width: 4),
-                  Text(
-                    isDone ? l10n.completed : _getStatusText(status, l10n),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: isDone
-                          ? (theme.brightness == Brightness.dark
-                                ? YumeDesign.accentLight
-                                : theme.colorScheme.primary)
-                          : theme.colorScheme.onSurfaceVariant,
+                  Flexible(
+                    child: Text(
+                      isDone ? l10n.completed : _getStatusText(status, l10n),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: isDone
+                            ? (theme.brightness == Brightness.dark
+                                  ? YumeDesign.accentLight
+                                  : theme.colorScheme.primary)
+                            : theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 ],
@@ -560,6 +582,8 @@ class _DownloadItemTile extends ConsumerWidget {
                 if (progressData != null && isWorking)
                   Text(
                     progressData!.speedString,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
                       fontSize: 10,
                       color: theme.colorScheme.onSurfaceVariant,
@@ -596,6 +620,10 @@ class _DownloadItemTile extends ConsumerWidget {
                       ),
                       onPressed: () => _playLocalFile(context, ref, l10n),
                       iconSize: 28,
+                      // Same density as pause/delete beside it: at
+                      // default density this button alone made the
+                      // action row 8 dp taller in the done state.
+                      visualDensity: VisualDensity.compact,
                     ),
                   IconButton(
                     icon: const Icon(Icons.delete_outline_rounded),
@@ -780,12 +808,14 @@ class _DownloadsToolbar extends StatelessWidget {
                 icon: const Icon(Icons.close),
                 tooltip: 'Cancel selection',
               ),
-              const SizedBox(width: 4),
-              Text(
-                '$selectedCount selected',
-                style: const TextStyle(fontWeight: FontWeight.w700),
+              Expanded(
+                child: Text(
+                  '$selectedCount selected',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
               ),
-              const Spacer(),
               IconButton(
                 onPressed: selectedCount > 0 ? onDeleteSelected : null,
                 icon: const Icon(Icons.delete_outline),
@@ -793,19 +823,30 @@ class _DownloadsToolbar extends StatelessWidget {
                 tooltip: 'Delete selected',
               ),
             ] else ...[
-              Icon(
-                Icons.queue_rounded,
-                size: 18,
-                color: Theme.of(context).brightness == Brightness.dark
-                    ? YumeDesign.accentLight
-                    : Theme.of(context).colorScheme.primary,
+              // Same 48 dp leading slot the selection mode's close
+              // button occupies, so the icon centre and the label's
+              // left edge do not jump when selection toggles.
+              SizedBox(
+                width: 48,
+                height: 48,
+                child: Center(
+                  child: Icon(
+                    Icons.queue_rounded,
+                    size: 18,
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? YumeDesign.accentLight
+                        : Theme.of(context).colorScheme.primary,
+                  ),
+                ),
               ),
-              const SizedBox(width: 8),
-              const Text(
-                'Download queue',
-                style: TextStyle(fontWeight: FontWeight.w700),
+              const Expanded(
+                child: Text(
+                  'Download queue',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
               ),
-              const Spacer(),
               IconButton(
                 onPressed: onPauseAll,
                 icon: const Icon(Icons.pause_circle_outline),

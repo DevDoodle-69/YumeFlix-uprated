@@ -259,7 +259,12 @@ class EpisodeCard extends HookConsumerWidget {
             ),
           ),
           clipBehavior: Clip.antiAlias,
-          padding: const EdgeInsets.all(LayoutConstants.spacingSm),
+          // Border thickens 1 -> 2.5 when selected/focused; padding
+          // returns the 1.5 dp so thumbnail/title do not shift inward.
+          padding: EdgeInsets.all(
+            LayoutConstants.spacingSm -
+                (isSelected || showFocus ? AppFocus.ringWidth - 1 : 0),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
@@ -349,14 +354,23 @@ class EpisodeCard extends HookConsumerWidget {
                   ),
                   const SizedBox(width: LayoutConstants.spacingXs),
                   if (isSelectionMode)
-                    Icon(
-                      isSelected
-                          ? Icons.check_circle_rounded
-                          : Icons.radio_button_unchecked_rounded,
-                      color: isSelected
-                          ? primary
-                          : theme.colorScheme.onSurfaceVariant,
-                      size: 30,
+                    // Same 41 dp trailing slot as the download action
+                    // (32 icon + padding + ring), icon centred in it,
+                    // so the title width does not jump between modes.
+                    SizedBox(
+                      width: 41,
+                      height: 41,
+                      child: Center(
+                        child: Icon(
+                          isSelected
+                              ? Icons.check_circle_rounded
+                              : Icons.radio_button_unchecked_rounded,
+                          color: isSelected
+                              ? primary
+                              : theme.colorScheme.onSurfaceVariant,
+                          size: 30,
+                        ),
+                      ),
                     )
                   else
                     _buildActionButtons(
@@ -376,18 +390,17 @@ class EpisodeCard extends HookConsumerWidget {
               if (episode.description != null &&
                   episode.description!.isNotEmpty) ...[
                 const SizedBox(height: LayoutConstants.spacingSm),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                  child: Text(
-                    episode.description!,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant
-                          .withValues(alpha: 0.8),
-                      height: 1.4,
-                    ),
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
+                // Flush with the thumbnail/title edge above (was
+                // inset an extra 4 dp).
+                Text(
+                  episode.description!,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant
+                        .withValues(alpha: 0.8),
+                    height: 1.4,
                   ),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ],
@@ -594,6 +607,7 @@ class EpisodeCard extends HookConsumerWidget {
               ),
               child: Text(
                 statusBadge,
+                maxLines: 1,
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 9,

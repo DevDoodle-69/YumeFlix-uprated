@@ -222,11 +222,15 @@ class _SearchSuggestionsListState
       // results for a query the user has not made.
       if (trimmed.isEmpty) return const SizedBox.shrink();
       return Center(
-        child: Text(
-          'No results found',
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurface
-                .withValues(alpha: 0.5),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            'No results found',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurface
+                  .withValues(alpha: 0.5),
+            ),
           ),
         ),
       );
@@ -328,6 +332,8 @@ class _SearchSuggestionsListState
               ),
               child: Text(
                 mediaType.toUpperCase(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w700,
@@ -538,6 +544,7 @@ class _SearchResultsGridState extends ConsumerState<_SearchResultsGrid> {
         final uniqueTag = 'search_result_${id != 0 ? id : item.url}_$index';
 
         return MultimediaCard(
+          width: double.infinity,
           focusNode: index == 0 ? widget.firstItemFocusNode : null,
           imageUrl: imageUrl,
           title: title,

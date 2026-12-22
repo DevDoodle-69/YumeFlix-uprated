@@ -274,6 +274,8 @@ class DetailsDesktopHero extends ConsumerWidget {
   Widget _buildTitle(Color textColor) {
     return Text(
       displayItem.title,
+      maxLines: 3,
+      overflow: TextOverflow.ellipsis,
       style: TextStyle(
         color: textColor,
         fontSize: 56,

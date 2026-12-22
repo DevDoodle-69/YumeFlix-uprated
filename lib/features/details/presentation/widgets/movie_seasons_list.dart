@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+
 import '../../../../shared/widgets/section_header.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -83,13 +85,18 @@ class _MovieSeasonsListState extends ConsumerState<MovieSeasonsList> {
       );
     }
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      // Same 20 dp height as the AniList badge beside the rating, so
+      // the row's centre line does not depend on the source.
+      height: 20,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
       decoration: BoxDecoration(
         color: const Color(0xFF0d253f),
         borderRadius: BorderRadius.circular(4),
       ),
       child: Text(
         AppLocalizations.of(context)!.tmdb,
+        maxLines: 1,
         style: const TextStyle(
           color: Color(0xFF90cea1),
           fontSize: 8,
@@ -129,12 +136,14 @@ class _MovieSeasonsListState extends ConsumerState<MovieSeasonsList> {
                     decoration: BoxDecoration(
                       color: Theme.of(context).colorScheme.surfaceContainer,
                       borderRadius: BorderRadius.circular(12),
-                      border: isFocused
-                          ? Border.all(
-                              color: Theme.of(context).colorScheme.primary,
-                              width: 2,
-                            )
-                          : null,
+                      // Always 2 dp (transparent unfocused) so the
+                      // dropdown does not grow/shift on focus.
+                      border: Border.all(
+                        color: isFocused
+                            ? Theme.of(context).colorScheme.primary
+                            : Colors.transparent,
+                        width: 2,
+                      ),
                     ),
                     child: Consumer(
                       builder: (context, ref, _) {
@@ -246,12 +255,14 @@ class _MovieSeasonsListState extends ConsumerState<MovieSeasonsList> {
                       child: Container(
                         width: 120,
                         decoration: BoxDecoration(
-                          border: isSelected
-                              ? Border.all(
-                                  color: Theme.of(context).colorScheme.primary,
-                                  width: 2,
-                                )
-                              : null,
+                          // Always 2 dp so selecting a season does not
+                          // inset its poster/title by 2 dp.
+                          border: Border.all(
+                            color: isSelected
+                                ? Theme.of(context).colorScheme.primary
+                                : Colors.transparent,
+                            width: 2,
+                          ),
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Column(
@@ -546,12 +557,16 @@ class _MovieSeasonsListState extends ConsumerState<MovieSeasonsList> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      AppLocalizations.of(context)!.episodes,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.onSurface,
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
+                    Flexible(
+                      child: Text(
+                        AppLocalizations.of(context)!.episodes,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurface,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                     if (batchCount > 1)
@@ -569,14 +584,12 @@ class _MovieSeasonsListState extends ConsumerState<MovieSeasonsList> {
                                   .colorScheme
                                   .surfaceContainer,
                               borderRadius: BorderRadius.circular(8),
-                              border: isFocused
-                                  ? Border.all(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .primary,
-                                      width: 2,
-                                    )
-                                  : null,
+                              border: Border.all(
+                                color: isFocused
+                                    ? Theme.of(context).colorScheme.primary
+                                    : Colors.transparent,
+                                width: 2,
+                              ),
                             ),
                             child: DropdownButtonHideUnderline(
                               child: DropdownButton<int>(
@@ -685,6 +698,8 @@ class _MovieSeasonsListState extends ConsumerState<MovieSeasonsList> {
                                 children: [
                                   Text(
                                     "${ep['episode_number']}. ${ep['name']}",
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                       color: Theme.of(context)

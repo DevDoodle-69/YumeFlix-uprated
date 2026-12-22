@@ -491,8 +491,12 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
       loading: () => const Scaffold(body: Center(child: AppLoadingIndicator())),
       error: (err, stack) => Scaffold(
         body: Center(
-          child: Text(
-            AppLocalizations.of(context)!.errorPrefix(err.toString()),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              AppLocalizations.of(context)!.errorPrefix(err.toString()),
+              textAlign: TextAlign.center,
+            ),
           ),
         ),
       ),

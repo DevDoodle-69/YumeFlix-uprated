@@ -59,7 +59,11 @@ class _NuvioScraperSettingsDialogState
     final cs = theme.colorScheme;
 
     return AlertDialog(
-      title: Text('${widget.scraperName} settings'),
+      title: Text(
+        '${widget.scraperName} settings',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
@@ -78,11 +82,19 @@ class _NuvioScraperSettingsDialogState
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: const Text(
+            'Cancel',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
         TextButton(
           onPressed: () => Navigator.pop(context, <String, dynamic>{}),
-          child: const Text('Reset'),
+          child: const Text(
+            'Reset',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
         FilledButton(
           onPressed: () {
@@ -102,7 +114,11 @@ class _NuvioScraperSettingsDialogState
             }
             Navigator.pop(context, _values);
           },
-          child: const Text('Save'),
+          child: const Text(
+            'Save',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
       ],
     );

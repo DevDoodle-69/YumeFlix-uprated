@@ -402,21 +402,16 @@ class _TmdbMovieDetailsScreenState
           pinned: true,
           backgroundColor: Theme.of(context)
               .scaffoldBackgroundColor, // Theme aware
+          // The shared glass back button, same size/position as the
+          // details screen (the old 36 dp avatar sat off-centre in
+          // the 56 dp leading slot).
           leading: Padding(
-            padding: const EdgeInsets.all(8.0),
-            child: CircleAvatar(
-              backgroundColor: Theme.of(context).colorScheme.onSurface
-                  .withValues(alpha: 0.1),
-              radius: 18,
-              child: IconButton(
-                icon: Icon(
-                  Icons.arrow_back,
-                  color: Theme.of(context).colorScheme.onSurface,
-                  size: 20,
-                ),
-                padding: EdgeInsets.zero,
-                onPressed: _popOnce,
-              ),
+            padding: const EdgeInsets.fromLTRB(12, 7, 0, 7),
+            child: GlassIconButton(
+              onArtwork: true,
+              icon: Icons.arrow_back_rounded,
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              onTap: _popOnce,
             ),
           ),
           title: ValueListenableBuilder<double>(
@@ -427,6 +422,8 @@ class _TmdbMovieDetailsScreenState
                 opacity: opacity,
                 child: Text(
                   title.toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: Theme.of(context).colorScheme.onSurface,
                     fontWeight: FontWeight.bold,
@@ -922,13 +919,15 @@ class _TmdbMovieDetailsScreenState
     final isAnilist = widget.source == 'anilist';
     if (isAnilist) {
       return Container(
-        width: 32,
-        height: 32,
+        // GlassChip height, so the metadata row is one line of
+        // same-height pills whichever source badge leads it.
+        width: 25,
+        height: 25,
         decoration: BoxDecoration(
           color: const Color(0xFF02A9FF).withValues(alpha: 0.15),
           shape: BoxShape.circle,
         ),
-        padding: const EdgeInsets.all(6),
+        padding: const EdgeInsets.all(5),
         child: SvgPicture.asset(
           'assets/images/anilist_icon.svg',
           fit: BoxFit.contain,
@@ -936,7 +935,9 @@ class _TmdbMovieDetailsScreenState
       );
     }
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      height: 25,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 7),
       decoration: BoxDecoration(
         color: const Color(0xFF01B4E4), // TMDB Blue
         borderRadius: BorderRadius.circular(4),
@@ -987,14 +988,20 @@ class _TmdbMovieDetailsScreenState
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurface
-                  .withValues(alpha: 0.6),
-              fontSize: 14,
+          Flexible(
+            fit: FlexFit.loose,
+            child: Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurface
+                    .withValues(alpha: 0.6),
+                fontSize: 14,
+              ),
             ),
           ),
+          const SizedBox(width: 16),
           Flexible(
             child: Text(
               value,

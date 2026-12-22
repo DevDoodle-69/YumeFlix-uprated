@@ -142,37 +142,77 @@ class SettingsScreen extends ConsumerWidget {
             stops: const [0, 0.38, 1],
           ),
         ),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 800),
-            child: FocusTraversalGroup(
-              policy: ReadingOrderTraversalPolicy(),
-              child: ListView(
-                // The whole page is ~20 rows: keep every group built
-                // once built, so the staggered entrance runs once and
-                // scrolling back never replays it over live rows.
-                scrollCacheExtent: const ScrollCacheExtent.pixels(2600),
-                // Vertical only; SettingsGroup owns the horizontal
-                // inset. Bottom padding clears the floating dock with
-                // room to spare, so the last rows and footer are never
-                // trapped under it.
-                padding: EdgeInsets.fromLTRB(
-                  0,
-                  LayoutConstants.spacingSm,
-                  0,
-                  124 + MediaQuery.viewPaddingOf(context).bottom,
+        // Fade under the sticky app bar: the bar is transparent and
+        // the list starts right below it, so scrolled rows were
+        // clipped mid-line at the bar's bottom edge with a hard cut.
+        // A short gradient in the body's top colour, painted over
+        // the list's top edge, lets rows dissolve into the header
+        // instead. Pointer-transparent, no blur, no glow; D-pad
+        // focus rings scrolling under it fade the same way, which is
+        // the point — nothing half-cut at the boundary.
+        child: Stack(
+          children: [
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 800),
+                child: FocusTraversalGroup(
+                  policy: ReadingOrderTraversalPolicy(),
+                  child: ListView(
+                    // The whole page is ~20 rows: keep every group built
+                    // once built, so the staggered entrance runs once and
+                    // scrolling back never replays it over live rows.
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(2600),
+                    // Vertical only; SettingsGroup owns the horizontal
+                    // inset. Bottom padding clears the floating dock with
+                    // room to spare, so the last rows and footer are never
+                    // trapped under it.
+                    padding: EdgeInsets.fromLTRB(
+                      0,
+                      LayoutConstants.spacingSm,
+                      0,
+                      124 + MediaQuery.viewPaddingOf(context).bottom,
+                    ),
+                    children: [
+                      for (var i = 0; i < groups.length; i++) ...[
+                        if (i > 0)
+                          const SizedBox(height: YumeDesign.sectionGap),
+                        StaggeredEntrance(index: i, child: groups[i]),
+                      ],
+                      const SizedBox(height: YumeDesign.sectionGap),
+                      const _NovaFlixFooter(),
+                    ],
+                  ),
                 ),
-                children: [
-                  for (var i = 0; i < groups.length; i++) ...[
-                    if (i > 0) const SizedBox(height: YumeDesign.sectionGap),
-                    StaggeredEntrance(index: i, child: groups[i]),
-                  ],
-                  const SizedBox(height: YumeDesign.sectionGap),
-                  const _NovaFlixFooter(),
-                ],
               ),
             ),
-          ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 32,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  key: const ValueKey('settings-header-fade'),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        (dark
+                                ? YumeDesign.surfaceRaised
+                                : colors.surfaceContainerLow)
+                            .withValues(alpha: 1),
+                        (dark
+                                ? YumeDesign.surfaceRaised
+                                : colors.surfaceContainerLow)
+                            .withValues(alpha: 0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

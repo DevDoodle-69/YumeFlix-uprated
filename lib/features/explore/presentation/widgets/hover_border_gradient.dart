@@ -244,9 +244,15 @@ class _HoverBorderGradientState extends State<HoverBorderGradient>
                   ),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
-                    vertical: 8,
+                    vertical: 11,
                   ),
-                  child: widget.child,
+                  // 1.5 border + 11 padding + 17 content = 42 dp,
+                  // matching the header's glass icon buttons; the
+                  // icon+label group is centred in that height.
+                  child: SizedBox(
+                    height: 17,
+                    child: Center(child: widget.child),
+                  ),
                 ),
               );
             },

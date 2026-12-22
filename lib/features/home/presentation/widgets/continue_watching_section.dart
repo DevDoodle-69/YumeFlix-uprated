@@ -119,8 +119,8 @@ class _ContinueWatchingSectionState
                   },
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
+                      horizontal: 16,
+                      vertical: 10,
                     ),
                     decoration: BoxDecoration(
                       color: Theme.of(context).colorScheme.onSurface
@@ -140,12 +140,18 @@ class _ContinueWatchingSectionState
                           color: Theme.of(context).colorScheme.error,
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                          AppLocalizations.of(context)!.clearAll,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 160),
+                          child: Text(
+                            AppLocalizations.of(context)!.clearAll,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              height: 1.15,
+                            ),
                           ),
                         ),
                       ],

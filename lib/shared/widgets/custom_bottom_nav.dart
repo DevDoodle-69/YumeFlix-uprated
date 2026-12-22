@@ -111,7 +111,11 @@ class CustomBottomNavBar extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final fullWidth = constraints.maxWidth.clamp(0.0, 420.0);
-        final cellWidth = fullWidth / count;
+        // The tab Row sits inside the glass surface's 1 dp border, so
+        // each cell is (fullWidth - 2) / count wide. Computing the pill
+        // from the outer width drifted it right of its icon by up to
+        // ~1.75 dp on the last tab.
+        final cellWidth = (fullWidth - 2) / count;
         return Align(
           alignment: Alignment.bottomCenter,
           heightFactor: 1,
@@ -287,10 +291,17 @@ class _NavTabCellState extends State<_NavTabCell> {
             // device with no remote.
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(26),
-              border: AppFocus.border(
-                context,
-                focused: showFocusIndicator(context, _isFocused),
-              ),
+              // Same width in both states: a ring that only exists when
+              // focused insets the centred icon by 2.5 dp on arrival.
+              border:
+                  AppFocus.border(
+                    context,
+                    focused: showFocusIndicator(context, _isFocused),
+                  ) ??
+                  Border.all(
+                    color: Colors.transparent,
+                    width: AppFocus.ringWidth,
+                  ),
             ),
             child: InkWell(
               borderRadius: BorderRadius.circular(26),

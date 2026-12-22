@@ -46,8 +46,8 @@ class TmdbDetailsStatsSection extends StatelessWidget {
           const SizedBox(height: 16),
         ],
         Wrap(
-          spacing: 40,
-          runSpacing: 24,
+          spacing: 12,
+          runSpacing: 12,
           children: [
             _DetailItem(AppLocalizations.of(context)!.status, status),
             _DetailItem(
@@ -117,6 +117,8 @@ class _DetailItem extends StatelessWidget {
         children: [
           Text(
             label.toUpperCase(),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: textSecondary,
               fontSize: 11,
@@ -127,6 +129,8 @@ class _DetailItem extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             value,
+            maxLines: italic ? 3 : 2,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: textColor,
               fontSize: 14,

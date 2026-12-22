@@ -13,6 +13,7 @@ import '../../../core/nuvio/data/nuvio_stream_service.dart';
 import '../../../core/nuvio/models/nuvio_models.dart';
 import '../../../core/utils/layout_constants.dart';
 import '../../../shared/widgets/cards_wrapper.dart';
+import '../../../shared/widgets/custom_bottom_nav.dart';
 import '../../../shared/widgets/custom_widgets.dart';
 import '../../../shared/widgets/loading_indicator.dart';
 import '../../../shared/widgets/text_input_dialog.dart';
@@ -94,9 +95,9 @@ class _NuvioPluginsViewState extends ConsumerState<NuvioPluginsView> {
     return FocusTraversalGroup(
       policy: ReadingOrderTraversalPolicy(),
       child: ListView(
-        padding: const EdgeInsets.only(
+        padding: EdgeInsets.only(
           top: LayoutConstants.spacingMd,
-          bottom: 100,
+          bottom: CustomBottomNavBar.contentBottomPadding(context),
         ),
         addAutomaticKeepAlives: false,
         children: [
@@ -195,13 +196,21 @@ class _NuvioPluginsViewState extends ConsumerState<NuvioPluginsView> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 if (_checking) ...[
+                                  // 18 dp slot, same as the icon it
+                                  // replaces: button width holds.
                                   const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: AppLoadingIndicator(
-                                      constraints: BoxConstraints(
-                                        maxWidth: 16,
-                                        maxHeight: 16,
+                                    width: 18,
+                                    height: 18,
+                                    child: Center(
+                                      child: SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: AppLoadingIndicator(
+                                          constraints: BoxConstraints(
+                                            maxWidth: 16,
+                                            maxHeight: 16,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -210,7 +219,14 @@ class _NuvioPluginsViewState extends ConsumerState<NuvioPluginsView> {
                                   const Icon(Icons.refresh_rounded, size: 18),
                                   const SizedBox(width: 8),
                                 ],
-                                Text(_checking ? 'Checking…' : 'Check Updates'),
+                                Flexible(
+                                  fit: FlexFit.loose,
+                                  child: Text(
+                                    _checking ? 'Checking…' : 'Check Updates',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
                               ],
                             ),
                           ),
@@ -224,12 +240,18 @@ class _NuvioPluginsViewState extends ConsumerState<NuvioPluginsView> {
                             children: [
                               if (_busy) ...[
                                 const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: AppLoadingIndicator(
-                                    constraints: BoxConstraints(
-                                      maxWidth: 16,
-                                      maxHeight: 16,
+                                  width: 18,
+                                  height: 18,
+                                  child: Center(
+                                    child: SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: AppLoadingIndicator(
+                                        constraints: BoxConstraints(
+                                          maxWidth: 16,
+                                          maxHeight: 16,
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -238,7 +260,14 @@ class _NuvioPluginsViewState extends ConsumerState<NuvioPluginsView> {
                                 const Icon(Icons.add_circle_outline, size: 18),
                                 const SizedBox(width: 8),
                               ],
-                              const Text('Add Repository'),
+                              const Flexible(
+                                fit: FlexFit.loose,
+                                child: Text(
+                                  'Add Repository',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -273,6 +302,7 @@ class _NuvioPluginsViewState extends ConsumerState<NuvioPluginsView> {
                             ],
                           ),
                         ),
+                        const SizedBox(width: 12),
                         CustomSwitch(
                           value: state.autoUpdate,
                           onChanged: (value) => unawaited(
@@ -514,6 +544,8 @@ class _RepoCardState extends ConsumerState<_RepoCard> {
             Text(
               '${scrapers.length} scrapers · checked ${_relativeTime(repo.lastCheckedAt)}'
               '${repo.lastUpdatedAt != null ? ' · updated ${_relativeTime(repo.lastUpdatedAt)}' : ''}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: cs.onSurfaceVariant,
               ),
@@ -528,35 +560,55 @@ class _RepoCardState extends ConsumerState<_RepoCard> {
             ),
             child: Row(
               children: [
-                CustomButton(
-                  onPressed: () => unawaited(
-                    ref
-                        .read(nuvioRepositoryProvider.notifier)
-                        .setAllScrapersEnabled(repo.manifestUrl, true),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.check_circle_outline, size: 16),
-                      SizedBox(width: 6),
-                      Text('Enable all'),
-                    ],
+                Flexible(
+                  fit: FlexFit.loose,
+                  child: CustomButton(
+                    onPressed: () => unawaited(
+                      ref
+                          .read(nuvioRepositoryProvider.notifier)
+                          .setAllScrapersEnabled(repo.manifestUrl, true),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.check_circle_outline, size: 16),
+                        SizedBox(width: 6),
+                        Flexible(
+                          fit: FlexFit.loose,
+                          child: Text(
+                            'Enable all',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(width: LayoutConstants.spacingXs),
-                CustomButton(
-                  onPressed: () => unawaited(
-                    ref
-                        .read(nuvioRepositoryProvider.notifier)
-                        .setAllScrapersEnabled(repo.manifestUrl, false),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.cancel_outlined, size: 16),
-                      SizedBox(width: 6),
-                      Text('Disable all'),
-                    ],
+                Flexible(
+                  fit: FlexFit.loose,
+                  child: CustomButton(
+                    onPressed: () => unawaited(
+                      ref
+                          .read(nuvioRepositoryProvider.notifier)
+                          .setAllScrapersEnabled(repo.manifestUrl, false),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.cancel_outlined, size: 16),
+                        SizedBox(width: 6),
+                        Flexible(
+                          fit: FlexFit.loose,
+                          child: Text(
+                            'Disable all',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 const Spacer(),
@@ -788,11 +840,14 @@ class _ScraperTileState extends ConsumerState<_ScraperTile> {
             ),
           ),
           const SizedBox(width: LayoutConstants.spacingXs),
-          _Badge(
-            text: widget.previousVersion != null
-                ? '${widget.previousVersion} → v${scraper.version}'
-                : 'v${scraper.version}',
-            color: widget.justUpdated ? cs.tertiary : cs.outline,
+          Flexible(
+            fit: FlexFit.loose,
+            child: _Badge(
+              text: widget.previousVersion != null
+                  ? '${widget.previousVersion} → v${scraper.version}'
+                  : 'v${scraper.version}',
+              color: widget.justUpdated ? cs.tertiary : cs.outline,
+            ),
           ),
           if (!scraper.manifestEnabled) ...[
             const SizedBox(width: 4),
@@ -835,6 +890,8 @@ class _ScraperTileState extends ConsumerState<_ScraperTile> {
               ),
               child: Text(
                 _testResult!,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: _testResult!.startsWith('Test failed')
                       ? cs.error
@@ -1032,7 +1089,7 @@ class _Badge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
         borderRadius: YumeDesign.pillRadius,
@@ -1040,6 +1097,8 @@ class _Badge extends StatelessWidget {
       ),
       child: Text(
         text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: Theme.of(context).textTheme.labelSmall
             ?.copyWith(color: color, fontSize: 10, fontWeight: FontWeight.w600),
       ),
@@ -1194,6 +1253,13 @@ class _FocusableCardState extends State<_FocusableCard> {
         child: AnimatedContainer(
           duration: YumeDesign.durationFast,
           curve: YumeDesign.curveEmphasized,
+          // Padding compensates the border thickening on highlight,
+          // so card content does not inset/shift when focus lands.
+          padding: EdgeInsets.all(
+            highlight && showFocusIndicator(context, true)
+                ? 0
+                : AppFocus.ringWidth - 1,
+          ),
           margin:
               widget.margin ?? const EdgeInsets.all(LayoutConstants.spacingMd),
           decoration: BoxDecoration(

@@ -199,7 +199,11 @@ class _AppSidebarState extends ConsumerState<AppSidebar> {
 
             // 2. Calculate dynamic positioning (tops) and total dock height to avoid overlaps
             final tops = List<double>.filled(destinations.length, 0.0);
-            tops[0] = 16.0; // Top padding
+            // 15, not 16: positions are inside the dock's 1 dp border,
+            // so 15 here is the 16 dp outer gap the bottom formula
+            // below already produces. At 16 every circle sat 1 dp low
+            // and 1 dp right of the dock's true centre.
+            tops[0] = 15.0; // Top padding (inside the border)
             for (int i = 1; i < destinations.length; i++) {
               tops[i] =
                   tops[i - 1] +
@@ -258,7 +262,7 @@ class _AppSidebarState extends ConsumerState<AppSidebar> {
                       key: ValueKey('dock_item_$i'),
                       duration: const Duration(milliseconds: 350),
                       curve: const _AceternitySpringCurve(),
-                      left: 12.0, // Fixed left baseline anchors growth horizontally to the right
+                      left: 11.0, // 12 dp from the dock's outer edge (1 dp border); growth anchors right
                       top: tops[i],
                       width: itemSizes[i],
                       height: itemSizes[i],

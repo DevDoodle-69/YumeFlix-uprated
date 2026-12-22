@@ -47,8 +47,10 @@ class DetailsSeasonListWrapper extends ConsumerWidget {
     );
     final seasons = seasonMap.keys.toList()..sort();
 
+    // 44, not 40: the language toggle's own padding+border+label
+    // needs 43, so at 40 its label was squeezed/clipped.
     return SizedBox(
-      height: 40,
+      height: 44,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: seasons.length,
@@ -58,7 +60,11 @@ class DetailsSeasonListWrapper extends ConsumerWidget {
           final s = seasons[index];
           final isSelected = s == selectedSeason;
           return FilterChip(
-            label: Text(AppLocalizations.of(context)!.seasonWithNumber(s)),
+            label: Text(
+              AppLocalizations.of(context)!.seasonWithNumber(s),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
             selected: isSelected,
             showCheckmark: false,
             onSelected: (_) => ref
@@ -125,11 +131,14 @@ class DetailsActionButtons extends HookConsumerWidget {
     final isTv = ref.watch(deviceProfileProvider).asData?.value.isTv ?? false;
     final isMobile = context.isMobile;
 
+    // Material already pads the button 24 dp horizontally; this child
+    // padding is only for height. At 16 it stacked to a 40 dp inset
+    // each side and starved half-width labels into overflow.
     final btnPadding = EdgeInsets.symmetric(
       vertical: isMobile
           ? LayoutConstants.spacingSm
           : LayoutConstants.spacingMd,
-      horizontal: LayoutConstants.spacingMd,
+      horizontal: 4,
     );
 
     final pos = targetEpisode != null
@@ -199,12 +208,28 @@ class DetailsActionButtons extends HookConsumerWidget {
                     ),
                   ),
                   const SizedBox(width: LayoutConstants.spacingXs),
-                  Text(AppLocalizations.of(context)!.resolving),
+                  Flexible(
+                    fit: FlexFit.loose,
+                    child: Text(
+                      AppLocalizations.of(context)!.resolving,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
                 ]
               : [
                   const Icon(Icons.play_arrow_rounded),
                   const SizedBox(width: LayoutConstants.spacingXs),
-                  Text(playLabel),
+                  Flexible(
+                    fit: FlexFit.loose,
+                    child: Text(
+                      playLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
                 ],
         ),
       ),
@@ -280,7 +305,15 @@ class DetailsActionButtons extends HookConsumerWidget {
                         : Theme.of(context).colorScheme.primary,
                   ),
                   const SizedBox(width: LayoutConstants.spacingXs),
-                  Text(AppLocalizations.of(context)!.downloaded),
+                  Flexible(
+                    fit: FlexFit.loose,
+                    child: Text(
+                      AppLocalizations.of(context)!.downloaded,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -327,18 +360,32 @@ class DetailsActionButtons extends HookConsumerWidget {
                                 ),
                         ),
                         const SizedBox(width: LayoutConstants.spacingXs),
-                        Text(
-                          downloadProgressData?.status == TaskStatus.paused
-                              ? AppLocalizations.of(context)!.paused
-                              : downloadProgress > 0
-                              ? '${(downloadProgress * 100).toInt()}%'
-                              : AppLocalizations.of(context)!.starting,
+                        Flexible(
+                          fit: FlexFit.loose,
+                          child: Text(
+                            downloadProgressData?.status == TaskStatus.paused
+                                ? AppLocalizations.of(context)!.paused
+                                : downloadProgress > 0
+                                ? '${(downloadProgress * 100).toInt()}%'
+                                : AppLocalizations.of(context)!.starting,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                          ),
                         ),
                       ]
                     : [
                         const Icon(Icons.download_rounded),
                         const SizedBox(width: LayoutConstants.spacingXs),
-                        Text(AppLocalizations.of(context)!.download),
+                        Flexible(
+                          fit: FlexFit.loose,
+                          child: Text(
+                            AppLocalizations.of(context)!.download,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
                       ],
               ),
             ),
@@ -348,7 +395,8 @@ class DetailsActionButtons extends HookConsumerWidget {
     if (pos > 0 && dur > 0 && !isLivestream) {
       final progress = (pos / dur).clamp(0.0, 1.0);
       progressWidget = Padding(
-        padding: const EdgeInsets.only(bottom: 16.0, left: 8.0, right: 8.0),
+        // Flush with the action buttons below (was inset 8 dp).
+        padding: const EdgeInsets.only(bottom: 16.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -373,13 +421,17 @@ class DetailsActionButtons extends HookConsumerWidget {
                   color: Theme.of(context).colorScheme.primary,
                 ),
                 const SizedBox(width: 4),
-                Text(
-                  "${AppLocalizations.of(context)!.percentWatched((progress * 100).toInt())}${!isMovie && targetEpisode != null ? (isSingleSeason ? ' • E${targetEpisode.episode}' : ' • S${targetEpisode.season} E${targetEpisode.episode}') : ''}",
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.2,
+                Flexible(
+                  child: Text(
+                    "${AppLocalizations.of(context)!.percentWatched((progress * 100).toInt())}${!isMovie && targetEpisode != null ? (isSingleSeason ? ' • E${targetEpisode.episode}' : ' • S${targetEpisode.season} E${targetEpisode.episode}') : ''}",
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.2,
+                    ),
                   ),
                 ),
               ],
@@ -680,21 +732,25 @@ class _DetailsEpisodeFilterBarState
               listenable: _dropdownFocusNode,
               builder: (context, _) {
                 final isFocused = _dropdownFocusNode.hasFocus;
+                final ringShown =
+                    isFocused && showFocusIndicator(context, true);
                 return Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  // Border thickens 1 -> 2.5 on focus; padding gives
+                  // the 1.5 back so the dropdown does not shift.
+                  padding: EdgeInsets.symmetric(
+                    horizontal: ringShown ? 10.5 : 12,
+                  ),
                   decoration: BoxDecoration(
                     color: Theme.of(context).colorScheme.onSurface
                         .withValues(alpha: 0.06),
                     borderRadius: YumeDesign.pillRadius,
                     border: Border.all(
-                      color: isFocused && showFocusIndicator(context, true)
+                      color: ringShown
                           ? AppFocus.ringColor(context)
                           : (Theme.of(context).brightness == Brightness.dark
                                 ? YumeDesign.glassBorder
                                 : Theme.of(context).colorScheme.outlineVariant),
-                      width: isFocused && showFocusIndicator(context, true)
-                          ? AppFocus.ringWidth
-                          : 1,
+                      width: ringShown ? AppFocus.ringWidth : 1,
                     ),
                   ),
                   child: Center(
@@ -762,16 +818,20 @@ class _DetailsEpisodeFilterBarState
                 onTap: () => ref
                     .read(detailsControllerProvider(widget.itemUrl).notifier)
                     .toggleSort(),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Icon(
-                    Icons.swap_vert_rounded,
-                    size: 22,
-                    color: isAscending
-                        ? (Theme.of(context).brightness == Brightness.dark
-                              ? YumeDesign.accentLight
-                              : Theme.of(context).colorScheme.primary)
-                        : Theme.of(context).colorScheme.onSurfaceVariant,
+                // Fixed 44 dp slot with the icon dead centre (the old
+                // horizontal-only padding left it top-aligned).
+                child: SizedBox(
+                  width: 44,
+                  child: Center(
+                    child: Icon(
+                      Icons.swap_vert_rounded,
+                      size: 22,
+                      color: isAscending
+                          ? (Theme.of(context).brightness == Brightness.dark
+                                ? YumeDesign.accentLight
+                                : Theme.of(context).colorScheme.primary)
+                          : Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),
@@ -848,7 +908,7 @@ class _LanguageButtonState extends State<_LanguageButton> {
         child: AnimatedContainer(
           duration: YumeDesign.durationMedium,
           curve: YumeDesign.curveEmphasized,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
           decoration: BoxDecoration(
             color: widget.isSelected
                 ? YumeDesign.accentFill
@@ -858,11 +918,15 @@ class _LanguageButtonState extends State<_LanguageButton> {
               color: showFocus
                   ? AppFocus.ringColor(context)
                   : Colors.transparent,
-              width: showFocus ? AppFocus.ringWidth : 1,
+              // Same width unfocused (transparent) so the toggle does
+              // not grow when the ring arrives.
+              width: AppFocus.ringWidth,
             ),
           ),
           child: Text(
             widget.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.labelLarge?.copyWith(
               // Near-black on the sage fill (white fails AA there).
               color: widget.isSelected
@@ -926,7 +990,11 @@ class DetailsProviderChip extends ConsumerWidget {
         ),
         if (isDebug) ...[
           const SizedBox(width: 6),
-          const GlassChip(label: 'DEBUG', accent: YumeDesign.textMuted, filled: true),
+          const GlassChip(
+            label: 'DEBUG',
+            accent: YumeDesign.textMuted,
+            filled: true,
+          ),
         ],
       ],
     );

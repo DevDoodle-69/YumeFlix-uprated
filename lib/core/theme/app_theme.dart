@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart'
     show LicenseEntryWithLineBreaks, LicenseRegistry;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show SystemUiOverlayStyle, rootBundle;
 
 import '../../shared/focus/app_focus.dart';
 import 'design_tokens.dart';
@@ -56,6 +56,49 @@ class AppTheme {
   static const Color lightTextSecondary = Color(0xFF5C5C5C); // onSurfaceVariant
   static const Color lightCoral = Color(0xFF3F6B47); // Muted sage green
 
+  /// Status/navigation bar icon brightness for [brightness]: dark icons
+  /// on the light (cream) canvas, light icons on the dark canvas.
+  ///
+  /// Nothing set this before 3.0.2's Undroid pass, so Android kept its
+  /// default white status icons — invisible on the light theme's cream
+  /// background wherever a screen has no [AppBar] of its own (home).
+  /// Both [AppBarTheme]s below carry this, which covers every screen
+  /// with an app bar; a screen without one (home's overlay top bar)
+  /// must wrap itself in an `AnnotatedRegion` carrying
+  /// `AppTheme.systemOverlayStyleFor(Theme.of(context).brightness)`.
+  /// Note the naming trap: [SystemUiOverlayStyle.dark] means *dark
+  /// icons*, for light backgrounds.
+  static SystemUiOverlayStyle systemOverlayStyleFor(Brightness brightness) =>
+      (brightness == Brightness.dark
+              ? SystemUiOverlayStyle.light
+              : SystemUiOverlayStyle.dark)
+          .copyWith(
+            statusBarColor: Colors.transparent,
+            systemNavigationBarColor: Colors.transparent,
+          );
+
+  /// Whether a top bar at scroll [offset] sits over actual hero
+  /// artwork. [hasHeroContent] is the load-bearing half: the old
+  /// scroll-only check (`offset < heroHeight - 96`, initialised true
+  /// and only updated on scroll) treated an empty/no-hero home — no
+  /// artwork, plain cream canvas, nothing to scroll — as "over hero"
+  /// forever, so the white wordmark vanished on the light canvas.
+  /// No hero content means never over hero, at any offset.
+  static bool topBarOverHeroArtwork({
+    required bool hasHeroContent,
+    required double offset,
+    required double heroHeight,
+  }) => hasHeroContent && heroHeight > 96 && offset < heroHeight - 96;
+
+  /// Wordmark colour for what is actually behind it: white only over
+  /// hero artwork, the theme's on-surface colour over plain canvas or
+  /// scrolled content. Dark theme is unchanged in practice (its
+  /// on-surface is near-white either way).
+  static Color wordmarkColor(
+    ColorScheme colorScheme, {
+    required bool overHeroArtwork,
+  }) => overHeroArtwork ? Colors.white : colorScheme.onSurface;
+
   /// 3.0 page transition: fade + a short rise + a settle-scale on the
   /// emphasized curve. One language for every route, no platform
   /// default slide-from-the-edge. Reduce-motion is honoured by the
@@ -100,31 +143,50 @@ class AppTheme {
   /// so nothing here can fire for a touch. The custom affordances that are not
   /// Material controls go through [FocusVisibility] instead - see
   /// `shared/focus/app_focus.dart`.
-  static FilledButtonThemeData _filledButtonTheme(ColorScheme cs) =>
-      FilledButtonThemeData(style: ButtonStyle(side: AppFocus.buttonSide(cs)));
-
-  static ElevatedButtonThemeData _elevatedButtonTheme(ColorScheme cs) =>
-      ElevatedButtonThemeData(
-        style: ButtonStyle(side: AppFocus.buttonSide(cs)),
+  /// One button geometry for the whole app (Settings audit): label —
+  /// and the icon+label group on `.icon` buttons — centred in the
+  /// button, balanced 20/12 padding, and a consistent 48 dp minimum
+  /// height/width so dialog actions, settings actions and sheet
+  /// buttons all line up and meet the touch-target floor. A
+  /// `styleFrom` at a call site still wins where it deliberately
+  /// differs; it merges over this rather than replacing it.
+  static ButtonStyle _buttonGeometry(ColorScheme cs, {BorderSide? unfocused}) =>
+      ButtonStyle(
+        side: AppFocus.buttonSide(cs, unfocused: unfocused),
+        alignment: Alignment.center,
+        minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        ),
+        tapTargetSize: MaterialTapTargetSize.padded,
       );
 
+  static FilledButtonThemeData _filledButtonTheme(ColorScheme cs) =>
+      FilledButtonThemeData(style: _buttonGeometry(cs));
+
+  static ElevatedButtonThemeData _elevatedButtonTheme(ColorScheme cs) =>
+      ElevatedButtonThemeData(style: _buttonGeometry(cs));
+
   static TextButtonThemeData _textButtonTheme(ColorScheme cs) =>
-      TextButtonThemeData(style: ButtonStyle(side: AppFocus.buttonSide(cs)));
+      TextButtonThemeData(style: _buttonGeometry(cs));
 
   /// An outlined button already wears a border, so its resolver has to hand
   /// back that border in every state but focused.
   static OutlinedButtonThemeData _outlinedButtonTheme(ColorScheme cs) =>
       OutlinedButtonThemeData(
-        style: ButtonStyle(
-          side: AppFocus.buttonSide(
-            cs,
-            unfocused: BorderSide(color: cs.outline),
-          ),
-        ),
+        style: _buttonGeometry(cs, unfocused: BorderSide(color: cs.outline)),
       );
 
   static IconButtonThemeData _iconButtonTheme(ColorScheme cs) =>
-      IconButtonThemeData(style: ButtonStyle(side: AppFocus.buttonSide(cs)));
+      IconButtonThemeData(
+        style: ButtonStyle(
+          side: AppFocus.buttonSide(cs),
+          alignment: Alignment.center,
+          minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
+          padding: const WidgetStatePropertyAll(EdgeInsets.all(12)),
+          tapTargetSize: MaterialTapTargetSize.padded,
+        ),
+      );
 
   /// Tabs and segmented buttons are ink responses rather than shaped buttons,
   /// so they take the wash instead of the ring.
@@ -307,12 +369,13 @@ class AppTheme {
           ),
 
       // AppBar
-      appBarTheme: const AppBarTheme(
+      appBarTheme: AppBarTheme(
         backgroundColor: appBackground,
         elevation: 0,
         centerTitle: false,
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
+        systemOverlayStyle: systemOverlayStyleFor(Brightness.dark),
       ),
 
       // Bottom Navigation
@@ -475,7 +538,9 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 1,
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        shape: const RoundedRectangleBorder(borderRadius: YumeDesign.cardRadius),
+        shape: const RoundedRectangleBorder(
+          borderRadius: YumeDesign.cardRadius,
+        ),
       ),
 
       // Material 3 Color Scheme
@@ -530,6 +595,7 @@ class AppTheme {
         elevation: 0,
         centerTitle: false,
         scrolledUnderElevation: 0,
+        systemOverlayStyle: systemOverlayStyleFor(Brightness.light),
         iconTheme: IconThemeData(color: colorScheme.onSurface),
         titleTextStyle: TextStyle(
           color: colorScheme.onSurface,

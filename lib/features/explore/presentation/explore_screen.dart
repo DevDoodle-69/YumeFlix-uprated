@@ -167,6 +167,8 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
             ),
             title: Text(
               AppLocalizations.of(context)!.explore,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: Theme.of(context).colorScheme.onSurface,
                 fontSize: YumeDesign.brandSize,
@@ -538,7 +540,13 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
 
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24.0),
+        // Bottom padding clears the floating dock.
+        padding: EdgeInsets.fromLTRB(
+          24,
+          24,
+          24,
+          CustomBottomNavBar.contentBottomPadding(context),
+        ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
           child: GlassCard(
@@ -667,31 +675,34 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
                   ),
                 ),
                 child: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.error_outline_rounded,
-                        size: 48,
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        AppLocalizations.of(context)!.couldNotLoadTrending,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.error_outline_rounded,
+                          size: 48,
+                          color: Theme.of(context).colorScheme.error,
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      TextButton.icon(
-                        onPressed: () =>
-                            ref.invalidate(exploreHeroMovieProvider),
-                        icon: const Icon(Icons.refresh),
-                        label: Text(AppLocalizations.of(context)!.retry),
-                      ),
-                    ],
+                        const SizedBox(height: 16),
+                        Text(
+                          AppLocalizations.of(context)!.couldNotLoadTrending,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton.icon(
+                          onPressed: () =>
+                              ref.invalidate(exploreHeroMovieProvider),
+                          icon: const Icon(Icons.refresh),
+                          label: Text(AppLocalizations.of(context)!.retry),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -771,7 +782,11 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
           ViewAllCategory.airingTodayTV,
         ),
       ),
-      SliverPadding(padding: EdgeInsets.only(bottom: CustomBottomNavBar.contentBottomPadding(context))),
+      SliverPadding(
+        padding: EdgeInsets.only(
+          bottom: CustomBottomNavBar.contentBottomPadding(context),
+        ),
+      ),
     ];
   }
 
@@ -831,7 +846,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
     final isDesktop = context.isDesktop;
     final cardWidth = isDesktop ? 200.0 : 130.0;
     final imageHeight = cardWidth / (2 / 3);
-    final listHeight = imageHeight + 40.0;
+    final listHeight = imageHeight + 43.0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -850,11 +865,10 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
           ),
           child: ShimmerPlaceholder.rectangular(
             width: 150,
-            height: 24,
+            height: 30,
             borderRadius: YumeDesign.radiusPill,
           ),
         ),
-        const SizedBox(height: LayoutConstants.spacingMd),
         // List Placeholder
         SizedBox(
           height: listHeight,
@@ -879,6 +893,18 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
                     width: cardWidth,
                     height: imageHeight,
                     borderRadius: YumeDesign.radiusCard,
+                  ),
+                  const SizedBox(height: 8),
+                  ShimmerPlaceholder.rectangular(
+                    width: cardWidth * 0.8,
+                    height: 14,
+                    borderRadius: 4,
+                  ),
+                  const SizedBox(height: 2),
+                  ShimmerPlaceholder.rectangular(
+                    width: cardWidth * 0.5,
+                    height: 11,
+                    borderRadius: 4,
                   ),
                 ],
               );

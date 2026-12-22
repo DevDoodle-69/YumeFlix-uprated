@@ -11,6 +11,8 @@ import '../../../../shared/widgets/multimedia_card.dart';
 import '../../../../shared/widgets/shimmer_placeholder.dart';
 import '../../../../core/theme/design_tokens.dart';
 import '../../../../shared/widgets/section_header.dart';
+import '../../../../shared/widgets/custom_bottom_nav.dart';
+import '../../../../shared/widgets/no_results_state.dart';
 import '../../../../core/domain/entity/multimedia_item.dart';
 import '../../../../core/utils/image_utils.dart';
 import 'controllers/view_all_controller.dart';
@@ -161,60 +163,66 @@ class _ViewAllScreenState extends ConsumerState<ViewAllScreen> {
         ),
         elevation: 0,
       ),
-      body: GridView.builder(
-        controller: _scrollController,
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(
-          YumeDesign.pageInset,
-          YumeDesign.pageInset,
-          YumeDesign.pageInset,
-          100,
-        ),
-        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: maxExtent,
-          childAspectRatio: childAspectRatio,
-          crossAxisSpacing: YumeDesign.railGap,
-          mainAxisSpacing: YumeDesign.railGap,
-        ),
-        itemCount: state.items.length + (state.isLoading ? crossAxisCount : 0),
-        itemBuilder: (context, index) {
-          if (index >= state.items.length) {
-            return ShimmerPlaceholder(borderRadius: YumeDesign.radiusCard);
-          }
-
-          final item = state.items[index];
-          final imageUrl = item.posterImageUrl;
-          final itemTitle = item.title;
-          final uniqueTag =
-              'view_all_${widget.category.name}_${item.id}_$index';
-
-          return StaggeredEntrance(
-            index: index,
-            child: MultimediaCard(
-              imageUrl: imageUrl,
-              title: itemTitle,
-              heroTag: uniqueTag,
-              isPortrait: _isPortrait,
-              rating: item.score,
-              year: item.year,
-              durationMinutes: item.duration,
-              onTap: () {
-                if (widget.onTap != null) {
-                  widget.onTap!(item);
-                } else {
-                  TmdbDetailsRoute(
-                    movieId: item.id,
-                    mediaType: item.tmdbMediaType,
-                    heroTag: uniqueTag,
-                    placeholderPoster: imageUrl,
-                    source: item.source,
-                  ).push<void>(context);
+      body: state.items.isEmpty && !state.isLoading
+          ? const NoResultsState()
+          : GridView.builder(
+              controller: _scrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(
+                YumeDesign.pageInset,
+                YumeDesign.pageInset,
+                YumeDesign.pageInset,
+                CustomBottomNavBar.contentBottomPadding(context),
+              ),
+              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: maxExtent,
+                childAspectRatio: childAspectRatio,
+                crossAxisSpacing: YumeDesign.railGap,
+                mainAxisSpacing: YumeDesign.railGap,
+              ),
+              itemCount:
+                  state.items.length + (state.isLoading ? crossAxisCount : 0),
+              itemBuilder: (context, index) {
+                if (index >= state.items.length) {
+                  return ShimmerPlaceholder(
+                    borderRadius: YumeDesign.radiusCard,
+                  );
                 }
+
+                final item = state.items[index];
+                final imageUrl = item.posterImageUrl;
+                final itemTitle = item.title;
+                final uniqueTag =
+                    'view_all_${widget.category.name}_${item.id}_$index';
+
+                return StaggeredEntrance(
+                  index: index,
+                  child: MultimediaCard(
+                    width: double.infinity,
+                    imageUrl: imageUrl,
+                    title: itemTitle,
+                    heroTag: uniqueTag,
+                    isPortrait: _isPortrait,
+                    rating: item.score,
+                    year: item.year,
+                    durationMinutes: item.duration,
+                    onTap: () {
+                      if (widget.onTap != null) {
+                        widget.onTap!(item);
+                      } else {
+                        TmdbDetailsRoute(
+                          movieId: item.id,
+                          mediaType: item.tmdbMediaType,
+                          heroTag: uniqueTag,
+                          placeholderPoster: imageUrl,
+                          source: item.source,
+                        ).push<void>(context);
+                      }
+                    },
+                  ),
+                );
               },
             ),
-          );
-        },
-      ),
     );
 
     return scaffold;

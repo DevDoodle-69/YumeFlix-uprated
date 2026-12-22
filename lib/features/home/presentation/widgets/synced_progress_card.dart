@@ -35,14 +35,20 @@ class SyncedProgressCard extends ConsumerWidget {
         showModalBottomSheet<void>(
           context: context,
           builder: (context) => Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(item.title, style: Theme.of(context).textTheme.titleLarge),
+                Text(
+                  item.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
                 const SizedBox(height: 8),
                 ListTile(
+                  contentPadding: EdgeInsets.zero,
                   leading: Icon(
                     Icons.delete_outline,
                     color: Theme.of(context).colorScheme.error,
@@ -71,6 +77,7 @@ class SyncedProgressCard extends ConsumerWidget {
                   },
                 ),
                 ListTile(
+                  contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.close),
                   title: Text(AppLocalizations.of(context)!.cancel),
                   onTap: () => Navigator.pop(context),

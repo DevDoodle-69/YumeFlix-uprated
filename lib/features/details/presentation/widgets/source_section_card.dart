@@ -155,13 +155,15 @@ class SourceSectionBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
         color: cs.primary.withValues(alpha: 0.2),
         borderRadius: BorderRadius.circular(LayoutConstants.radiusSm),
       ),
       child: Text(
         label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           color: cs.primary,
           fontSize: 10,
@@ -236,9 +238,11 @@ class SourceSectionAction extends StatelessWidget {
               borderRadius: BorderRadius.circular(radius),
               onTap: onTap,
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: LayoutConstants.spacingMd,
-                  vertical: 14,
+                // Border thickens 1 -> 2 on focus; padding returns the
+                // extra 1 dp so content below does not shift.
+                padding: EdgeInsets.symmetric(
+                  horizontal: LayoutConstants.spacingMd - (isFocused ? 1 : 0),
+                  vertical: isFocused ? 13 : 14,
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -246,10 +250,12 @@ class SourceSectionAction extends StatelessWidget {
                     Icon(icon, size: 20, color: cs.primary),
                     const SizedBox(width: 10),
                     Flexible(
+                      fit: FlexFit.loose,
                       child: Text(
                         label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
                           fontSize: 14,

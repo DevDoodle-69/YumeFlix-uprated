@@ -313,7 +313,14 @@ class _TabChipState extends State<_TabChip> {
             child: AnimatedContainer(
               duration: YumeDesign.durationMedium,
               curve: YumeDesign.curveEmphasized,
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              // Focus thickens the border 1 -> 2.5 dp; shrink the
+              // padding by the same 1.5 dp so the chip (and its
+              // neighbour) does not grow/shift when the ring arrives.
+              // 42 dp tall at rest, icon+label centred as a group.
+              padding: EdgeInsets.symmetric(
+                horizontal: showHighlight ? 16.5 : 18,
+                vertical: showHighlight ? 10.5 : 12,
+              ),
               decoration: BoxDecoration(
                 color: widget.selected
                     ? YumeDesign.accentFill
@@ -341,18 +348,21 @@ class _TabChipState extends State<_TabChip> {
                         : theme.colorScheme.onSurfaceVariant,
                   ),
                   const SizedBox(width: 6),
-                  Text(
-                    widget.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: widget.selected
-                          ? FontWeight.w700
-                          : FontWeight.w500,
-                      color: widget.selected
-                          ? YumeDesign.background
-                          : theme.colorScheme.onSurfaceVariant,
+                  Flexible(
+                    fit: FlexFit.loose,
+                    child: Text(
+                      widget.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: widget.selected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: widget.selected
+                            ? YumeDesign.background
+                            : theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 ],

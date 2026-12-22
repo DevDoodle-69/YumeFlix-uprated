@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+
 import '../../../../shared/widgets/section_header.dart';
+
 import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../../../shared/widgets/thumbnail_error_placeholder.dart';
@@ -52,7 +54,9 @@ class _MovieCastListState extends State<MovieCastList> {
           const SectionHeader(title: 'Cast', isLarge: true),
           const SizedBox(height: 16),
           SizedBox(
-            height: 140, // Height for Cast Cards
+            // 80 avatar + 8 gap + name + character; 140 left 24 dp of
+            // dead space under every card.
+            height: 124,
             child: DesktopScrollWrapper(
               controller: _scrollController,
               child: ListView.builder(
@@ -88,7 +92,7 @@ class _MovieCastListState extends State<MovieCastList> {
           ),
           const SizedBox(height: 16),
           SizedBox(
-            height: 160,
+            height: 142,
             child: ListView.builder(
               clipBehavior: Clip.none,
               scrollDirection: Axis.horizontal,
@@ -177,15 +181,20 @@ class _MovieCastListState extends State<MovieCastList> {
               ),
             ),
             const SizedBox(height: 8),
-            Text(
-              member.name,
-              maxLines: 2,
-              textAlign: TextAlign.center,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurface,
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
+            // Reserve two name lines so the character line starts at
+            // the same y whether the name wraps or not.
+            SizedBox(
+              height: 36,
+              child: Text(
+                member.name,
+                maxLines: 2,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurface,
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
             Text(

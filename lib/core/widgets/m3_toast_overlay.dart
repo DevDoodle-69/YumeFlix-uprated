@@ -1,9 +1,9 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yumeflix/core/router/app_router.dart';
 import 'package:yumeflix/core/services/notification_service.dart';
 import 'package:yumeflix/shared/widgets/glass_card.dart';
+import 'package:yumeflix/shared/widgets/custom_bottom_nav.dart';
 
 /// Exact Material 3 Expressive animation curves & timings.
 class ToastCurves {
@@ -90,7 +90,17 @@ class _M3ToastOverlayState extends ConsumerState<M3ToastOverlay> {
                           padding: EdgeInsets.only(
                             left: isWideLayout ? 24 : 16,
                             right: isWideLayout ? 24 : 16,
-                            bottom: isWideLayout ? 24 : 16,
+                            // On a phone the toast must clear the floating
+                            // dock, not sit on top of it: SafeArea already
+                            // added the system inset, so add the dock's
+                            // reserved height above it plus a 12 dp gap.
+                            bottom: isWideLayout
+                                ? 24
+                                : CustomBottomNavBar.reservedHeightFor(
+                                        context,
+                                      ) -
+                                      MediaQuery.viewPaddingOf(context).bottom +
+                                      12,
                           ),
                           child: ConstrainedBox(
                             constraints: const BoxConstraints(
@@ -452,16 +462,19 @@ class _M3ToastCardState extends State<_M3ToastCard>
                                 },
                                 style: TextButton.styleFrom(
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
+                                    horizontal: 12,
+                                    vertical: 8,
                                   ),
-                                  minimumSize: Size.zero,
+                                  // A tappable action, not a 24 dp label.
+                                  minimumSize: const Size(48, 40),
                                   tapTargetSize:
                                       MaterialTapTargetSize.shrinkWrap,
                                   foregroundColor: primaryColor,
                                 ),
                                 child: Text(
                                   widget.item.actionLabel!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,

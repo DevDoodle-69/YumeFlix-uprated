@@ -84,7 +84,8 @@ class _TrackingAuthDialogState extends ConsumerState<TrackingAuthDialog> {
           onTap: _launchUrl,
           borderRadius: BorderRadius.circular(8),
           child: Padding(
-            padding: const EdgeInsets.all(8.0),
+            // Centred text in a >=48 dp target (was 8 all round).
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             child: Text(
               widget.verificationUrl,
               style: TextStyle(
@@ -114,6 +115,8 @@ class _TrackingAuthDialogState extends ConsumerState<TrackingAuthDialog> {
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Text(
                   widget.userCode,

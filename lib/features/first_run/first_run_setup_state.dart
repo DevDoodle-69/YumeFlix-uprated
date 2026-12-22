@@ -133,6 +133,28 @@ enum FirstRunPhase {
   complete,
 }
 
+/// Whether the default repository has been reached in this run.
+///
+/// Distinct from [FirstRunPhase] because "bundled plugin ready" and
+/// "repository plugins known" are separate facts: offline, the item list
+/// contains only the bundled plugin, and rendering that as "1 of 1 ·
+/// 100% ready" claims a completeness setup does not have. The sheet
+/// renders [unreachable] as its own state (built-in ready + repository
+/// not reached + Retry), never as finished progress.
+enum FirstRunRepositoryStatus {
+  /// Discovery has not completed yet (checking/discovering, or a retry
+  /// is in flight). The total plugin count is not known.
+  unknown,
+
+  /// The repository manifest was fetched; the item list is the full set.
+  reachable,
+
+  /// Discovery failed (offline/timeout/server). Only bundled/already
+  /// installed items are known; more plugins exist but could not be
+  /// listed. Setup stays incomplete and Retry re-attempts discovery.
+  unreachable,
+}
+
 /// What the launch-time check decided to do.
 enum FirstRunDecision {
   /// Fresh install (or an install with no usable plugins): show the popup
@@ -159,6 +181,7 @@ class FirstRunSetupState {
     this.shouldShow = false,
     this.message,
     this.isResume = false,
+    this.repositoryStatus = FirstRunRepositoryStatus.unknown,
   });
 
   final FirstRunPhase phase;
@@ -174,6 +197,48 @@ class FirstRunSetupState {
 
   /// True when this run is resuming an interrupted/failed earlier run.
   final bool isResume;
+
+  /// Whether the default repository has been reached this run. See
+  /// [FirstRunRepositoryStatus]. Defaults to
+  /// [FirstRunRepositoryStatus.unknown] so existing constructions keep
+  /// compiling and behaving as before.
+  final FirstRunRepositoryStatus repositoryStatus;
+
+  bool get repositoryReachable =>
+      repositoryStatus == FirstRunRepositoryStatus.reachable;
+  bool get repositoryUnreachable =>
+      repositoryStatus == FirstRunRepositoryStatus.unreachable;
+
+  /// The bundled (built-in) plugin is installed/ready, regardless of the
+  /// repository. Offline this is the honest headline: something works,
+  /// setup is not complete.
+  bool get bundledReady => items.any(
+    (i) => i.source == FirstRunItemSource.bundled && i.status.isReady,
+  );
+
+  /// Known repository items only (excludes the bundled row). Zero while
+  /// [repositoryUnreachable] means "not listed yet", not "none exist" —
+  /// check [repositoryStatus] before rendering counts.
+  int get repositoryTotalCount =>
+      items.where((i) => i.source == FirstRunItemSource.repository).length;
+  int get repositoryReadyCount => items
+      .where(
+        (i) => i.source == FirstRunItemSource.repository && i.status.isReady,
+      )
+      .length;
+
+  /// True only when the full plugin set is known: discovery succeeded, or
+  /// a previous run already completed. While false the sheet must not
+  /// render "X of Y ready" / a percentage as if Y were the whole job;
+  /// render the bundled-ready + repository state instead.
+  bool get totalIsKnown =>
+      repositoryReachable || phase == FirstRunPhase.complete;
+
+  /// True when the bar has no honest determinate value (total unknown).
+  bool get progressIsIndeterminate =>
+      phase == FirstRunPhase.checking ||
+      phase == FirstRunPhase.discovering ||
+      repositoryUnreachable;
 
   int get totalCount => items.length;
   int get readyCount => items.where((i) => i.status.isReady).length;
@@ -191,9 +256,19 @@ class FirstRunSetupState {
   /// counts beside it say how many actually succeeded. Before the item list
   /// is known (checking/discovering with no items yet) this is 0 and the
   /// popup shows an indeterminate bar instead.
+  ///
+  /// While discovery is still pending or has failed, discovery itself
+  /// counts as one unsettled unit of work, so a lone ready bundled plugin
+  /// can never read as 100%: offline is "built-in ready, repository not
+  /// reached", not "1 of 1 ready".
   double get progress {
-    if (items.isEmpty) return phase == FirstRunPhase.finished ? 1 : 0;
-    return settledCount / items.length;
+    final discoveryPending =
+        !repositoryReachable &&
+        (phase == FirstRunPhase.discovering || phase == FirstRunPhase.offline);
+    if (items.isEmpty) {
+      return phase == FirstRunPhase.finished && !discoveryPending ? 1 : 0;
+    }
+    return settledCount / (items.length + (discoveryPending ? 1 : 0));
   }
 
   int get progressPercent => (progress * 100).round();
@@ -205,6 +280,7 @@ class FirstRunSetupState {
     String? message,
     bool clearMessage = false,
     bool? isResume,
+    FirstRunRepositoryStatus? repositoryStatus,
   }) {
     return FirstRunSetupState(
       phase: phase ?? this.phase,
@@ -212,6 +288,7 @@ class FirstRunSetupState {
       shouldShow: shouldShow ?? this.shouldShow,
       message: clearMessage ? null : (message ?? this.message),
       isResume: isResume ?? this.isResume,
+      repositoryStatus: repositoryStatus ?? this.repositoryStatus,
     );
   }
 
@@ -248,11 +325,13 @@ int countRealInstalledPlugins(Iterable<ExtensionPlugin> installed) =>
 ///    important upgrade guarantee.
 /// 4. The user saw the old tutorial AND added a non-default repository but
 ///    installed nothing -> a deliberate custom setup; respect it silently.
-///    (A repository list containing only the default shortcode does NOT
-///    count: the old first run auto-added it for discovery, and the fresh
-///    3.0 install may already have it persisted by the time this check
-///    runs, so treating it as "existing user" would suppress setup on
-///    exactly the installs that need it.)
+///    (A repository list containing only the default repository — in any
+///    of its forms: alias, legacy shortcode, or the direct manifest URL
+///    now seeded on fresh installs even while offline — does NOT count:
+///    first run auto-adds it for discovery, and the fresh install may
+///    already have it persisted by the time this check runs, so treating
+///    it as "existing user" would suppress setup on exactly the installs
+///    that need it.)
 /// 5. Otherwise -> fresh: run setup. This includes upgraders who saw the
 ///    tutorial but never installed anything; the app has no sources for
 ///    them, so auto-setup is the help they need.
@@ -266,6 +345,7 @@ FirstRunDecision decideFirstRun({
   required List<String> persistedRepoUrls,
   required String defaultRepositoryShortcode,
   required String defaultRepositoryAlias,
+  String defaultRepositoryUrl = '',
 }) {
   if (persistedComplete) return FirstRunDecision.nothing;
   if (persistedIncomplete) {
@@ -281,6 +361,11 @@ FirstRunDecision decideFirstRun({
   final defaultKeys = {
     defaultRepositoryShortcode.trim().toLowerCase(),
     defaultRepositoryAlias.trim().toLowerCase(),
+    if (defaultRepositoryUrl.trim().isNotEmpty)
+      defaultRepositoryUrl.trim().toLowerCase(),
+    // Legacy short-link forms of the default repository.
+    'https://cutt.ly/sky-${defaultRepositoryShortcode.trim().toLowerCase()}',
+    'cutt.ly/sky-${defaultRepositoryShortcode.trim().toLowerCase()}',
   };
   final hasCustomRepo = persistedRepoUrls.any(
     (url) => !defaultKeys.contains(url.trim().toLowerCase()),

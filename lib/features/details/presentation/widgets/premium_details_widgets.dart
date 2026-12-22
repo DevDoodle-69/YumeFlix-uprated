@@ -15,6 +15,7 @@ import 'package:yumeflix/core/utils/responsive_breakpoints.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'details_layout_widgets.dart';
+import '../../../settings/presentation/general_settings_provider.dart';
 
 class MetadataBar extends ConsumerWidget {
   final MultimediaItem item;
@@ -465,7 +466,7 @@ class TrailersSection extends StatelessWidget {
   }
 }
 
-class RecommendationsCarousel extends StatelessWidget {
+class RecommendationsCarousel extends ConsumerWidget {
   final List<MultimediaItem> items;
   final void Function(MultimediaItem) onItemTap;
 
@@ -476,12 +477,19 @@ class RecommendationsCarousel extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     // A size branch: the 900 dp desktop breakpoint, which a 960 dp
     // television clears on its own.
     final isLarge = context.isDesktop;
     final cardWidth = isLarge ? 180.0 : 110.0;
-    final listHeight = isLarge ? 310.0 : 180.0;
+    // Poster aspect at this width, plus the below-artwork title/meta
+    // block when that mode is on. The old fixed heights cropped the
+    // phone poster in below mode (the default) and left dead space
+    // under it in inside mode.
+    final titleBelow =
+        ref.watch(generalSettingsProvider.select((s) => s.titlePosition)) !=
+        'inside';
+    final listHeight = cardWidth * 1.5 + (titleBelow ? 43 : 0);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

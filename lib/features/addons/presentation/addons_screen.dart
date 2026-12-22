@@ -24,6 +24,7 @@ import '../../explore/presentation/widgets/media_horizontal_list.dart';
 import 'package:yumeflix/l10n/generated/app_localizations.dart';
 
 import '../../../shared/widgets/loading_indicator.dart';
+import '../../../shared/widgets/custom_bottom_nav.dart';
 
 /// Stremio Add-ons settings destination — management and discovery.
 class AddonsScreen extends ConsumerWidget {
@@ -60,6 +61,10 @@ class AddonsScreen extends ConsumerWidget {
                 fontWeight: FontWeight.w700,
                 fontSize: 15,
               ),
+              unselectedLabelStyle: const TextStyle(
+                fontWeight: FontWeight.w500,
+                fontSize: 15,
+              ),
               dividerColor: Theme.of(context).brightness == Brightness.dark
                   ? YumeDesign.hairline
                   : Theme.of(context).dividerColor,
@@ -92,6 +97,8 @@ class AddonsScreen extends ConsumerWidget {
           ),
           title: const Text(
             'Stremio Add-ons',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: YumeDesign.headlineSize,
               fontWeight: FontWeight.w800,
@@ -411,7 +418,11 @@ class _AddonCatalogsTabViewState extends ConsumerState<AddonCatalogsTabView>
               }, childCount: listCatalogs.length),
             ),
 
-            const SliverPadding(padding: EdgeInsets.only(bottom: 100)),
+            SliverPadding(
+              padding: EdgeInsets.only(
+                bottom: CustomBottomNavBar.contentBottomPadding(context),
+              ),
+            ),
           ],
         ),
       ),
@@ -521,7 +532,7 @@ Widget _buildListShimmer(BuildContext context) {
   final isDesktop = context.isDesktop;
   final cardWidth = isDesktop ? 200.0 : 130.0;
   final imageHeight = cardWidth / (2 / 3);
-  final listHeight = imageHeight + 40.0;
+  final listHeight = imageHeight + 43.0;
 
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -539,11 +550,10 @@ Widget _buildListShimmer(BuildContext context) {
         ),
         child: ShimmerPlaceholder.rectangular(
           width: 150,
-          height: 24,
+          height: 30,
           borderRadius: 4,
         ),
       ),
-      const SizedBox(height: LayoutConstants.spacingMd),
       SizedBox(
         height: listHeight,
         child: ListView.separated(
@@ -560,7 +570,33 @@ Widget _buildListShimmer(BuildContext context) {
                 : LayoutConstants.spacingSm,
           ),
           itemBuilder: (context, index) {
-            return ShimmerPlaceholder(borderRadius: 22);
+            // Explicit width: a bare placeholder in a horizontal list
+            // has no intrinsic width to lay out against.
+            return SizedBox(
+              width: cardWidth,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ShimmerPlaceholder.rectangular(
+                    width: cardWidth,
+                    height: imageHeight,
+                    borderRadius: 22,
+                  ),
+                  const SizedBox(height: 8),
+                  ShimmerPlaceholder.rectangular(
+                    width: cardWidth * 0.8,
+                    height: 14,
+                    borderRadius: 4,
+                  ),
+                  const SizedBox(height: 2),
+                  ShimmerPlaceholder.rectangular(
+                    width: cardWidth * 0.5,
+                    height: 11,
+                    borderRadius: 4,
+                  ),
+                ],
+              ),
+            );
           },
         ),
       ),
@@ -703,23 +739,33 @@ class AddonPosterCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 6),
-            Text(
-              item.name,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            if (item.releaseInfo != null)
-              Text(
-                item.releaseInfo!,
-                maxLines: 1,
+            // Reserved two-line name + one-line meta: every poster in
+            // a grid row keeps the same height and titles start at
+            // the same y whether they wrap or not.
+            SizedBox(
+              height: 34,
+              child: Text(
+                item.name,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w600,
                 ),
               ),
+            ),
+            SizedBox(
+              height: 16,
+              child: item.releaseInfo == null
+                  ? null
+                  : Text(
+                      item.releaseInfo!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+            ),
           ],
         ),
       ),
@@ -741,7 +787,10 @@ class _DiscoverTab extends ConsumerWidget {
       error: (error, _) => Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Text('Could not load the add-on directory: $error'),
+          child: Text(
+            'Could not load the add-on directory: $error',
+            textAlign: TextAlign.center,
+          ),
         ),
       ),
       data: (entries) {
@@ -754,7 +803,12 @@ class _DiscoverTab extends ConsumerWidget {
           );
         }
         return ListView.builder(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
+          padding: EdgeInsets.fromLTRB(
+            12,
+            12,
+            12,
+            CustomBottomNavBar.contentBottomPadding(context),
+          ),
           itemCount: entries.length,
           itemBuilder: (context, index) {
             final entry = entries[index];
@@ -762,34 +816,54 @@ class _DiscoverTab extends ConsumerWidget {
             return Card(
               margin: const EdgeInsets.only(bottom: 10),
               child: ListTile(
-                leading: entry.manifest.logoUrl != null
-                    ? ClipRRect(
-                        borderRadius: BorderRadius.circular(
-                          YumeDesign.radiusChip,
-                        ),
-                        child: CachedNetworkImage(
-                          imageUrl: entry.manifest.logoUrl!,
-                          width: 38,
-                          height: 38,
-                          fit: BoxFit.cover,
-                          memCacheWidth: 96,
-                          errorWidget: (_, _, _) =>
-                              const Icon(Icons.extension_rounded),
-                        ),
-                      )
-                    : const Icon(Icons.extension_rounded),
-                title: Text(entry.manifest.name),
+                // Fixed 38 dp leading slot, icon centred in it, so
+                // titles align whether a logo loads or not.
+                leading: SizedBox(
+                  width: 38,
+                  height: 38,
+                  child: entry.manifest.logoUrl != null
+                      ? ClipRRect(
+                          borderRadius: BorderRadius.circular(
+                            YumeDesign.radiusChip,
+                          ),
+                          child: CachedNetworkImage(
+                            imageUrl: entry.manifest.logoUrl!,
+                            width: 38,
+                            height: 38,
+                            fit: BoxFit.cover,
+                            memCacheWidth: 96,
+                            errorWidget: (_, _, _) => const Center(
+                              child: Icon(Icons.extension_rounded),
+                            ),
+                          ),
+                        )
+                      : const Center(child: Icon(Icons.extension_rounded)),
+                ),
+                title: Text(
+                  entry.manifest.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 subtitle: Text(
                   entry.manifest.description,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
                 trailing: isInstalled
-                    ? Icon(
-                        Icons.check_circle_rounded,
-                        color: Theme.of(context).brightness == Brightness.dark
-                            ? YumeDesign.accentLight
-                            : Theme.of(context).colorScheme.primary,
+                    ? SizedBox(
+                        // Same slot as the install IconButton beside
+                        // it in other rows.
+                        width: 48,
+                        height: 48,
+                        child: Center(
+                          child: Icon(
+                            Icons.check_circle_rounded,
+                            color:
+                                Theme.of(context).brightness == Brightness.dark
+                                ? YumeDesign.accentLight
+                                : Theme.of(context).colorScheme.primary,
+                          ),
+                        ),
                       )
                     : IconButton(
                         tooltip: 'Install',
@@ -845,7 +919,11 @@ class _EmptyHint extends StatelessWidget {
           children: [
             Icon(icon, size: 52, color: theme.colorScheme.primary),
             const SizedBox(height: 14),
-            Text(title, style: theme.textTheme.titleMedium),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium,
+            ),
             const SizedBox(height: 6),
             Text(
               message,

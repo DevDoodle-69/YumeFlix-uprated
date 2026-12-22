@@ -127,12 +127,36 @@ class PluginInstallResult {
   final String? error;
 }
 
+/// One loaded (or placeholder) repository plus its plugins.
+typedef _RepoEntry = ({
+  ExtensionRepository repo,
+  List<ExtensionPlugin> plugins,
+  bool reachable,
+});
+
 @Riverpod(keepAlive: true)
 class ExtensionsController extends _$ExtensionsController {
   /// SharedPreferences key holding the repository URLs the user has added.
   static const String repoUrlsKey = 'extension_repo_urls';
-  static const String defaultRepositoryAlias = 'yumeflix';
-  static const String defaultRepositoryShortcode = 'universe';
+
+  /// Whether the default repository has already been seeded once.
+  ///
+  /// Seeding is a fresh-install act, not a standing rule: once seeded (or
+  /// once any repository exists), a user who removes every repository
+  /// must not have the default silently re-added on the next launch.
+  static const String defaultRepoSeededKey = 'extension_default_repo_seeded_v1';
+
+  /// Branded manual-entry alias; resolves to [defaultRepositoryUrl].
+  static const String defaultRepositoryAlias = DefaultRepository.alias;
+
+  /// Legacy shortcode; kept for persisted-entry migration and the
+  /// fresh-vs-upgrade check. It no longer reaches a shortener.
+  static const String defaultRepositoryShortcode = DefaultRepository.shortcode;
+
+  /// Direct default-repository manifest URL — the primary address for
+  /// seeding, first-run discovery, and manual alias entry. No shortener
+  /// is involved anywhere in the default path.
+  static const String defaultRepositoryUrl = DefaultRepository.directUrl;
 
   /// SharedPreferences key holding when [autoCheckForUpdates] last completed,
   /// as milliseconds since epoch.
@@ -180,30 +204,60 @@ class ExtensionsController extends _$ExtensionsController {
         plugins.addAll(assetPlugins);
       }
 
-      // 2. Load Repositories.
+      // 2. Seed / migrate persisted repository URLs BEFORE any fetch.
+      //
+      // Fresh install: the default repository (direct URL, no shortener)
+      // is persisted immediately, so it exists in Settings > Repositories
+      // even when the first launch is offline and every fetch fails.
+      // Previously seeding went through addRepository(shortcode), which
+      // persisted only after a successful fetch through cutt.ly — offline,
+      // nothing was ever saved and the tab stayed empty forever.
+      // Legacy persisted forms (`universe`, `yumeflix`, the short link)
+      // migrate to the direct URL here too.
+      final prefs = await SharedPreferences.getInstance();
+      final urls = await _seedAndCanonicalizeRepoUrls(prefs);
+
+      // 3. Load Repositories.
       //
       // One repository per future rather than a serial loop: the manifest and
       // its plugin lists are independent per repo, and a user with five
       // repositories used to wait for five round trips end to end - on the
       // Extensions screen that is five spinner-seconds they watch.
-      final prefs = await SharedPreferences.getInstance();
-      final urls = prefs.getStringList(repoUrlsKey) ?? [];
-
+      // Container (mega) repositories expand to their leaf repositories;
+      // unreachable ones stay as honest placeholder entries instead of
+      // vanishing, so the tab is never empty while a repo is persisted
+      // and Retry/remove keep working.
       final fetched = await Future.wait(
-        urls.map((url) => _loadRepo(url, repositoryService)),
+        urls.map((url) => _loadRepoExpanded(url, repositoryService)),
       );
 
       final repos = <ExtensionRepository>[];
       final available = <String, List<ExtensionPlugin>>{};
+      final persistedUrls = <String>[];
       // Rebuilt in the persisted order, which Future.wait preserves, so the
       // list the user sees does not reshuffle itself by network latency.
-      for (final entry in fetched) {
-        if (entry == null) continue;
-        repos.add(entry.repo);
-        available[entry.repo.url] = entry.plugins;
+      for (var i = 0; i < fetched.length; i++) {
+        final result = fetched[i];
+        for (final entry in result.entries) {
+          if (repos.any((r) => r.url == entry.repo.url)) continue;
+          repos.add(entry.repo);
+          available[entry.repo.url] = entry.plugins;
+        }
+        // A successfully expanded container is replaced in persistence by
+        // its leaves (so removing a leaf sticks); an unreachable repo
+        // keeps its own URL persisted for the next attempt.
+        for (final leafUrl in result.persistedUrls) {
+          if (!persistedUrls.contains(leafUrl)) persistedUrls.add(leafUrl);
+        }
+      }
+      if (!_sameStringList(persistedUrls, urls)) {
+        await prefs.setStringList(repoUrlsKey, persistedUrls);
       }
 
-      // 3. Set Final State Once
+      // 4. Set Final State Once. Downloading and installing the default
+      // repository's plugins is first-run setup's job
+      // (lib/features/first_run/); this init path stays load-only so
+      // startup never blocks on plugin downloads.
       state = ExtensionsSuccess(
         installedPlugins: plugins,
         repositories: repos,
@@ -211,18 +265,15 @@ class ExtensionsController extends _$ExtensionsController {
         availableUpdates: state.availableUpdates,
         installingPlugins: state.installingPlugins,
       );
-      // First run: add the default repository for discovery. Downloading
-      // and installing its plugins is first-run setup's job
-      // (lib/features/first_run/), which runs post-frame with live progress
-      // and its own fresh-vs-upgrade guard; this init path stays load-only
-      // so startup never blocks on plugin downloads.
-      // The UI-facing alias is YumeFlix; the actual shortcode stays Universe.
-      if (repos.isEmpty && urls.isEmpty) {
-        await addRepository(defaultRepositoryShortcode);
-      }
     } catch (e) {
+      if (kDebugMode) debugPrint('Extensions init failed: $e');
       state = ExtensionsError(
-        e.toString(),
+        _friendlyError(
+          e,
+          fallback:
+              'Could not load your plugins and repositories. '
+              'Check your connection and try again.',
+        ),
         installedPlugins: state.installedPlugins,
         repositories: state.repositories,
         availablePlugins: state.availablePlugins,
@@ -232,22 +283,237 @@ class ExtensionsController extends _$ExtensionsController {
     }
   }
 
-  /// Fetches one repository and its plugin lists, or null if it is
-  /// unreachable or malformed. A bad repository must not take the others down
-  /// with it, which is why the catch is here rather than around [Future.wait].
-  Future<({ExtensionRepository repo, List<ExtensionPlugin> plugins})?>
-  _loadRepo(String url, RepositoryService repositoryService) async {
+  /// Persists the default repository on a fresh install and canonicalises
+  /// legacy persisted forms to the direct URL. Returns the URL list to
+  /// load. Never touches the network, so it works fully offline.
+  Future<List<String>> _seedAndCanonicalizeRepoUrls(
+    SharedPreferences prefs,
+  ) async {
+    final stored = prefs.getStringList(repoUrlsKey) ?? const <String>[];
+    final seeded = prefs.getBool(defaultRepoSeededKey) ?? false;
+
+    final urls = <String>[];
+    for (final entry in stored) {
+      final canonical = DefaultRepository.canonicalUrl(entry) ?? entry.trim();
+      if (canonical.isNotEmpty && !urls.contains(canonical)) {
+        urls.add(canonical);
+      }
+    }
+
+    if (urls.isEmpty && !seeded) {
+      // Fresh install: seed the default repository now, fetch or no fetch.
+      urls.add(defaultRepositoryUrl);
+    }
+    if (!seeded) {
+      // Seed exactly once. An install that already has repositories is
+      // not fresh; marking it seeded stops a later "removed everything"
+      // from being mistaken for a fresh install.
+      await prefs.setBool(defaultRepoSeededKey, true);
+    }
+    if (!_sameStringList(urls, stored)) {
+      await prefs.setStringList(repoUrlsKey, urls);
+    }
+    return urls;
+  }
+
+  /// Ensures the default repository is persisted (and visible as a
+  /// placeholder entry) without any network call.
+  ///
+  /// First-run setup calls this when it ends offline: the repository must
+  /// exist in Settings > Repositories for manual retry even though
+  /// discovery never reached it. No-op when any repository is already
+  /// persisted/loaded or the default was seeded and deliberately removed.
+  Future<void> seedDefaultRepository() async {
     try {
-      final repo = await repositoryService.fetchRepository(url);
-      if (repo == null) return null;
+      final prefs = await SharedPreferences.getInstance();
+      final stored = prefs.getStringList(repoUrlsKey) ?? const <String>[];
+      final seeded = prefs.getBool(defaultRepoSeededKey) ?? false;
+      if (stored.isNotEmpty) {
+        if (!seeded) await prefs.setBool(defaultRepoSeededKey, true);
+        return;
+      }
+      if (seeded) return; // Removed on purpose; do not resurrect.
+      await prefs.setStringList(repoUrlsKey, [defaultRepositoryUrl]);
+      await prefs.setBool(defaultRepoSeededKey, true);
+      if (state.repositories.isEmpty) {
+        final placeholder = _placeholderRepository(defaultRepositoryUrl);
+        state = ExtensionsSuccess(
+          installedPlugins: state.installedPlugins,
+          repositories: [placeholder],
+          availablePlugins: {
+            ...state.availablePlugins,
+            placeholder.url: const [],
+          },
+          availableUpdates: state.availableUpdates,
+          installingPlugins: state.installingPlugins,
+        );
+      }
+    } catch (e) {
+      if (kDebugMode) debugPrint('seedDefaultRepository failed: $e');
+    }
+  }
+
+  /// Fetches one persisted repository, expanding containers to their
+  /// leaves. Never throws and never returns empty entries: an
+  /// unreachable/malformed repository becomes a placeholder entry that
+  /// keeps its persisted URL, so it stays visible, removable, and
+  /// retryable instead of silently disappearing. A bad repository must
+  /// not take the others down with it, which is why the catch is here
+  /// rather than around [Future.wait].
+  Future<({List<_RepoEntry> entries, List<String> persistedUrls})>
+  _loadRepoExpanded(String url, RepositoryService repositoryService) async {
+    final canonical = DefaultRepository.canonicalUrl(url) ?? url;
+    try {
+      final entries = await _fetchExpanded(
+        canonical,
+        repositoryService,
+        visited: <String>{},
+        depth: 0,
+      );
+      if (entries.isEmpty) {
+        return (
+          entries: [_placeholderEntry(canonical)],
+          persistedUrls: [canonical],
+        );
+      }
       return (
-        repo: repo,
-        plugins: await repositoryService.getRepoPlugins(repo),
+        entries: entries,
+        persistedUrls: [for (final e in entries) e.repo.url],
       );
     } catch (e) {
-      if (kDebugMode) debugPrint("Failed to load persisted repo $url: $e");
-      return null;
+      if (kDebugMode) debugPrint('Failed to load persisted repo $url: $e');
+      return (
+        entries: [_placeholderEntry(canonical, error: e)],
+        persistedUrls: [canonical],
+      );
     }
+  }
+
+  /// Recursive container expansion shared by init-load and manual add.
+  ///
+  /// A pure container (included repos, no plugin lists of its own — the
+  /// default mega repository is one) contributes its leaves, not itself.
+  /// A leaf contributes itself plus its plugins. Sub-repository failures
+  /// become placeholder leaves; only a top-level failure throws (as a
+  /// friendly [RepositoryException]) so manual add can report it.
+  Future<List<_RepoEntry>> _fetchExpanded(
+    String url,
+    RepositoryService repositoryService, {
+    required Set<String> visited,
+    required int depth,
+  }) async {
+    final canonical = DefaultRepository.canonicalUrl(url) ?? url;
+    if (!visited.add(canonical)) return const [];
+    final repo = await repositoryService.fetchRepository(canonical);
+    if (repo == null) {
+      throw const RepositoryException(
+        RepositoryErrorCategory.invalid,
+        "That link doesn't point to a valid plugin repository.",
+      );
+    }
+
+    if (repo.includedRepos.isNotEmpty && depth < 3) {
+      final entries = <_RepoEntry>[];
+      for (final subUrl in repo.includedRepos) {
+        try {
+          entries.addAll(
+            await _fetchExpanded(
+              subUrl,
+              repositoryService,
+              visited: visited,
+              depth: depth + 1,
+            ),
+          );
+        } catch (e) {
+          if (kDebugMode) {
+            debugPrint('Failed to load included repo $subUrl: $e');
+          }
+          final subCanonical = DefaultRepository.canonicalUrl(subUrl) ?? subUrl;
+          if (!entries.any((entry) => entry.repo.url == subCanonical)) {
+            entries.add(_placeholderEntry(subCanonical, error: e));
+          }
+        }
+      }
+      // Pure container: leaves only. A repo with its own plugin lists
+      // AND included repos is rejected by manifest validation, so this
+      // branch is the only container shape that reaches here.
+      if (repo.pluginLists.isEmpty) return entries;
+      final detailed = await repositoryService.getRepoPluginsDetailed(repo);
+      return [
+        (repo: repo, plugins: detailed.plugins, reachable: true),
+        ...entries,
+      ];
+    }
+
+    final detailed = await repositoryService.getRepoPluginsDetailed(repo);
+    return [(repo: repo, plugins: detailed.plugins, reachable: true)];
+  }
+
+  _RepoEntry _placeholderEntry(String url, {Object? error}) {
+    return (
+      repo: _placeholderRepository(url, error: error),
+      plugins: const <ExtensionPlugin>[],
+      reachable: false,
+    );
+  }
+
+  /// Honest stand-in for a persisted repository that could not be
+  /// fetched yet. The default repository uses its real manifest name;
+  /// anything else is named from its URL. The description says plainly
+  /// that it has not loaded, so a 0-plugin placeholder is never mistaken
+  /// for an empty-but-working repository.
+  ExtensionRepository _placeholderRepository(String url, {Object? error}) {
+    final isDefault = DefaultRepository.isDefaultInput(url);
+    final reason = error is RepositoryException
+        ? switch (error.category) {
+            RepositoryErrorCategory.offline =>
+              'Could not be reached yet. '
+                  'It will load when you are back online.',
+            RepositoryErrorCategory.timeout =>
+              'Took too long to load. '
+                  'Check your connection and try again.',
+            RepositoryErrorCategory.notFound =>
+              'Could not be found. Check the link, or remove it.',
+            RepositoryErrorCategory.server =>
+              'Its server is having trouble right now. Try again later.',
+            RepositoryErrorCategory.invalid =>
+              "This link doesn't point to a valid plugin repository.",
+            RepositoryErrorCategory.unknown =>
+              'Could not be loaded yet. Try again.',
+          }
+        : 'Not loaded yet. It will load when the repository can be reached.';
+    return ExtensionRepository(
+      name: isDefault ? DefaultRepository.name : _nameFromUrl(url),
+      url: isDefault ? defaultRepositoryUrl : url,
+      pluginLists: const [],
+      description: reason,
+    );
+  }
+
+  static String _nameFromUrl(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.host.isEmpty) return url;
+    final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    return segments.isEmpty ? uri.host : '${uri.host}/${segments.last}';
+  }
+
+  static bool _sameStringList(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// User-safe text for [error]: a [RepositoryException] already carries
+  /// a friendly categorised message; anything else collapses to
+  /// [fallback]. Raw exception text never reaches the UI.
+  static String _friendlyError(Object error, {required String fallback}) {
+    if (error is RepositoryException) return error.message;
+    if (error is TimeoutException) {
+      return 'That took too long. Check your connection and try again.';
+    }
+    return fallback;
   }
 
   Future<void> loadInstalledPlugins() async {
@@ -285,8 +551,12 @@ class ExtensionsController extends _$ExtensionsController {
         installingPlugins: state.installingPlugins,
       );
     } catch (e) {
+      if (kDebugMode) debugPrint('loadInstalledPlugins failed: $e');
       state = ExtensionsError(
-        e.toString(),
+        _friendlyError(
+          e,
+          fallback: 'Could not load your installed plugins. Try again.',
+        ),
         installedPlugins: state.installedPlugins,
         repositories: state.repositories,
         availablePlugins: state.availablePlugins,
@@ -447,20 +717,28 @@ class ExtensionsController extends _$ExtensionsController {
     return updates.values.map((plugin) => plugin.name).toList();
   }
 
+  /// Adds a repository from a URL, a shortcode, or the `yumeflix` alias.
+  ///
+  /// The alias (and the legacy `universe` shortcode / short link) resolves
+  /// to the direct manifest URL — no shortener is contacted. Containers
+  /// expand to their leaf repositories, which are what gets persisted.
+  ///
+  /// Failure honesty: an unreachable-but-plausible repository is still
+  /// persisted and shown as a placeholder entry, so Retry (re-adding, or
+  /// the next launch) and remove keep working offline; a code/link that
+  /// does not exist or is not a repository is not persisted. Either way
+  /// the error state carries a friendly categorised message, never raw
+  /// transport text.
   Future<void> addRepository(String url, {Set<String>? visitedUrls}) async {
-    // Branded input alias; Universe is the real shortcode resolved below.
-    if (url.trim().toLowerCase() == defaultRepositoryAlias) {
-      url = defaultRepositoryShortcode;
-    }
-    // Cycle Detection
+    final canonical = DefaultRepository.canonicalUrl(url) ?? url.trim();
+    // Cycle detection for callers that recurse manually.
     visitedUrls ??= {};
-    if (visitedUrls.contains(url)) {
+    if (visitedUrls.contains(canonical)) {
       if (kDebugMode) {
-        debugPrint("Recursion detected: skipping repeated repo $url");
+        debugPrint('Recursion detected: skipping repeated repo $canonical');
       }
       return;
     }
-    visitedUrls.add(url);
 
     state = ExtensionsLoading(
       installedPlugins: state.installedPlugins,
@@ -471,86 +749,112 @@ class ExtensionsController extends _$ExtensionsController {
     );
     try {
       final repositoryService = ref.read(repositoryServiceProvider);
-      final repo = await repositoryService.fetchRepository(url);
-      if (repo != null) {
-        // Handle Recursive Repositories (Megarepo)
-        if (repo.includedRepos.isNotEmpty) {
-          if (kDebugMode) {
-            debugPrint(
-              "Repo ${repo.name} contains ${repo.includedRepos.length} included repos",
-            );
-          }
-          for (final subRepoUrl in repo.includedRepos) {
-            await addRepository(subRepoUrl, visitedUrls: visitedUrls);
-          }
-
-          // If the repo is PURELY a container (no plugin of its own),
-          // do NOT add it to the list or persist it.
-          if (repo.pluginLists.isEmpty) {
-            state = ExtensionsSuccess(
-              installedPlugins: state.installedPlugins,
-              repositories: state.repositories,
-              availablePlugins: state.availablePlugins,
-              availableUpdates: state.availableUpdates,
-              installingPlugins: state.installingPlugins,
-            );
-            return;
-          }
-        }
-
-        final currentRepos = List<ExtensionRepository>.from(state.repositories);
-        if (!currentRepos.any((element) => element.url == repo.url)) {
-          currentRepos.add(repo);
-
-          // Persist URL (Only top-level or unique ones)
-          final prefs = await SharedPreferences.getInstance();
-          final urls = prefs.getStringList(repoUrlsKey) ?? [];
-          if (!urls.contains(url)) {
-            urls.add(url);
-            await prefs.setStringList(repoUrlsKey, urls);
-          }
-        }
-
-        final plugins = await repositoryService.getRepoPlugins(repo);
-        final currentAvailable = Map<String, List<ExtensionPlugin>>.from(
-          state.availablePlugins,
+      final entries = await _fetchExpanded(
+        canonical,
+        repositoryService,
+        visited: visitedUrls,
+        depth: 0,
+      );
+      if (entries.isEmpty) {
+        throw const RepositoryException(
+          RepositoryErrorCategory.invalid,
+          "That link doesn't point to a valid plugin repository.",
         );
-        currentAvailable[repo.url] = plugins;
+      }
 
-        state = ExtensionsSuccess(
-          repositories: currentRepos,
-          availablePlugins: currentAvailable,
-          installedPlugins: state.installedPlugins,
-          availableUpdates: state.availableUpdates,
-          installingPlugins: state.installingPlugins,
-        );
-      } else {
-        if (kDebugMode) debugPrint("Failed to parse repository at $url");
-        if (visitedUrls.length == 1) {
-          state = ExtensionsError(
-            "Failed to parse repository",
-            installedPlugins: state.installedPlugins,
-            repositories: state.repositories,
-            availablePlugins: state.availablePlugins,
-            availableUpdates: state.availableUpdates,
-            installingPlugins: state.installingPlugins,
-          );
-        } else {
-          state = ExtensionsSuccess(
-            installedPlugins: state.installedPlugins,
-            repositories: state.repositories,
-            availablePlugins: state.availablePlugins,
-            availableUpdates: state.availableUpdates,
-            installingPlugins: state.installingPlugins,
-          );
+      // Replace any placeholder for this input (e.g. the seeded default
+      // repository) and any stale copies of the fetched leaves.
+      final replacedUrls = <String>{
+        canonical,
+        url.trim(),
+        for (final entry in entries) entry.repo.url,
+      };
+      final currentRepos =
+          state.repositories
+              .where((r) => !replacedUrls.contains(r.url))
+              .toList()
+            ..addAll(entries.map((e) => e.repo));
+      final currentAvailable = Map<String, List<ExtensionPlugin>>.from(
+        state.availablePlugins,
+      )..removeWhere((key, _) => replacedUrls.contains(key));
+      for (final entry in entries) {
+        currentAvailable[entry.repo.url] = entry.plugins;
+      }
+
+      // Persist the leaves, not the container/alias that led to them.
+      final prefs = await SharedPreferences.getInstance();
+      final urls = <String>[];
+      for (final stored
+          in prefs.getStringList(repoUrlsKey) ?? const <String>[]) {
+        final storedCanonical =
+            DefaultRepository.canonicalUrl(stored) ?? stored.trim();
+        if (!replacedUrls.contains(storedCanonical) &&
+            !urls.contains(storedCanonical)) {
+          urls.add(storedCanonical);
         }
       }
-    } catch (e) {
-      state = ExtensionsError(
-        e.toString(),
+      for (final entry in entries) {
+        if (!urls.contains(entry.repo.url)) urls.add(entry.repo.url);
+      }
+      await prefs.setStringList(repoUrlsKey, urls);
+      await prefs.setBool(defaultRepoSeededKey, true);
+
+      state = ExtensionsSuccess(
+        repositories: currentRepos,
+        availablePlugins: currentAvailable,
         installedPlugins: state.installedPlugins,
-        repositories: state.repositories,
-        availablePlugins: state.availablePlugins,
+        availableUpdates: state.availableUpdates,
+        installingPlugins: state.installingPlugins,
+      );
+    } catch (e) {
+      if (kDebugMode) debugPrint('addRepository($url) failed: $e');
+      final retryable =
+          e is RepositoryException &&
+          (e.category == RepositoryErrorCategory.offline ||
+              e.category == RepositoryErrorCategory.timeout ||
+              e.category == RepositoryErrorCategory.server ||
+              e.category == RepositoryErrorCategory.unknown);
+      var repos = state.repositories;
+      var available = state.availablePlugins;
+      if (retryable) {
+        // Keep the repository: persisted + visible placeholder, so the
+        // user can retry when back online instead of re-typing it.
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          final urls = <String>[];
+          for (final stored
+              in prefs.getStringList(repoUrlsKey) ?? const <String>[]) {
+            final storedCanonical =
+                DefaultRepository.canonicalUrl(stored) ?? stored.trim();
+            if (storedCanonical.isNotEmpty && !urls.contains(storedCanonical)) {
+              urls.add(storedCanonical);
+            }
+          }
+          if (!urls.contains(canonical)) urls.add(canonical);
+          await prefs.setStringList(repoUrlsKey, urls);
+          await prefs.setBool(defaultRepoSeededKey, true);
+        } catch (_) {
+          // Persistence is best-effort here; the placeholder below still
+          // shows for this session and the error message stands.
+        }
+        final placeholder = _placeholderRepository(canonical, error: e);
+        repos =
+            state.repositories.where((r) => r.url != placeholder.url).toList()
+              ..add(placeholder);
+        available = Map<String, List<ExtensionPlugin>>.from(
+          state.availablePlugins,
+        )..[placeholder.url] = const [];
+      }
+      state = ExtensionsError(
+        _friendlyError(
+          e,
+          fallback:
+              'Could not add that repository. '
+              'Check your connection and try again.',
+        ),
+        installedPlugins: state.installedPlugins,
+        repositories: repos,
+        availablePlugins: available,
         availableUpdates: state.availableUpdates,
         installingPlugins: state.installingPlugins,
       );
@@ -559,13 +863,14 @@ class ExtensionsController extends _$ExtensionsController {
 
   Future<void> removeRepository(String url) async {
     try {
-      final currentRepos = List<ExtensionRepository>.from(state.repositories);
-      currentRepos.removeWhere((r) => r.url == url);
+      final canonical = DefaultRepository.canonicalUrl(url) ?? url;
+      final currentRepos = List<ExtensionRepository>.from(state.repositories)
+        ..removeWhere((r) => r.url == url || r.url == canonical);
 
-      final currentAvailable = Map<String, List<ExtensionPlugin>>.from(
-        state.availablePlugins,
-      );
-      currentAvailable.remove(url);
+      final currentAvailable =
+          Map<String, List<ExtensionPlugin>>.from(state.availablePlugins)
+            ..remove(url)
+            ..remove(canonical);
 
       // Update State with Repo Removed (keeping installedPlugins intact)
       state = ExtensionsSuccess(
@@ -576,17 +881,26 @@ class ExtensionsController extends _$ExtensionsController {
         installingPlugins: state.installingPlugins,
       );
 
-      // Remove persistence
+      // Remove persistence, including legacy forms of the same repository.
+      // The seeded flag stays set, so removing the default repository is
+      // respected and it is not re-seeded next launch.
       final prefs = await SharedPreferences.getInstance();
-      final urls = prefs.getStringList(repoUrlsKey) ?? [];
-      urls.remove(url);
+      final urls = (prefs.getStringList(repoUrlsKey) ?? <String>[])
+          .where(
+            (stored) =>
+                stored != url &&
+                (DefaultRepository.canonicalUrl(stored) ?? stored) != canonical,
+          )
+          .toList();
       await prefs.setStringList(repoUrlsKey, urls);
+      await prefs.setBool(defaultRepoSeededKey, true);
 
       // Reload installed plugins to update the UI
       await loadInstalledPlugins();
     } catch (e) {
+      if (kDebugMode) debugPrint('removeRepository($url) failed: $e');
       state = ExtensionsError(
-        "Failed to remove repository: $e",
+        'Could not remove that repository. Try again.',
         installedPlugins: state.installedPlugins,
         repositories: state.repositories,
         availablePlugins: state.availablePlugins,
@@ -691,8 +1005,14 @@ class ExtensionsController extends _$ExtensionsController {
       for (final p in plugins) {
         currentInstalling.remove(p.packageName);
       }
+      if (kDebugMode) debugPrint('installPlugins failed: $e');
       state = ExtensionsError(
-        e.toString(),
+        _friendlyError(
+          e,
+          fallback:
+              'Could not install that plugin. '
+              'Check your connection and try again.',
+        ),
         installedPlugins: state.installedPlugins,
         repositories: state.repositories,
         availablePlugins: state.availablePlugins,

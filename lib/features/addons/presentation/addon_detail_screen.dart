@@ -20,6 +20,7 @@ import 'addon_providers.dart';
 import 'addon_sources_sheet.dart';
 import 'widgets/stremio_sources_card.dart';
 import '../../../shared/focus/app_focus.dart';
+import '../../../shared/widgets/glass_card.dart';
 
 /// Detail page for an add-on catalog entry, styled to match the TMDB Details Screen.
 /// Metadata comes from a `meta` add-on, playback from `stream` add-ons.
@@ -209,20 +210,12 @@ class _AddonDetailScreenState extends ConsumerState<AddonDetailScreen> {
             ),
           ),
           Positioned(
-            top: 8,
-            left: 8,
-            child: CircleAvatar(
-              backgroundColor: theme.colorScheme.onSurface.withValues(
-                alpha: 0.1,
-              ),
-              child: IconButton(
-                icon: Icon(
-                  Icons.arrow_back,
-                  color: theme.colorScheme.onSurface,
-                  size: 20,
-                ),
-                onPressed: () => Navigator.of(context).maybePop(),
-              ),
+            top: 12,
+            left: 12,
+            child: GlassIconButton(
+              icon: Icons.arrow_back_rounded,
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              onTap: () => Navigator.of(context).maybePop(),
             ),
           ),
         ],
@@ -285,13 +278,12 @@ class _AddonDetailScreenState extends ConsumerState<AddonDetailScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: Padding(
-          padding: const EdgeInsets.all(8.0),
-          child: CircleAvatar(
-            backgroundColor: textColor.withValues(alpha: 0.1),
-            child: IconButton(
-              icon: Icon(Icons.arrow_back, color: textColor, size: 20),
-              onPressed: () => Navigator.of(context).maybePop(),
-            ),
+          padding: const EdgeInsets.fromLTRB(12, 7, 0, 7),
+          child: GlassIconButton(
+            onArtwork: true,
+            icon: Icons.arrow_back_rounded,
+            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+            onTap: () => Navigator.of(context).maybePop(),
           ),
         ),
       ),
@@ -558,21 +550,12 @@ class _AddonDetailScreenState extends ConsumerState<AddonDetailScreen> {
           pinned: true,
           backgroundColor: theme.scaffoldBackgroundColor,
           leading: Padding(
-            padding: const EdgeInsets.all(8.0),
-            child: CircleAvatar(
-              backgroundColor: theme.colorScheme.onSurface.withValues(
-                alpha: 0.1,
-              ),
-              radius: 18,
-              child: IconButton(
-                icon: Icon(
-                  Icons.arrow_back,
-                  color: theme.colorScheme.onSurface,
-                  size: 20,
-                ),
-                padding: EdgeInsets.zero,
-                onPressed: () => Navigator.of(context).maybePop(),
-              ),
+            padding: const EdgeInsets.fromLTRB(12, 7, 0, 7),
+            child: GlassIconButton(
+              onArtwork: true,
+              icon: Icons.arrow_back_rounded,
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              onTap: () => Navigator.of(context).maybePop(),
             ),
           ),
           title: ValueListenableBuilder<double>(
@@ -583,6 +566,8 @@ class _AddonDetailScreenState extends ConsumerState<AddonDetailScreen> {
                 opacity: opacity,
                 child: Text(
                   title.toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: theme.colorScheme.onSurface,
                     fontWeight: FontWeight.bold,
@@ -958,7 +943,10 @@ class _AddonDetailScreenState extends ConsumerState<AddonDetailScreen> {
   Widget _buildTopBadge(BuildContext context, String label) {
     final primary = Theme.of(context).colorScheme.primary;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      // Same 24 dp height as the icon-info items beside it.
+      height: 24,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         color: primary.withValues(alpha: 0.15),
         borderRadius: BorderRadius.circular(6),
@@ -966,6 +954,8 @@ class _AddonDetailScreenState extends ConsumerState<AddonDetailScreen> {
       ),
       child: Text(
         label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           color: primary,
           fontSize: 11,
@@ -985,20 +975,28 @@ class _AddonDetailScreenState extends ConsumerState<AddonDetailScreen> {
     final theme = Theme.of(context);
     final color =
         iconColor ?? theme.colorScheme.onSurface.withValues(alpha: 0.7);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 14, color: color),
-        const SizedBox(width: 4),
-        Text(
-          text,
-          style: TextStyle(
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.8),
-            fontSize: 13,
-            fontWeight: FontWeight.bold,
+    return SizedBox(
+      height: 24,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 4),
+          Flexible(
+            fit: FlexFit.loose,
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.8),
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -1431,6 +1429,8 @@ class _AddonDetailScreenState extends ConsumerState<AddonDetailScreen> {
             width: 130,
             child: Text(
               label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                 fontSize: 14,
@@ -1438,6 +1438,7 @@ class _AddonDetailScreenState extends ConsumerState<AddonDetailScreen> {
               ),
             ),
           ),
+          const SizedBox(width: 12),
           Expanded(
             child: Text(
               value,

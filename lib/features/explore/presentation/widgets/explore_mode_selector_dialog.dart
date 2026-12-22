@@ -171,7 +171,9 @@ class _ModeOptionTileState extends State<_ModeOptionTile> {
                 : (widget.isSelected
                       ? cs.primary.withValues(alpha: 0.4)
                       : Colors.transparent),
-            width: showFocus ? AppFocus.ringWidth : 1,
+            // Always ring width (transparent unfocused) so tiles do
+            // not grow when focus lands on them.
+            width: AppFocus.ringWidth,
           ),
         ),
         child: Material(
@@ -211,6 +213,8 @@ class _ModeOptionTileState extends State<_ModeOptionTile> {
                       children: [
                         Text(
                           widget.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleSmall?.copyWith(
                             fontWeight: active
                                 ? FontWeight.bold
@@ -221,6 +225,8 @@ class _ModeOptionTileState extends State<_ModeOptionTile> {
                         const SizedBox(height: 2),
                         Text(
                           widget.subtitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: cs.onSurfaceVariant,
                           ),

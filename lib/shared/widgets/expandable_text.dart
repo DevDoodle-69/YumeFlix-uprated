@@ -101,9 +101,13 @@ class _ExpandableTextState extends State<ExpandableText> {
                   onTap: _toggle,
                   child: AnimatedContainer(
                     duration: AppFocus.duration,
+                    // A real touch target: symmetric vertical padding
+                    // brings the pill to ~40 dp tall (was ~26) with the
+                    // label centred in it, and the tighter horizontal
+                    // padding keeps the label near the synopsis edge.
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
+                      horizontal: 6,
+                      vertical: 10,
                     ),
                     decoration: BoxDecoration(
                       // What was here - a 22 % accent fill, a 2 dp accent

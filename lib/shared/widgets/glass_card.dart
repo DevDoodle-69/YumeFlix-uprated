@@ -313,18 +313,23 @@ class GlassChip extends StatelessWidget {
             Icon(icon, size: 12, color: tint),
             const SizedBox(width: 4),
           ],
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style:
-                labelStyle ??
-                TextStyle(
-                  color: filled ? tint : Colors.white,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.6,
-                ),
+          // Loose fit: cap the label at the space available (so it
+          // ellipsizes) without stretching the pill to fill it.
+          Flexible(
+            fit: FlexFit.loose,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style:
+                  labelStyle ??
+                  TextStyle(
+                    color: filled ? tint : Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.6,
+                  ),
+            ),
           ),
         ],
       ),
@@ -383,6 +388,12 @@ class _GlassIconButtonState extends State<GlassIconButton> {
     final quality = widget.quality;
     final showFocus = showFocusIndicator(context, _focused);
     final radius = BorderRadius.circular(size / 2);
+    // The focus ring thickens the border from 1 to 2.5 dp. Shrink the
+    // inner box by the same amount so the button's outer size — and
+    // every neighbour in the header row — stays exactly where it was;
+    // only the ring grows, inward.
+    final borderWidth = showFocus ? AppFocus.ringWidth : 1.0;
+    final innerSize = size + 2 - borderWidth * 2;
     final button = GlassSurface(
       borderRadius: radius,
       sigma: YumeDesign.glassSigmaSmall,
@@ -401,10 +412,10 @@ class _GlassIconButtonState extends State<GlassIconButton> {
           : highlighted
           ? theme.colorScheme.primary
           : Colors.white.withValues(alpha: 0.20),
-      borderWidth: showFocus ? 2.5 : 1,
+      borderWidth: borderWidth,
       child: SizedBox(
-        width: size,
-        height: size,
+        width: innerSize,
+        height: innerSize,
         child: Icon(
           widget.icon,
           size: 19,

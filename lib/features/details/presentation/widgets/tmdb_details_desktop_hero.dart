@@ -304,6 +304,8 @@ class TmdbDetailsDesktopHero extends ConsumerWidget {
                             const SizedBox(height: 12),
                             Text(
                               genreText,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: textSecondary.withValues(alpha: 0.5),
                                 fontSize: 14,
@@ -347,13 +349,13 @@ class TmdbDetailsDesktopHero extends ConsumerWidget {
     final isAnilist = source == 'anilist';
     if (isAnilist) {
       return Container(
-        width: 32,
-        height: 32,
+        width: 25,
+        height: 25,
         decoration: BoxDecoration(
           color: const Color(0xFF02A9FF).withValues(alpha: 0.15),
           shape: BoxShape.circle,
         ),
-        padding: const EdgeInsets.all(6),
+        padding: const EdgeInsets.all(5),
         child: SvgPicture.asset(
           'assets/images/anilist_icon.svg',
           fit: BoxFit.contain,
@@ -361,7 +363,9 @@ class TmdbDetailsDesktopHero extends ConsumerWidget {
       );
     }
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      height: 25,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 7),
       decoration: BoxDecoration(
         color: const Color(0xFF01B4E4), // TMDB Blue
         borderRadius: BorderRadius.circular(4),

@@ -73,12 +73,13 @@ class LoadingDialog extends StatelessWidget {
               // what lets the Escape action above be found.
               autofocus: true,
               onPressed: () => _cancel(context),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                child: Text(AppLocalizations.of(context)!.cancel),
+              // No extra child padding: the button already pads, and
+              // stacking both pushed the label off-centre in narrow
+              // dialogs.
+              child: Text(
+                AppLocalizations.of(context)!.cancel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
           ],

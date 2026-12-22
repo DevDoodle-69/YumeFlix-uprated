@@ -33,7 +33,84 @@ class SearchAggregateState {
   final List<ProviderSearchResult> results;
   final bool isLoading;
 
-  const SearchAggregateState({this.results = const [], this.isLoading = false});
+  /// Providers that threw instead of answering. Tracked because an
+  /// empty [results] list means two very different things — every
+  /// provider answered and matched nothing, or the providers could
+  /// not be reached at all — and the UI must not call the second
+  /// one "No results found".
+  final int failedProviderCount;
+
+  /// Of [failedProviderCount], how many looked like a dead network
+  /// (socket/DNS/timeout) rather than a provider-side failure.
+  final int offlineFailureCount;
+
+  /// Providers this search set out to ask. Zero with a non-empty
+  /// query means there is nothing installed/enabled to search.
+  final int totalProviderCount;
+
+  const SearchAggregateState({
+    this.results = const [],
+    this.isLoading = false,
+    this.failedProviderCount = 0,
+    this.offlineFailureCount = 0,
+    this.totalProviderCount = 0,
+  });
+
+  bool get hasResults => results.any((r) => r.results.isNotEmpty);
+}
+
+/// Why a finished, result-less search is a failure rather than a
+/// genuine zero-results verdict.
+enum SearchFailureKind { offline, error, noProviders }
+
+/// Classifies a search state for the empty-results UI, or null when
+/// the state is not a failure: still loading, has results, or every
+/// provider answered and simply matched nothing (the one case where
+/// "No results found" is honest).
+///
+/// Any failure at all disqualifies the zero-results verdict — a
+/// failed provider might have held the match. Offline is claimed
+/// only when every provider failed and at least one failure looked
+/// like a dead network; a partial failure is a provider error, not
+/// proof the device is offline.
+SearchFailureKind? searchFailureKindFor(SearchAggregateState state) {
+  if (state.isLoading || state.hasResults) return null;
+  if (state.totalProviderCount == 0) return SearchFailureKind.noProviders;
+  if (state.failedProviderCount == 0) return null;
+  final allFailed = state.failedProviderCount >= state.totalProviderCount;
+  if (allFailed && state.offlineFailureCount > 0) {
+    return SearchFailureKind.offline;
+  }
+  return SearchFailureKind.error;
+}
+
+/// Whether [error] looks like a dead network rather than a
+/// provider/site failure. Scrapers wrap failures in plain
+/// exceptions, so the type is often gone and the text is all that
+/// is left — match both (same approach as home's offline check).
+bool searchErrorLooksOffline(Object error) {
+  if (error is io.SocketException ||
+      error is io.HandshakeException ||
+      error is TimeoutException) {
+    return true;
+  }
+  if (error is DioException &&
+      (error.type == DioExceptionType.connectionError ||
+          error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.sendTimeout ||
+          error.type == DioExceptionType.receiveTimeout)) {
+    return true;
+  }
+  final text = error.toString();
+  return text.contains('SocketException') ||
+      text.contains('HandshakeException') ||
+      text.contains('TimeoutException') ||
+      text.contains('Failed host lookup') ||
+      text.contains('Network is unreachable') ||
+      text.contains('Connection refused') ||
+      text.contains('Connection reset') ||
+      text.contains('Connection timed out') ||
+      text.contains('connectionError');
 }
 
 // ---------------------------------------------------------------------------
@@ -104,13 +181,26 @@ Stream<SearchAggregateState> searchAllProviders(
   );
 
   if (query.isEmpty || providers.isEmpty) {
-    yield const SearchAggregateState(results: [], isLoading: false);
+    // totalProviderCount stays honest: 0 here with a real query is
+    // how the UI knows there was nothing to search with, as opposed
+    // to providers answering with no matches.
+    yield SearchAggregateState(
+      results: const [],
+      isLoading: false,
+      totalProviderCount: query.isEmpty ? providers.length : 0,
+    );
     return;
   }
 
-  yield const SearchAggregateState(results: [], isLoading: true);
+  yield SearchAggregateState(
+    results: const [],
+    isLoading: true,
+    totalProviderCount: providers.length,
+  );
 
   final results = <ProviderSearchResult>[];
+  var failedProviderCount = 0;
+  var offlineFailureCount = 0;
   final queryLower = query.toLowerCase();
   final queryParts = queryLower.split(' ').where((s) => s.isNotEmpty).toList();
 
@@ -181,6 +271,9 @@ Stream<SearchAggregateState> searchAllProviders(
       SearchAggregateState(
         results: List.from(results),
         isLoading: stillLoading,
+        failedProviderCount: failedProviderCount,
+        offlineFailureCount: offlineFailureCount,
+        totalProviderCount: providers.length,
       ),
     );
     pendingEmit = false;
@@ -309,8 +402,13 @@ Stream<SearchAggregateState> searchAllProviders(
             return;
           }
           if (e is DioException && e.type == DioExceptionType.cancel) return;
-          // Don't add error entries with empty results — they add state size
-          // with no user-visible benefit.
+          // No error *entries* in the results list (they would grow
+          // state for no visual benefit), but the failure itself is
+          // counted: without this, a dead network finished as an
+          // empty result set and the UI called it "No results
+          // found". The final forced emit carries the counts.
+          failedProviderCount++;
+          if (searchErrorLooksOffline(e)) offlineFailureCount++;
         } finally {
           activeJobs--;
           activeTokens.remove(token);

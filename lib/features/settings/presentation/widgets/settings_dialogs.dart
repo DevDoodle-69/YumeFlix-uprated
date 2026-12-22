@@ -1854,8 +1854,13 @@ class _OpenSubtitlesAuthDialogState
                 ),
                 icon: const Icon(Icons.open_in_new_rounded, size: 16),
                 label: Text(l10n.noAccountRegister),
+                // No compact density: theme geometry keeps this a
+                // centred 48 dp target like every other button.
                 style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
+                  ),
                   textStyle: const TextStyle(fontSize: 12),
                 ),
               ),
@@ -1904,7 +1909,11 @@ class _OpenSubtitlesAuthDialogState
                         ),
                   label: Text(l10n.testConnection),
                   style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 12,
+                    ),
+                    alignment: Alignment.center,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -2144,7 +2153,11 @@ class _SubDlAuthDialogState extends ConsumerState<_SubDlAuthDialog> {
                       : const Icon(Icons.download_rounded, size: 18),
                   label: Text(l10n.fetchMyApiKey),
                   style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 12,
+                    ),
+                    alignment: Alignment.center,
                     backgroundColor: theme.colorScheme.primary.withValues(
                       alpha: 0.8,
                     ),
@@ -2162,8 +2175,13 @@ class _SubDlAuthDialogState extends ConsumerState<_SubDlAuthDialog> {
                 ),
                 icon: const Icon(Icons.open_in_new_rounded, size: 16),
                 label: Text(l10n.noAccountRegister),
+                // No compact density: theme geometry keeps this a
+                // centred 48 dp target like every other button.
                 style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
+                  ),
                   textStyle: const TextStyle(fontSize: 12),
                 ),
               ),
@@ -2219,7 +2237,11 @@ class _SubDlAuthDialogState extends ConsumerState<_SubDlAuthDialog> {
                         ),
                   label: Text(l10n.testConnection),
                   style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 12,
+                    ),
+                    alignment: Alignment.center,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -2362,8 +2384,13 @@ class _SubSourceAuthDialogState extends ConsumerState<_SubSourceAuthDialog> {
                 ),
                 icon: const Icon(Icons.open_in_new_rounded, size: 16),
                 label: Text(l10n.getApiKeyFromProfile),
+                // No compact density: theme geometry keeps this a
+                // centred 48 dp target like every other button.
                 style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
+                  ),
                   textStyle: const TextStyle(fontSize: 12),
                 ),
               ),
@@ -2410,7 +2437,11 @@ class _SubSourceAuthDialogState extends ConsumerState<_SubSourceAuthDialog> {
                         ),
                   label: Text(l10n.testConnection),
                   style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 12,
+                    ),
+                    alignment: Alignment.center,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -2653,10 +2684,16 @@ class _TmdbApiKeyDialogState extends ConsumerState<_TmdbApiKeyDialog> {
                 Uri.parse('https://www.themoviedb.org/settings/api'),
                 mode: LaunchMode.externalApplication,
               ),
+              borderRadius: BorderRadius.circular(8),
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
+                // 48 dp-tall target; was ~24 (vertical 4).
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 14,
+                ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     const Icon(Icons.open_in_new_rounded, size: 16),
                     const SizedBox(width: 6),

@@ -323,7 +323,12 @@ class _AddonSourcesSheetState extends ConsumerState<AddonSourcesSheet> {
     final glass = GlassPalette.of(context);
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      margin: const EdgeInsets.fromLTRB(
+        kSourceSheetGutter,
+        0,
+        kSourceSheetGutter,
+        8,
+      ),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: glass.ink.withValues(alpha: 0.05),
@@ -338,6 +343,8 @@ class _AddonSourcesSheetState extends ConsumerState<AddonSourcesSheet> {
               Expanded(
                 child: Text(
                   'Add-on status · ${_result.statuses.length}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.labelMedium?.copyWith(
                     fontWeight: FontWeight.bold,
                     color: glass.ink,
@@ -358,6 +365,8 @@ class _AddonSourcesSheetState extends ConsumerState<AddonSourcesSheet> {
           ),
           Text(
             'Tried ids: ${widget.request.idCandidates.join(', ')}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
             style: theme.textTheme.labelSmall?.copyWith(
               color: cs.onSurfaceVariant,
             ),
@@ -395,6 +404,8 @@ class _AddonSourcesSheetState extends ConsumerState<AddonSourcesSheet> {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                               status.outcome == AddonQueryOutcome.links
                                   ? '${status.addonName} · ${status.linkCount} links'
                                   : '${status.addonName} · ${status.message ?? 'waiting…'}',
@@ -523,50 +534,57 @@ class _AddonSourcesSheetState extends ConsumerState<AddonSourcesSheet> {
               kSourceSheetGutter,
               4,
             ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _result.isLoading
-                        ? 'Asking add-ons… '
-                              '${_result.completedCount}/${_result.totalCount}'
-                        : '${_result.streams.length} links from '
-                              '${_result.respondedCount} add-on(s)',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: _result.isLoading
-                          ? cs.primary
-                          : cs.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                if (_result.isLoading)
-                  SizedBox(
-                    width: 80,
-                    child: LinearProgressIndicator(
-                      value: _result.totalCount == 0
-                          ? null
-                          : _result.completedCount / _result.totalCount,
-                      minHeight: 2.5,
-                      backgroundColor: glass.ink.withValues(alpha: 0.1),
-                      valueColor: AlwaysStoppedAnimation(cs.primary),
-                    ),
-                  )
-                else if (_result.statuses.isNotEmpty)
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      padding: EdgeInsets.zero,
-                      minimumSize: const Size(50, 26),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    onPressed: () =>
-                        setState(() => _showDetails = !_showDetails),
+            // Fixed height: loading progress and the Details button
+            // used to give this strip two different heights.
+            child: SizedBox(
+              height: 32,
+              child: Row(
+                children: [
+                  Expanded(
                     child: Text(
-                      _showDetails ? 'Hide' : 'Details',
-                      style: const TextStyle(fontSize: 12),
+                      _result.isLoading
+                          ? 'Asking add-ons… '
+                                '${_result.completedCount}/${_result.totalCount}'
+                          : '${_result.streams.length} links from '
+                                '${_result.respondedCount} add-on(s)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: _result.isLoading
+                            ? cs.primary
+                            : cs.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-              ],
+                  if (_result.isLoading)
+                    SizedBox(
+                      width: 80,
+                      child: LinearProgressIndicator(
+                        value: _result.totalCount == 0
+                            ? null
+                            : _result.completedCount / _result.totalCount,
+                        minHeight: 2.5,
+                        backgroundColor: glass.ink.withValues(alpha: 0.1),
+                        valueColor: AlwaysStoppedAnimation(cs.primary),
+                      ),
+                    )
+                  else if (_result.statuses.isNotEmpty)
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(56, 32),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () =>
+                          setState(() => _showDetails = !_showDetails),
+                      child: Text(
+                        _showDetails ? 'Hide' : 'Details',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
 
@@ -589,6 +607,8 @@ class _AddonSourcesSheetState extends ConsumerState<AddonSourcesSheet> {
                   Expanded(
                     child: Text(
                       _debridStatus!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: cs.primary,
                       ),

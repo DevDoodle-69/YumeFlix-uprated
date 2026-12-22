@@ -124,6 +124,9 @@ class DownloadLauncher {
                 padding: const EdgeInsets.all(16.0),
                 child: Text(
                   l10n.selectSource,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.titleLarge
                       ?.copyWith(fontWeight: FontWeight.bold),
                 ),
@@ -142,8 +145,18 @@ class DownloadLauncher {
 
                     return ListTile(
                       leading: const Icon(Icons.file_download_outlined),
-                      title: Text(label),
-                      subtitle: host.isNotEmpty ? Text(host) : null,
+                      title: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: host.isNotEmpty
+                          ? Text(
+                              host,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            )
+                          : null,
                       onTap: () {
                         Navigator.pop(ctx);
                         verifyAndDownload(context, stream, item, resolveUrl);
@@ -193,7 +206,7 @@ class DownloadLauncher {
                 children: [
                   const AppLoadingIndicator(),
                   const SizedBox(height: 16),
-                  Text(l10n.verifyingSourceSize),
+                  Text(l10n.verifyingSourceSize, textAlign: TextAlign.center),
                 ],
               ),
               actions: [
@@ -255,9 +268,17 @@ class DownloadLauncher {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(l10n.titleWithParam(item.title)),
+                Text(
+                  l10n.titleWithParam(item.title),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 const SizedBox(height: 8),
-                Text(l10n.sourceWithParam(stream.source)),
+                Text(
+                  l10n.sourceWithParam(stream.source),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 const SizedBox(height: 8),
                 Text(l10n.sizeWithParam(metadata.sizeString)),
                 const SizedBox(height: 16),

@@ -12,6 +12,7 @@ import '../../../../core/utils/image_utils.dart';
 import '../../../../core/theme/design_tokens.dart';
 import '../../../../core/utils/layout_constants.dart';
 import '../../../../shared/widgets/glass_card.dart';
+import '../../../../shared/focus/app_focus.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -310,12 +311,15 @@ class _ExploreCarouselState extends ConsumerState<ExploreCarousel>
                       duration: const Duration(milliseconds: 200),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(20),
-                        border: _isFocusHighlighted
-                            ? Border.all(
-                                color: Theme.of(context).colorScheme.primary,
-                                width: 2.5,
-                              )
-                            : null,
+                        // Always 2.5 dp (transparent unfocused) so the
+                        // slide does not inset/shift when focus arrives;
+                        // neutral ring like every other focus cue.
+                        border: Border.all(
+                          color: _isFocusHighlighted
+                              ? AppFocus.ringColor(context)
+                              : Colors.transparent,
+                          width: 2.5,
+                        ),
                       ),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(20),
@@ -335,12 +339,12 @@ class _ExploreCarouselState extends ConsumerState<ExploreCarousel>
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 200),
                     decoration: BoxDecoration(
-                      border: _isFocusHighlighted
-                          ? Border.all(
-                              color: Theme.of(context).colorScheme.primary,
-                              width: 2.5,
-                            )
-                          : null,
+                      border: Border.all(
+                        color: _isFocusHighlighted
+                            ? AppFocus.ringColor(context)
+                            : Colors.transparent,
+                        width: 2.5,
+                      ),
                     ),
                     child: SizedBox(
                       height: heroHeight,

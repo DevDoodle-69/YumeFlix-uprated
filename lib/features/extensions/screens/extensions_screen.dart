@@ -812,8 +812,11 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
               horizontal: LayoutConstants.spacingMd,
               vertical: LayoutConstants.spacingXs,
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: LayoutConstants.spacingSm,
+              runSpacing: 4,
               children: [
                 if (isRepoInstalling)
                   const Padding(
@@ -866,7 +869,6 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
                             }
                           },
                   ),
-                  const SizedBox(width: LayoutConstants.spacingSm),
                   TextButton.icon(
                     icon: const Icon(Icons.delete_outline),
                     style: TextButton.styleFrom(
@@ -1007,6 +1009,9 @@ class _PluginTileState extends ConsumerState<_PluginTile> {
 
     if (widget.isDebugSection) {
       final tile = ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+        horizontalTitleGap: 12,
+        minLeadingWidth: 44,
         leading: Container(
           padding: const EdgeInsets.all(LayoutConstants.spacingXs),
           decoration: BoxDecoration(
@@ -1064,6 +1069,17 @@ class _PluginTileState extends ConsumerState<_PluginTile> {
     );
 
     final tile = ListTile(
+      // Tighter than the ListTile defaults (16 padding, 16 title gap):
+      // at phone width the defaults plus a 44 dp leading tile and up
+      // to three trailing icon buttons left the title ~90 dp, so
+      // "MovieSubLK" rendered as "Movie…" with room to spare on
+      // screen. The Installed chip also moved out of the title row
+      // into the subtitle meta line below — it was eating ~90 dp of
+      // the title's width. Together the name gets the full row width
+      // minus leading/trailing, which fits it at 360 dp.
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+      horizontalTitleGap: 12,
+      minLeadingWidth: 44,
       leading: Container(
         width: 44,
         height: 44,
@@ -1090,24 +1106,24 @@ class _PluginTileState extends ConsumerState<_PluginTile> {
           size: 22,
         ),
       ),
-      title: Row(
-        children: [
-          Expanded(
-            child: Text(
-              widget.plugin.name,
-              style: Theme.of(context).textTheme.titleMedium
-                  ?.copyWith(fontWeight: FontWeight.w700),
-              overflow: TextOverflow.ellipsis,
-              maxLines: 1,
-            ),
-          ),
-          if (isInstalled) ...[
-            const SizedBox(width: 8),
-            GlassChip.accent(l10n.installed, icon: Icons.check_rounded),
-          ],
-        ],
+      title: Text(
+        widget.plugin.name,
+        style: Theme.of(context).textTheme.titleMedium
+            ?.copyWith(fontWeight: FontWeight.w700),
+        overflow: TextOverflow.ellipsis,
+        maxLines: 1,
       ),
-      subtitle: _buildSubtitle(context, isInstalled, installedPlugin),
+      subtitle: _buildSubtitle(
+        context,
+        isInstalled,
+        installedPlugin,
+        updateAvailable: isInstalled ? updateAvailable : null,
+        onUpdate: updateAvailable == null
+            ? null
+            : () => ref
+                  .read(extensionsControllerProvider.notifier)
+                  .updatePlugin(updateAvailable),
+      ),
       trailing: isInstalling
           ? const Padding(
               padding: EdgeInsets.all(12),
@@ -1123,22 +1139,6 @@ class _PluginTileState extends ConsumerState<_PluginTile> {
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (isInstalled && updateAvailable != null)
-                  IconButton(
-                    icon: Icon(
-                      Icons.system_update_alt_rounded,
-                      color: Theme.of(context).brightness == Brightness.dark
-                          ? YumeDesign.accentLight
-                          : Theme.of(context).colorScheme.primary,
-                    ),
-                    tooltip: l10n.updateTo(updateAvailable.version.toString()),
-                    onPressed: () {
-                      ref
-                          .read(extensionsControllerProvider.notifier)
-                          .updatePlugin(updateAvailable);
-                    },
-                  ),
-
                 if (isInstalled)
                   FutureBuilder<List<PluginSettingDefinition>>(
                     future: _settingsFor(installedPlugin),
@@ -1241,8 +1241,10 @@ class _PluginTileState extends ConsumerState<_PluginTile> {
   Widget _buildSubtitle(
     BuildContext context,
     bool isInstalled,
-    ExtensionPlugin? installedPlugin,
-  ) {
+    ExtensionPlugin? installedPlugin, {
+    ExtensionPlugin? updateAvailable,
+    VoidCallback? onUpdate,
+  }) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
@@ -1278,11 +1280,47 @@ class _PluginTileState extends ConsumerState<_PluginTile> {
             overflow: TextOverflow.ellipsis,
           ),
         const SizedBox(height: 2),
-        Text(
-          metaLine,
-          style: metaStyle,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+        // Wrap, not Row: chip + version + Update share the subtitle
+        // width and wrap to a second line at phone width instead of
+        // overflowing or squeezing the version text to nothing.
+        // Update lives here as a labelled, centred button rather
+        // than a third trailing icon button: three 48 dp trailing
+        // buttons reserved 144 dp before the title was measured,
+        // which is what truncated "MovieSubLK" to "Movie…".
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (isInstalled)
+              GlassChip.accent(
+                AppLocalizations.of(context)!.installed,
+                icon: Icons.check_rounded,
+              ),
+            Text(
+              metaLine,
+              style: metaStyle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            if (updateAvailable != null && onUpdate != null)
+              TextButton.icon(
+                onPressed: onUpdate,
+                icon: const Icon(Icons.system_update_alt_rounded, size: 16),
+                label: Text(AppLocalizations.of(context)!.updateNow),
+                style: TextButton.styleFrom(
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
+                  ),
+                  foregroundColor:
+                      Theme.of(context).brightness == Brightness.dark
+                      ? YumeDesign.accentLight
+                      : colorScheme.primary,
+                ),
+              ),
+          ],
         ),
         if (hasLanguages) ...[
           const SizedBox(height: 4),

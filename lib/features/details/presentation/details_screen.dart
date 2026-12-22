@@ -319,7 +319,9 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
               leading: Focus(
                 descendantsAreTraversable: false,
                 child: Padding(
-                  padding: const EdgeInsets.all(8),
+                  // 12 dp left, matching the bookmark's 12 dp right
+                  // gap; 7+42+7 fills the 56 dp bar exactly.
+                  padding: const EdgeInsets.fromLTRB(12, 7, 0, 7),
                   child: GlassIconButton(
                     onArtwork: true,
                     icon: Icons.arrow_back_rounded,
@@ -334,7 +336,7 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                   Focus(
                     descendantsAreTraversable: false,
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      padding: const EdgeInsets.symmetric(vertical: 7),
                       child: GlassIconButton(
                         onArtwork: true,
                         icon: isBookmarked
@@ -394,8 +396,10 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
             type: MaterialType.transparency,
             clipBehavior: Clip.antiAlias,
             borderRadius: YumeDesign.panelRadius,
-            child: SizedBox(
-              height: 112,
+            child: ConstrainedBox(
+              // Minimum, not fixed: at large text scales the fixed
+              // 112 clipped the action row.
+              constraints: const BoxConstraints(minHeight: 112),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
@@ -423,7 +427,11 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                         return OutlinedButton.icon(
                           onPressed: onPressed,
                           icon: Icon(icon, size: 21),
-                          label: Text(label),
+                          label: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                           style: style,
                         );
                       }
@@ -550,7 +558,8 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
         // (not GlassIconButton) so the theme's AppFocus ring applies;
         // the fill/border are the glass tokens.
         leading: Padding(
-          padding: const EdgeInsets.all(8),
+          // 12 dp left to match the bookmark's right gap.
+          padding: const EdgeInsets.fromLTRB(12, 8, 0, 8),
           child: IconButton(
             icon: const Icon(Icons.arrow_back_rounded),
             onPressed: _popOnce,

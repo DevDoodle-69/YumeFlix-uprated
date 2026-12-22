@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+
 import '../../../../shared/widgets/section_header.dart';
+
 import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../../../shared/widgets/desktop_scroll_wrapper.dart';
@@ -63,7 +65,7 @@ class _MovieProductionCompaniesState extends State<MovieProductionCompanies> {
                 itemCount: displayCount,
                 separatorBuilder: (_, _) => const SizedBox(width: 24),
                 itemBuilder: (context, index) => widget.isLoading
-                    ? _buildShimmerItem(context)
+                    ? _buildShimmerItem(context, isDesktop: true)
                     : _buildDesktopItem(context, index),
               ),
             ),
@@ -87,7 +89,7 @@ class _MovieProductionCompaniesState extends State<MovieProductionCompanies> {
               scrollDirection: Axis.horizontal,
               itemCount: displayCount,
               itemBuilder: (context, index) => widget.isLoading
-                  ? _buildShimmerItem(context)
+                  ? _buildShimmerItem(context, isDesktop: false)
                   : _buildMobileItem(context, index),
             ),
           ),
@@ -104,6 +106,9 @@ class _MovieProductionCompaniesState extends State<MovieProductionCompanies> {
 
     return Container(
       padding: const EdgeInsets.all(6),
+      // The rail is 50 tall and the logo 20: centre it instead of
+      // pinning it to the top edge.
+      alignment: Alignment.center,
       decoration: BoxDecoration(
         color: isDark ? Colors.white : Colors.black.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(8),
@@ -156,14 +161,18 @@ class _MovieProductionCompaniesState extends State<MovieProductionCompanies> {
           fontWeight: FontWeight.bold,
         ),
         textAlign: TextAlign.center,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
       ),
     );
   }
 
-  Widget _buildShimmerItem(BuildContext context) {
+  Widget _buildShimmerItem(BuildContext context, {required bool isDesktop}) {
     return Container(
       width: 100,
-      margin: const EdgeInsets.only(right: 16),
+      // Desktop spacing comes from the list separator (24); the old
+      // margin stacked on top of it for a 40 dp shimmer gap.
+      margin: isDesktop ? EdgeInsets.zero : const EdgeInsets.only(right: 16),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(8),

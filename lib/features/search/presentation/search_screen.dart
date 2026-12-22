@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/router/app_router.dart';
 import '../../../core/utils/layout_constants.dart';
 import '../../../core/utils/responsive_breakpoints.dart';
 import '../../../shared/widgets/no_results_state.dart';
@@ -11,6 +12,7 @@ import '../../../shared/widgets/shimmer_placeholder.dart';
 import 'search_history_provider.dart';
 import 'search_provider.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import 'widgets/search_failure_state.dart';
 import 'widgets/search_result_section.dart';
 import 'widgets/search_header_bar.dart';
 import 'widgets/search_suggestion_row.dart';
@@ -258,6 +260,19 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     if (mounted) setState(() => _isPanelOpen = false);
   }
 
+  /// Re-runs the current query after a failure. Setting the same
+  /// query text again would not rebuild the results stream, so the
+  /// provider is invalidated explicitly — Retry must actually hit
+  /// the providers again, not just repaint the failure.
+  void _retrySearch() {
+    final text = _controller.text.trim();
+    final query = text.isNotEmpty ? text : ref.read(searchQueryProvider);
+    if (query.isEmpty) return;
+    ref.read(searchQueryProvider.notifier).set(query);
+    ref.invalidate(searchResultsProvider);
+    if (mounted) setState(() => _isPanelOpen = false);
+  }
+
   void _fillSuggestion(String suggestion) {
     _controller.value = TextEditingValue(
       text: suggestion,
@@ -344,7 +359,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         titleSpacing: 16,
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.only(right: 16),
             child: PopupMenuButton<SearchFilter>(
               tooltip: 'Search scope',
               onSelected: (value) {
@@ -361,13 +376,23 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     children: [
                       const Icon(Icons.movie_rounded, size: 18),
                       const SizedBox(width: 12),
-                      const Expanded(child: Text('Non Livestreams')),
+                      const Expanded(
+                        child: Text(
+                          'Non Livestreams',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      // Reserve the check column on both rows so the
+                      // labels keep the same measure either way.
                       if (!isLive)
                         Icon(
                           Icons.check,
                           size: 18,
                           color: theme.colorScheme.primary,
-                        ),
+                        )
+                      else
+                        const SizedBox(width: 18),
                     ],
                   ),
                 ),
@@ -381,20 +406,29 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                         child: Center(child: LiveTvIndicator(isActive: true)),
                       ),
                       const SizedBox(width: 12),
-                      const Expanded(child: Text('Livestreams')),
+                      const Expanded(
+                        child: Text(
+                          'Livestreams',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                       if (isLive)
                         Icon(
                           Icons.check,
                           size: 18,
                           color: theme.colorScheme.primary,
-                        ),
+                        )
+                      else
+                        const SizedBox(width: 18),
                     ],
                   ),
                 ),
               ],
               child: Container(
-                width: 38,
-                height: 38,
+                // Matches the 42dp search field beside it.
+                width: 42,
+                height: 42,
                 decoration: BoxDecoration(
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.07),
                   shape: BoxShape.circle,
@@ -443,7 +477,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   suffix = IconButton(
                     icon: const Icon(Icons.clear, size: 18),
                     style: IconButton.styleFrom(
-                      minimumSize: const Size(32, 32),
+                      minimumSize: const Size(40, 40),
                       padding: EdgeInsets.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
@@ -599,6 +633,23 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         final allResults = state.results.expand((e) => e.results).toList();
 
         if (allResults.isEmpty && !state.isLoading) {
+          // A finished search with no results is only "no results"
+          // when providers actually answered. Failures (offline,
+          // provider errors, nothing installed to search) get their
+          // own state with Retry — never the no-results artwork.
+          final failureKind = searchFailureKindFor(state);
+          final query = ref.watch(searchQueryProvider);
+          if (failureKind != null && query.trim().isNotEmpty) {
+            return SearchFailureState(
+              kind: failureKind,
+              failedProviderCount: state.failedProviderCount,
+              totalProviderCount: state.totalProviderCount,
+              onRetry: _retrySearch,
+              onSetupExtensions: () =>
+                  const ExtensionsRoute().push<void>(context),
+              bottomPadding: CustomBottomNavBar.contentBottomPadding(context),
+            );
+          }
           return _buildEmptyState(context);
         } else if (allResults.isEmpty && state.isLoading) {
           // Skeleton in the results' own shape, never a bare spinner on a
@@ -633,35 +684,15 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       },
       loading: () => _buildResultsSkeleton(),
       // Short and honest, never the raw exception: the viewer gets what
-      // happened and a way back, not a stack trace.
-      error: (err, stack) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: GlassCard(
-            borderRadius: YumeDesign.panelRadius,
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.cloud_off_rounded,
-                  size: 36,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Search failed — try again in a moment.',
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: () => _submitSearch(_controller.text),
-                  child: Text(AppLocalizations.of(context)!.retry),
-                ),
-              ],
-            ),
-          ),
-        ),
+      // happened and a way back, not a stack trace. Offline-looking
+      // failures say so; Retry re-runs the query for real.
+      error: (err, stack) => SearchFailureState(
+        kind: searchErrorLooksOffline(err)
+            ? SearchFailureKind.offline
+            : SearchFailureKind.error,
+        onRetry: _retrySearch,
+        onSetupExtensions: () => const ExtensionsRoute().push<void>(context),
+        bottomPadding: CustomBottomNavBar.contentBottomPadding(context),
       ),
     );
   }
@@ -829,7 +860,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     if (query.isEmpty || isInputEmpty) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          // Centre above the floating dock, not under it.
+          padding: EdgeInsets.fromLTRB(
+            24,
+            24,
+            24,
+            CustomBottomNavBar.contentBottomPadding(context),
+          ),
           child: GlassCard(
             borderRadius: YumeDesign.panelRadius,
             padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
@@ -876,6 +913,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         ),
       );
     }
-    return const NoResultsState();
+    // Genuine zero results (providers answered, nothing matched).
+    // Padded so the artwork centres above the floating dock.
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: CustomBottomNavBar.contentBottomPadding(context),
+      ),
+      child: const NoResultsState(),
+    );
   }
 }

@@ -84,66 +84,94 @@ class DownloadProgressDialog extends ConsumerWidget {
                     color: Theme.of(context).colorScheme.primary,
                   ),
                   const SizedBox(width: 4),
-                  Text(
-                    "${data.downloadedSizeString} / ${data.totalSizeString}",
+                  Expanded(
+                    child: Text(
+                      "${data.downloadedSizeString} / ${data.totalSizeString}",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ],
               ),
               const SizedBox(height: 12),
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildInfoItem(
-                    context,
-                    Icons.speed_rounded,
-                    l10n.speed,
-                    data.speedString,
+                  Expanded(
+                    child: _buildInfoItem(
+                      context,
+                      Icons.speed_rounded,
+                      l10n.speed,
+                      data.speedString,
+                    ),
                   ),
-                  _buildInfoItem(
-                    context,
-                    Icons.timer_outlined,
-                    l10n.remaining,
-                    data.timeRemainingString,
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: _buildInfoItem(
+                      context,
+                      Icons.timer_outlined,
+                      l10n.remaining,
+                      data.timeRemainingString,
+                    ),
                   ),
                 ],
               ),
               const SizedBox(height: 24),
+              // Equal-width actions with centred labels.
               Row(
-                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   if (data.progress < 1.0) ...[
-                    TextButton(
-                      onPressed: () async {
-                        final service = ref.read(downloadServiceProvider);
-                        await service.cancelDownload(data.taskId, trackingUrl);
-                        if (context.mounted) Navigator.of(context).pop();
-                      },
-                      style: TextButton.styleFrom(
-                        foregroundColor: Theme.of(context).colorScheme.error,
+                    Expanded(
+                      child: TextButton(
+                        onPressed: () async {
+                          final service = ref.read(downloadServiceProvider);
+                          await service.cancelDownload(
+                            data.taskId,
+                            trackingUrl,
+                          );
+                          if (context.mounted) Navigator.of(context).pop();
+                        },
+                        style: TextButton.styleFrom(
+                          foregroundColor: Theme.of(context).colorScheme.error,
+                        ),
+                        child: Text(
+                          l10n.cancel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                      child: Text(l10n.cancel),
                     ),
                     const SizedBox(width: 8),
-                    TextButton(
-                      onPressed: () async {
-                        final service = ref.read(downloadServiceProvider);
-                        if (data.status == TaskStatus.paused) {
-                          await service.resumeDownload(data.taskId);
-                        } else {
-                          await service.pauseDownload(data.taskId);
-                        }
-                      },
-                      child: Text(
-                        data.status == TaskStatus.paused
-                            ? l10n.resume
-                            : l10n.pause,
+                    Expanded(
+                      child: TextButton(
+                        onPressed: () async {
+                          final service = ref.read(downloadServiceProvider);
+                          if (data.status == TaskStatus.paused) {
+                            await service.resumeDownload(data.taskId);
+                          } else {
+                            await service.pauseDownload(data.taskId);
+                          }
+                        },
+                        child: Text(
+                          data.status == TaskStatus.paused
+                              ? l10n.resume
+                              : l10n.pause,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
                   ],
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: Text(l10n.close),
+                  Expanded(
+                    child: TextButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: Text(
+                        l10n.close,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -167,10 +195,14 @@ class DownloadProgressDialog extends ConsumerWidget {
           children: [
             Icon(icon, size: 16, color: Theme.of(context).colorScheme.primary),
             const SizedBox(width: 4),
-            Text(
-              label,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
           ],
@@ -178,6 +210,8 @@ class DownloadProgressDialog extends ConsumerWidget {
         const SizedBox(height: 4),
         Text(
           value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: Theme.of(context).textTheme.bodyLarge
               ?.copyWith(fontWeight: FontWeight.w600),
         ),

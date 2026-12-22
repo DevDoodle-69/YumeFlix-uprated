@@ -447,7 +447,10 @@ class PlaybackLauncher {
                 child: Text(
                   AppLocalizations.of(context)!
                       .selectSourceForPlayer(playerName),
-                  style: Theme.of(context).textTheme.titleMedium
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleLarge
                       ?.copyWith(fontWeight: FontWeight.bold),
                 ),
               ),
@@ -465,8 +468,18 @@ class PlaybackLauncher {
 
                     return ListTile(
                       leading: const Icon(Icons.play_circle_outline),
-                      title: Text(label),
-                      subtitle: host.isNotEmpty ? Text(host) : null,
+                      title: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: host.isNotEmpty
+                          ? Text(
+                              host,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            )
+                          : null,
                       onTap: () {
                         Navigator.pop(ctx);
                         _launchStream(

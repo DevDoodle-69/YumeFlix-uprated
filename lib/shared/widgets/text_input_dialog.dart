@@ -175,22 +175,27 @@ class _TextInputDialogState extends State<TextInputDialog> {
 
     return AlertDialog(
       surfaceTintColor: Colors.transparent,
-      title: Text(widget.title),
+      title: Text(widget.title, maxLines: 2, overflow: TextOverflow.ellipsis),
       content: content,
       actions: [
         CustomButton(
           onPressed: () => Navigator.pop(context),
           child: Text(
             l10n.cancel,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
           ),
         ),
-        const SizedBox(width: 8),
         CustomButton(
           isPrimary: true,
           autofocus: !widget.autofocusField,
           onPressed: _confirm,
-          child: Text(widget.confirmLabel),
+          child: Text(
+            widget.confirmLabel,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
       ],
     );

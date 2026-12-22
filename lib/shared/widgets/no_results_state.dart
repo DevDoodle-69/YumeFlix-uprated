@@ -54,10 +54,17 @@ class NoResultsState extends StatelessWidget {
                   fit: BoxFit.contain,
                   cacheWidth: 512,
                   excludeFromSemantics: true,
-                  errorBuilder: (context, error, stackTrace) => Icon(
-                    Icons.search_off_rounded,
-                    size: math.min(72.0, imageWidth * 0.42),
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  // Same box as the artwork, icon centred in it: a bare
+                  // 72 dp icon collapsed the column height and the
+                  // whole empty state jumped up if the asset failed.
+                  errorBuilder: (context, error, stackTrace) => SizedBox(
+                    width: imageWidth,
+                    height: imageHeight,
+                    child: Icon(
+                      Icons.search_off_rounded,
+                      size: math.min(72.0, imageWidth * 0.42),
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ],

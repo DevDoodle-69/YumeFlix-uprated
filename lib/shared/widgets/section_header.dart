@@ -123,18 +123,23 @@ class _ViewAllPill extends StatelessWidget {
           fill: theme.colorScheme.onSurface.withValues(alpha: 0.08),
           fakeFill: YumeDesign.fakeGlassFill,
           borderColor: Colors.white.withValues(alpha: 0.16),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          // 40 dp tall pill: the old 8 dp vertical padding made a
+          // ~34 dp target, under every other header control.
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: foreground,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
+              Flexible(
+                fit: FlexFit.loose,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: foreground,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
               const SizedBox(width: 4),

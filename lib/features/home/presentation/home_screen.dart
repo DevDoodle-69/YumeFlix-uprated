@@ -12,6 +12,7 @@ import 'package:yumeflix/core/extensions/extension_manager.dart';
 import 'package:yumeflix/core/extensions/models/extension_plugin.dart';
 import 'package:yumeflix/core/providers/device_info_provider.dart';
 import 'package:yumeflix/core/router/app_router.dart';
+import 'package:yumeflix/core/theme/app_theme.dart';
 import 'package:yumeflix/core/theme/design_tokens.dart';
 import 'package:yumeflix/core/utils/image_utils.dart';
 import 'package:yumeflix/core/utils/layout_constants.dart';
@@ -21,6 +22,7 @@ import 'package:yumeflix/features/extensions/providers/extensions_controller.dar
 import 'package:yumeflix/features/explore/presentation/widgets/media_horizontal_list.dart';
 import 'package:yumeflix/features/home/presentation/widgets/continue_watching_section.dart';
 import 'package:yumeflix/features/home/presentation/widgets/dashboard_header_bar.dart';
+import 'package:yumeflix/features/home/presentation/widgets/home_empty_state.dart';
 import 'package:yumeflix/features/home/presentation/widgets/home_fan_trio.dart';
 import 'package:yumeflix/features/home/presentation/widgets/synced_progress_section.dart';
 import 'package:yumeflix/features/library/presentation/history_provider.dart';
@@ -73,7 +75,16 @@ class HomeScreen extends ConsumerStatefulWidget {
   /// Extensions actions.
   final VoidCallback? onFirstRunSetup;
 
-  const HomeScreen({super.key, this.onFirstRunSetup});
+  /// Wordmark colour hook for the theme layer.
+  ///
+  /// The wordmark widget lives here (phone overlay bar +
+  /// [DashboardHeaderBar]), but its legibility rules belong to the
+  /// theme work: when this is non-null it overrides the built-in
+  /// choice (white over hero artwork, theme colour over scrolled
+  /// content) in both bars. Null keeps the current behaviour.
+  final Color? wordmarkColor;
+
+  const HomeScreen({super.key, this.onFirstRunSetup, this.wordmarkColor});
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -152,6 +163,23 @@ class WordmarkScrollVisibility {
 @visibleForTesting
 bool homeTopBarOverHero(double offset, double heroHeight) =>
     offset < heroHeight - 96;
+
+/// Whether a successful home load has anything at all to render:
+/// any non-empty provider rail, or the local continue-watching /
+/// synced rows. A provider can answer successfully with an empty
+/// map (or only empty rails) — that used to render a scroll view
+/// containing nothing but padding, i.e. a silent blank home. The
+/// empty state is shown exactly when this is false, and never
+/// while loading (the skeleton owns that) or over real content.
+@visibleForTesting
+bool homeHasVisibleContent({
+  required Map<String, List<MultimediaItem>> data,
+  required bool hasContinueWatching,
+  required bool hasSyncedProgress,
+}) {
+  if (hasContinueWatching || hasSyncedProgress) return true;
+  return data.values.any((rail) => rail.isNotEmpty);
+}
 
 /// Lays a hero title out on word boundaries: at most two lines, the
 /// font auto-shrunk (down to [minFontSize]) until the longest single
@@ -354,6 +382,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               builder: (context, wordmarkVisible, _) => DashboardHeaderBar(
                 searchFocusNode: _searchFocusNode,
                 wordmarkVisible: wordmarkVisible,
+                wordmarkColor: widget.wordmarkColor,
                 onShowProviderSelector: () => _showProviderSelector(context),
                 onPrevious: hasHero
                     ? () => _heroKey.currentState?.previous()
@@ -402,14 +431,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               top: 0,
               left: 0,
               right: 0,
-              child: _buildPhoneTopBar(context, l10n),
+              child: _buildPhoneTopBar(
+                context,
+                l10n,
+                hasHeroContent: heroItems.isNotEmpty,
+              ),
             ),
           ],
         ),
       );
     }
 
-    return GlassQualityScope(quality: glassQuality, child: scaffold);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.systemOverlayStyleFor(Theme.of(context).brightness),
+      child: GlassQualityScope(quality: glassQuality, child: scaffold),
+    );
   }
 
   /// Phone top bar: NO background at all — no blur layer, no tint,
@@ -426,7 +462,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   /// slot while hidden — no jump, and the hidden wordmark is
   /// pointer- and semantics-transparent. The bar is an overlay, so
   /// content scrolls beneath the two glass controls only.
-  Widget _buildPhoneTopBar(BuildContext context, AppLocalizations l10n) {
+  Widget _buildPhoneTopBar(
+    BuildContext context,
+    AppLocalizations l10n, {
+    required bool hasHeroContent,
+  }) {
     final theme = Theme.of(context);
     final topInset = MediaQuery.paddingOf(context).top;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
@@ -472,35 +512,42 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               // scroll-up return stays readable on the light canvas.
               child: ValueListenableBuilder<bool>(
                 valueListenable: _topBarOverHero,
-                builder: (context, overHero, _) => AnimatedDefaultTextStyle(
-                  duration: reduceMotion
-                      ? Duration.zero
-                      : YumeDesign.durationMedium,
-                  curve: YumeDesign.curveEmphasized,
-                  style: TextStyle(
-                    fontSize: YumeDesign.brandSize,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.5,
-                    color: overHero
-                        ? Colors.white
-                        : theme.colorScheme.onSurface,
-                    height: 1.1,
-                    shadows: overHero
-                        ? const [
-                            Shadow(
-                              color: Colors.black54,
-                              blurRadius: 8,
-                              offset: Offset(0, 1),
-                            ),
-                          ]
-                        : const [],
-                  ),
-                  child: Text(
-                    l10n.appTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
+                builder: (context, scrollOverHero, _) {
+                  // No hero artwork (empty/offline home) means the
+                  // wordmark sits on plain canvas: never white there.
+                  final overHero = scrollOverHero && hasHeroContent;
+                  return AnimatedDefaultTextStyle(
+                    duration: reduceMotion
+                        ? Duration.zero
+                        : YumeDesign.durationMedium,
+                    curve: YumeDesign.curveEmphasized,
+                    style: TextStyle(
+                      fontSize: YumeDesign.brandSize,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.5,
+                      color:
+                          widget.wordmarkColor ??
+                          (overHero
+                              ? Colors.white
+                              : theme.colorScheme.onSurface),
+                      height: 1.1,
+                      shadows: overHero
+                          ? const [
+                              Shadow(
+                                color: Colors.black54,
+                                blurRadius: 8,
+                                offset: Offset(0, 1),
+                              ),
+                            ]
+                          : const [],
+                    ),
+                    child: Text(
+                      l10n.appTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  );
+                },
               ),
             ),
           ),
@@ -532,8 +579,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               fakeFill: YumeDesign.fakeGlassFillStrong,
               borderColor: Colors.white.withValues(alpha: 0.22),
               child: const SizedBox(
-                width: 42,
-                height: 42,
+                width: 44,
+                height: 44,
                 child: Icon(
                   Icons.search_rounded,
                   size: 20,
@@ -549,68 +596,97 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
   }
 
-  /// Glass provider pill: extension icon + active provider name.
+  /// Glass provider pill: extension icon + active provider name +
+  /// chevron. This is a provider *selector*, not a quality badge —
+  /// "4K HD" on the user's phone is literally that provider's name
+  /// (see `preferred4kHdProviderId`), so with MovieSubLK active the
+  /// pill correctly reads "MovieSubLK". The chevron, tooltip and
+  /// semantics label make the selector affordance explicit so the
+  /// name does not read as a broken badge. Tap opens the provider
+  /// picker; CardsWrapper keeps it D-pad focusable.
   Widget _buildProviderPill(BuildContext context, AppLocalizations l10n) {
     return Consumer(
       builder: (context, ref, _) {
         final activeProvider = ref.watch(activeProviderProvider);
         final isDebug = activeProvider?.isDebug ?? false;
-        return CardsWrapper(
-          scaleFactor: 1.02,
-          onTap: () => _showProviderSelector(context),
-          borderRadius: YumeDesign.pillRadius,
-          child: GlassSurface(
-            borderRadius: YumeDesign.pillRadius,
-            sigma: YumeDesign.glassSigmaSmall,
-            shadow: false,
-            fill: Colors.black.withValues(alpha: 0.32),
-            fakeFill: YumeDesign.fakeGlassFillStrong,
-            borderColor: Colors.white.withValues(alpha: 0.22),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.extension_rounded,
-                  color: Colors.white,
-                  size: 17,
+        return Tooltip(
+          message: l10n.selectProvider,
+          child: Semantics(
+            button: true,
+            label:
+                '${l10n.selectProvider}: ${activeProvider?.name ?? l10n.none}',
+            child: CardsWrapper(
+              scaleFactor: 1.02,
+              onTap: () => _showProviderSelector(context),
+              borderRadius: YumeDesign.pillRadius,
+              child: GlassSurface(
+                borderRadius: YumeDesign.pillRadius,
+                sigma: YumeDesign.glassSigmaSmall,
+                shadow: false,
+                fill: Colors.black.withValues(alpha: 0.32),
+                fakeFill: YumeDesign.fakeGlassFillStrong,
+                borderColor: Colors.white.withValues(alpha: 0.22),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 13,
                 ),
-                const SizedBox(width: 7),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 130),
-                  child: Text(
-                    activeProvider?.name ?? l10n.none,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.extension_rounded,
                       color: Colors.white,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
+                      size: 17,
                     ),
-                  ),
-                ),
-                if (isDebug) ...[
-                  const SizedBox(width: 7),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: YumeDesign.textMuted,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      l10n.debug,
-                      style: const TextStyle(
-                        fontSize: 9,
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
+                    const SizedBox(width: 7),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: MediaQuery.sizeOf(context).width < 360
+                            ? 96
+                            : 130,
+                      ),
+                      child: Text(
+                        activeProvider?.name ?? l10n.none,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          height: 1.15,
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ],
+                    if (isDebug) ...[
+                      const SizedBox(width: 7),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: YumeDesign.textMuted,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          l10n.debug,
+                          style: const TextStyle(
+                            fontSize: 9,
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(width: 4),
+                    const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: Colors.white,
+                      size: 18,
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         );
@@ -701,10 +777,39 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       return _buildLoadingSkeleton(context, isWidescreen: isWidescreen);
     }
 
-    if (ref.watch(activeProviderProvider) == null) {
+    final activeProvider = ref.watch(activeProviderProvider);
+    if (activeProvider == null) {
       return Padding(
         padding: EdgeInsets.only(top: topClearance),
         child: _buildNoProviderState(context, l10n, isWidescreen: isWidescreen),
+      );
+    }
+
+    // A provider that answered with no rows (empty map / only empty
+    // rails) and no local rows to fall back on: show the empty
+    // state with Retry + Set up extensions instead of the silent
+    // blank scroll view this used to fall through to. Loading
+    // keeps the skeleton; real content never sees this.
+    if (state is HomeSuccess &&
+        !homeHasVisibleContent(
+          data: state.data,
+          hasContinueWatching: watchHistoryEnabled && history.isNotEmpty,
+          hasSyncedProgress:
+              syncedProgressAsync.asData?.value.isNotEmpty == true,
+        )) {
+      return Padding(
+        padding: EdgeInsets.only(top: topClearance),
+        child: HomeEmptyState(
+          kind: HomeEmptyKind.empty,
+          providerName: activeProvider.name,
+          onRetry: () => ref.read(homeDataProvider.notifier).fetch(),
+          onSetupExtensions: () => const ExtensionsRoute().push<void>(context),
+          bottomPadding: _homeBottomPadding(
+            context,
+            isWidescreen: isWidescreen,
+          ),
+          autofocusRetry: isWidescreen,
+        ),
       );
     }
 
@@ -719,11 +824,34 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       ),
       HomeOffline() => Padding(
         padding: EdgeInsets.only(top: topClearance),
-        child: _buildErrorState(context, l10n.noInternetError),
+        child: HomeEmptyState(
+          kind: HomeEmptyKind.offline,
+          providerName: activeProvider.name,
+          onRetry: () => ref.read(homeDataProvider.notifier).fetch(),
+          onSetupExtensions: () => const ExtensionsRoute().push<void>(context),
+          onGoToDownloads: () => const LibraryRoute().push<void>(context),
+          bottomPadding: _homeBottomPadding(
+            context,
+            isWidescreen: isWidescreen,
+          ),
+          autofocusRetry: isWidescreen,
+        ),
       ),
       HomeError(:final message) => Padding(
         padding: EdgeInsets.only(top: topClearance),
-        child: _buildErrorState(context, message),
+        child: HomeEmptyState(
+          kind: HomeEmptyKind.error,
+          providerName: activeProvider.name,
+          errorDetails: message,
+          onRetry: () => ref.read(homeDataProvider.notifier).fetch(),
+          onSetupExtensions: () => const ExtensionsRoute().push<void>(context),
+          onGoToDownloads: () => const LibraryRoute().push<void>(context),
+          bottomPadding: _homeBottomPadding(
+            context,
+            isWidescreen: isWidescreen,
+          ),
+          autofocusRetry: isWidescreen,
+        ),
       ),
       HomeSuccess(:final data) => _withGradientEdgeHint(
         RefreshIndicator(
@@ -928,145 +1056,83 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     bool isWidescreen = false,
   }) {
     final theme = Theme.of(context);
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const _FannedGlassPlaceholders(),
-            const SizedBox(height: 28),
-            Text(
-              l10n.selectProviderToStart,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.headlineMedium,
-            ),
-            const SizedBox(height: 10),
-            Text(
-              isWidescreen ? l10n.selectProvider : l10n.tapExtensionIcon,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium,
-            ),
-            const SizedBox(height: 24),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              alignment: WrapAlignment.center,
-              children: [
-                FilledButton.icon(
-                  autofocus: isWidescreen,
-                  onPressed: () => _showProviderSelector(context),
-                  icon: const Icon(Icons.extension_rounded),
-                  label: Text(l10n.selectProvider),
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 14,
-                    ),
-                    shape: const RoundedRectangleBorder(
-                      borderRadius: YumeDesign.pillRadius,
-                    ),
+    // Centred above the floating dock (dock clearance as bottom
+    // padding), so Select Provider / Set up extensions can never
+    // sit under the dock and have their taps eaten by it.
+    return HomeCenteredScrollView(
+      bottomPadding: _homeBottomPadding(context, isWidescreen: isWidescreen),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const _FannedGlassPlaceholders(),
+          const SizedBox(height: 28),
+          Text(
+            l10n.selectProviderToStart,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.headlineMedium,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            isWidescreen ? l10n.selectProvider : l10n.tapExtensionIcon,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 24),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            alignment: WrapAlignment.center,
+            children: [
+              FilledButton.icon(
+                key: const ValueKey('home-no-provider-select'),
+                autofocus: isWidescreen,
+                onPressed: () => _showProviderSelector(context),
+                icon: const Icon(Icons.extension_rounded, size: 18),
+                // Button.icon already flexes the label; ellipsis
+                // here is what truncates a long translation.
+                label: Text(
+                  l10n.selectProvider,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                ),
+                style: FilledButton.styleFrom(
+                  alignment: Alignment.center,
+                  minimumSize: const Size(0, 48),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 14,
+                  ),
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: YumeDesign.pillRadius,
                   ),
                 ),
-                OutlinedButton.icon(
-                  onPressed: () => const ExtensionsRoute().push<void>(context),
-                  icon: const Icon(Icons.extension_rounded),
-                  label: Text(l10n.extensionSetupAction),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 14,
-                    ),
-                    shape: const RoundedRectangleBorder(
-                      borderRadius: YumeDesign.pillRadius,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildErrorState(BuildContext context, String error) {
-    final l10n = AppLocalizations.of(context)!;
-    final bool isOffline = error == l10n.noInternetError;
-
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              isOffline ? Icons.wifi_off_rounded : Icons.cloud_off_rounded,
-              size: 80,
-              color: Theme.of(context).colorScheme.error,
-            ),
-            const SizedBox(height: 24),
-            Text(
-              isOffline ? l10n.noInternetConnection : l10n.siteNotReachable,
-              style: Theme.of(context).textTheme.headlineSmall
-                  ?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              isOffline
-                  ? l10n.checkConnectionOrDownloads
-                  : l10n.tryVpnOrConnection,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
-            ),
-            if (!isOffline) ...[
-              const SizedBox(height: 24),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
+              OutlinedButton.icon(
+                key: const ValueKey('home-no-provider-setup-extensions'),
+                onPressed: () => const ExtensionsRoute().push<void>(context),
+                icon: const Icon(Icons.extension_rounded, size: 18),
+                label: Text(
+                  l10n.extensionSetupAction,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
                 ),
-                child: SelectableText(
-                  l10n.errorDetails(error),
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                style: OutlinedButton.styleFrom(
+                  alignment: Alignment.center,
+                  minimumSize: const Size(0, 48),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 14,
+                  ),
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: YumeDesign.pillRadius,
                   ),
                 ),
               ),
             ],
-            const SizedBox(height: 32),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              alignment: WrapAlignment.center,
-              children: [
-                FilledButton.icon(
-                  onPressed: () => ref.invalidate(homeDataProvider),
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: Text(l10n.retry),
-                ),
-                ElevatedButton.icon(
-                  onPressed: () => const LibraryRoute().push<void>(context),
-                  icon: const Icon(Icons.download_for_offline_rounded),
-                  label: Text(l10n.goToDownloads),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Theme.of(context)
-                        .colorScheme
-                        .secondaryContainer,
-                    foregroundColor: Theme.of(context)
-                        .colorScheme
-                        .onSecondaryContainer,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1109,7 +1175,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             ),
             FilledButton.icon(
               icon: const Icon(Icons.extension, size: 18),
-              label: Text(l10n.goToExtensions),
+              label: Text(
+                l10n.goToExtensions,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+              ),
+              style: FilledButton.styleFrom(
+                alignment: Alignment.center,
+                minimumSize: const Size(0, 44),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 12,
+                ),
+              ),
               onPressed: () {
                 Navigator.pop(context);
                 const ExtensionsRoute().push<void>(context);
@@ -1870,8 +1949,11 @@ class _HomeHeroState extends State<_HomeHero>
             // Animated dots, bottom-left under the badges (poster).
             if (widget.items.length > 1)
               Positioned(
-                left: inset,
-                bottom: 14,
+                // Hit padding grew (3/6 -> 6/14) for a usable touch
+                // target; the offsets shrink by the same amounts so
+                // the dots themselves do not move.
+                left: inset - 3,
+                bottom: 6,
                 child: Row(
                   children: [
                     for (var i = 0; i < widget.items.length; i++)
@@ -1880,8 +1962,8 @@ class _HomeHeroState extends State<_HomeHero>
                         onTap: () => _goTo(i),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 3,
-                            vertical: 6,
+                            horizontal: 6,
+                            vertical: 14,
                           ),
                           child: AnimatedContainer(
                             // Same clock/curve as the slide crossfade:
@@ -2388,10 +2470,11 @@ class _ProviderSelectorDialogState extends State<_ProviderSelectorDialog> {
                     child: Row(
                       children: [
                         FilterChip(
-                          visualDensity: VisualDensity.compact,
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                          label: Text(l10n.all),
+                          label: Text(
+                            l10n.all,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                           selected: currentFilter == null,
                           onSelected: (_) => ref
                               .read(homeFilterProvider.notifier)
@@ -2404,10 +2487,11 @@ class _ProviderSelectorDialogState extends State<_ProviderSelectorDialog> {
                               return Padding(
                                 padding: const EdgeInsets.only(right: 8),
                                 child: FilterChip(
-                                  visualDensity: VisualDensity.compact,
-                                  materialTapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                  label: Text(_getLocalizedType(type, l10n)),
+                                  label: Text(
+                                    _getLocalizedType(type, l10n),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                   selected: currentFilter == type,
                                   onSelected: (_) => ref
                                       .read(homeFilterProvider.notifier)
@@ -2540,6 +2624,7 @@ class _ProviderSelectorDialogState extends State<_ProviderSelectorDialog> {
                                     Flexible(
                                       child: Text(
                                         p.name,
+                                        maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                     ),

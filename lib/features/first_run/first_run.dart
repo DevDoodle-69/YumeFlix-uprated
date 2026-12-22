@@ -3,6 +3,14 @@
 /// repository downloads automatically behind a live-progress glass popup,
 /// replacing the old install tutorial.
 ///
+/// The default repository is addressed by its direct manifest URL
+/// (`DefaultRepository.directUrl`); the legacy `cutt.ly` short link is
+/// never fetched. Offline, state exposes
+/// `FirstRunRepositoryStatus.unreachable` + `bundledReady` so the popup
+/// renders "built-in ready, repository not reached" instead of a false
+/// "1 of 1 · 100% ready", and the default repository is still seeded in
+/// Settings > Repositories for manual retry.
+///
 /// Integration (coordinator, in home):
 /// 1. Post-frame: `unawaited(ref.read(firstRunSetupProvider.notifier)
 ///    .checkAndStart())` — never blocks the first frame.

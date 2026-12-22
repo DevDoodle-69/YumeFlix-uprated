@@ -15,6 +15,7 @@ import 'addons_screen.dart' show AddonPosterCard;
 import '../../../shared/widgets/glass_card.dart';
 import '../../../shared/widgets/section_header.dart';
 import '../../../shared/widgets/shimmer_placeholder.dart';
+import '../../../shared/widgets/custom_bottom_nav.dart';
 
 /// Full, paginated view of one add-on catalog.
 ///
@@ -178,10 +179,12 @@ class _AddonCatalogScreenState extends ConsumerState<AddonCatalogScreen> {
               height: 46,
               child: ListView(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                // Vertical padding centres the ~32 dp chips in the
+                // 46 dp rail (top-only padding left them high).
+                padding: const EdgeInsets.fromLTRB(12, 7, 12, 7),
                 children: [
                   Padding(
-                    padding: const EdgeInsets.only(right: 8, top: 6),
+                    padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
                       label: const Text('All'),
                       selected: _genre == null,
@@ -190,9 +193,13 @@ class _AddonCatalogScreenState extends ConsumerState<AddonCatalogScreen> {
                   ),
                   for (final genre in genres)
                     Padding(
-                      padding: const EdgeInsets.only(right: 8, top: 6),
+                      padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
-                        label: Text(genre),
+                        label: Text(
+                          genre,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                         selected: _genre == genre,
                         onSelected: (_) => unawaited(_applyGenre(genre)),
                       ),
@@ -203,7 +210,12 @@ class _AddonCatalogScreenState extends ConsumerState<AddonCatalogScreen> {
           Expanded(
             child: _items.isEmpty && _loading
                 ? GridView.builder(
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
+                    padding: EdgeInsets.fromLTRB(
+                      12,
+                      12,
+                      12,
+                      CustomBottomNavBar.contentBottomPadding(context),
+                    ),
                     gridDelegate:
                         const SliverGridDelegateWithMaxCrossAxisExtent(
                           maxCrossAxisExtent: 140,
@@ -247,7 +259,12 @@ class _AddonCatalogScreenState extends ConsumerState<AddonCatalogScreen> {
                   )
                 : GridView.builder(
                     controller: _scrollController,
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
+                    padding: EdgeInsets.fromLTRB(
+                      12,
+                      12,
+                      12,
+                      CustomBottomNavBar.contentBottomPadding(context),
+                    ),
                     gridDelegate:
                         const SliverGridDelegateWithMaxCrossAxisExtent(
                           maxCrossAxisExtent: 140,

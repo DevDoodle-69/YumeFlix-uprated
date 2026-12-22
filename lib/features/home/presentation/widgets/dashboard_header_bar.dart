@@ -36,6 +36,10 @@ class DashboardHeaderBar extends ConsumerWidget {
   /// because the wordmark itself is not a focus stop.
   final bool wordmarkVisible;
 
+  /// Wordmark colour hook for the theme layer (see
+  /// `HomeScreen.wordmarkColor`). Null keeps the theme colour.
+  final Color? wordmarkColor;
+
   /// Called when the user taps the left arrow (hero previous).
   final VoidCallback? onPrevious;
 
@@ -47,6 +51,7 @@ class DashboardHeaderBar extends ConsumerWidget {
     required this.searchFocusNode,
     required this.onShowProviderSelector,
     this.wordmarkVisible = true,
+    this.wordmarkColor,
     this.onPrevious,
     this.onNext,
   });
@@ -94,7 +99,7 @@ class DashboardHeaderBar extends ConsumerWidget {
                       fontSize: YumeDesign.brandSizeLarge,
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.5,
-                      color: theme.colorScheme.onSurface,
+                      color: wordmarkColor ?? theme.colorScheme.onSurface,
                       height: 1.1,
                       shadows: const [
                         Shadow(
@@ -114,6 +119,7 @@ class DashboardHeaderBar extends ConsumerWidget {
           // Hero prev / next — glass circles.
           GlassIconButton(
             icon: Icons.arrow_back_ios_new_rounded,
+            size: 44,
             tooltip: 'Previous',
             enabled: hasCarousel,
             onTap: onPrevious,
@@ -121,6 +127,7 @@ class DashboardHeaderBar extends ConsumerWidget {
           const SizedBox(width: 8),
           GlassIconButton(
             icon: Icons.arrow_forward_ios_rounded,
+            size: 44,
             tooltip: 'Next',
             enabled: hasCarousel,
             onTap: onNext,
@@ -156,7 +163,7 @@ class DashboardHeaderBar extends ConsumerWidget {
                     borderColor: Colors.white.withValues(alpha: 0.16),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 18,
-                      vertical: 12,
+                      vertical: 13,
                     ),
                     child: Row(
                       children: [
@@ -189,12 +196,16 @@ class DashboardHeaderBar extends ConsumerWidget {
           // Refresh — glass circle.
           GlassIconButton(
             icon: Icons.refresh_rounded,
+            size: 44,
             tooltip: l10n.retry,
             onTap: () => ref.read(homeDataProvider.notifier).fetch(),
           ),
           const SizedBox(width: 10),
 
           // Provider / extensions pill — glass, poster top-right.
+          // A selector showing the active provider's name (which
+          // may literally be "4K HD"), not a quality badge; the
+          // chevron + tooltip/semantics say so.
           Tooltip(
             message: l10n.selectProvider,
             child: Semantics(
@@ -214,7 +225,7 @@ class DashboardHeaderBar extends ConsumerWidget {
                   borderColor: Colors.white.withValues(alpha: 0.16),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
-                    vertical: 11,
+                    vertical: 13,
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -235,8 +246,15 @@ class DashboardHeaderBar extends ConsumerWidget {
                             color: theme.colorScheme.onSurface,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
+                            height: 1.15,
                           ),
                         ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        color: theme.colorScheme.onSurface,
+                        size: 18,
                       ),
                     ],
                   ),

@@ -335,8 +335,8 @@ class _ProviderSearchSectionState extends ConsumerState<ProviderSearchSection> {
                                           const SizedBox(height: 4),
                                           Container(
                                             padding: const EdgeInsets.symmetric(
-                                              horizontal: 6,
-                                              vertical: 2,
+                                              horizontal: 7,
+                                              vertical: 3,
                                             ),
                                             decoration: BoxDecoration(
                                               color: Theme.of(context)
@@ -388,10 +388,16 @@ class _ProviderSearchSectionState extends ConsumerState<ProviderSearchSection> {
             ),
           ),
         ),
-        error: (err, _) => Padding(
+        // Same rail height and centring as the empty/loading states:
+        // a bare padded line collapsed the section and the page
+        // jumped when the error arrived.
+        error: (err, _) => Container(
+          height: ProviderSearchSection.railHeight,
+          alignment: Alignment.center,
           padding: const EdgeInsets.all(LayoutConstants.spacingMd),
           child: Text(
             AppLocalizations.of(context)!.errorPrefix(err.toString()),
+            textAlign: TextAlign.center,
           ),
         ),
       );
@@ -436,8 +442,9 @@ class _HeaderArrowButton extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Container(
-        width: 28,
-        height: 28,
+        // 36 dp target (was 28); icon centred by alignment below.
+        width: 36,
+        height: 36,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: theme.colorScheme.surfaceContainerHighest.withValues(
@@ -445,7 +452,7 @@ class _HeaderArrowButton extends StatelessWidget {
           ),
           borderRadius: BorderRadius.circular(8),
         ),
-        child: Icon(icon, size: 12, color: theme.colorScheme.onSurface),
+        child: Icon(icon, size: 14, color: theme.colorScheme.onSurface),
       ),
     );
   }

@@ -93,6 +93,7 @@ class _SettingsLabels extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Flexible(
               child: Text(
@@ -355,6 +356,7 @@ class _SettingsTileState extends State<SettingsTile> {
                     vertical: 13,
                   ),
                   child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       _SettingsIconChip(widget.icon),
                       const SizedBox(width: 12),
@@ -496,11 +498,13 @@ class SettingsSegmentedPills<T> extends StatelessWidget {
     final colors = theme.colorScheme;
     final selectedIndex = options.indexWhere((o) => o.value == selected);
     // Grow with text scaling (capped) so large-text labels are not
-    // clipped by the fixed track height; 48 dp at default scale.
+    // clipped by the fixed track height. 56 dp at default scale:
+    // 3 dp track padding + 1 dp track border top/bottom leaves
+    // each segment a full 48 dp touch height (it was 40).
     final textScale = MediaQuery.textScalerOf(context).scale(1);
     return Container(
-      height: (48 * textScale.clamp(1.0, 1.35)).toDouble(),
-      padding: const EdgeInsets.all(4),
+      height: (56 * textScale.clamp(1.0, 1.35)).toDouble(),
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: dark
             ? Colors.white.withValues(alpha: 0.05)
@@ -595,7 +599,9 @@ class _SegmentState<T> extends State<_Segment<T>> {
       },
       child: AnimatedContainer(
         duration: AppFocus.duration,
-        decoration: BoxDecoration(
+        // Foreground, so the ring paints over the segment edge
+        // instead of insetting the InkWell below 48 dp.
+        foregroundDecoration: BoxDecoration(
           borderRadius: YumeDesign.pillRadius,
           border: Border.all(
             color: showFocus ? AppFocus.ringColor(context) : Colors.transparent,
@@ -614,37 +620,50 @@ class _SegmentState<T> extends State<_Segment<T>> {
               hoverColor: colors.onSurface.withValues(alpha: 0.06),
               onTap: widget.onTap,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
                 // The Semantics node above already carries the label.
+                // Centre the icon+label group as one unit: a plain
+                // Row with a Flexible label stretches to the full
+                // segment width and left-aligns the group, so short
+                // labels ("Dark") sat off-centre. Min-size row inside
+                // a Center, label loose-flex so long labels still
+                // ellipsise instead of overflowing.
                 child: ExcludeSemantics(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        widget.option.icon,
-                        size: 15,
-                        color: selected
-                            ? (widget.dark
-                                  ? YumeDesign.accentLight
-                                  : colors.onPrimaryContainer)
-                            : colors.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          widget.option.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: selected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: foreground,
+                  child: Center(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Icon(
+                          widget.option.icon,
+                          size: 16,
+                          color: selected
+                              ? (widget.dark
+                                    ? YumeDesign.accentLight
+                                    : colors.onPrimaryContainer)
+                              : colors.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          fit: FlexFit.loose,
+                          child: Text(
+                            widget.option.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13,
+                              height: 1.1,
+                              fontWeight: selected
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: foreground,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

@@ -187,7 +187,12 @@ class _BookmarksTabState extends ConsumerState<BookmarksTab>
         itemCount: 12,
         itemBuilder: (_, _) => ShimmerPlaceholder(),
       ),
-      LibraryError(message: final msg) => Center(child: Text(msg)),
+      LibraryError(message: final msg) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(msg, textAlign: TextAlign.center),
+        ),
+      ),
       LibraryEmpty() => _buildEmpty(context),
       LibrarySuccess(items: final items) => GridView.builder(
         padding: EdgeInsets.fromLTRB(
@@ -209,6 +214,9 @@ class _BookmarksTabState extends ConsumerState<BookmarksTab>
             index: index,
             child: MultimediaCard(
               key: ValueKey(item.url),
+              // Fill the grid cell: the rail-default width (130/200)
+              // left cards hugging the left edge of wider cells.
+              width: double.infinity,
               // Keyed by URL, not by index: the index is what moves when a
               // bookmark is added or removed while the viewer is away.
               focusNode: _focusReturn.nodeFor(item.url),

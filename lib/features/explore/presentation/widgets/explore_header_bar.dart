@@ -118,12 +118,17 @@ class ExploreHeaderBar extends ConsumerWidget {
                     children: [
                       iconWidget,
                       const SizedBox(width: 8),
-                      Text(
-                        labelText,
-                        style: TextStyle(
-                          color: textColor,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                      Flexible(
+                        fit: FlexFit.loose,
+                        child: Text(
+                          labelText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: textColor,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],
@@ -152,7 +157,8 @@ class ExploreHeaderBar extends ConsumerWidget {
               },
               borderRadius: YumeDesign.pillRadius,
               child: Container(
-                height: 38,
+                // Same 42 dp height as the glass icon buttons.
+                height: 42,
                 constraints: const BoxConstraints(maxWidth: 500),
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 decoration: BoxDecoration(
@@ -178,6 +184,8 @@ class ExploreHeaderBar extends ConsumerWidget {
                     Expanded(
                       child: Text(
                         '${l10n.search}...',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 13,
                           color: theme.colorScheme.onSurfaceVariant,

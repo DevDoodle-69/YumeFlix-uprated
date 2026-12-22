@@ -57,15 +57,19 @@ class DownloadManagementDialog extends HookConsumerWidget {
 
     return AlertDialog(
       surfaceTintColor: Colors.transparent,
-      title: Text(title),
+      title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
       content: Text(l10n.videoAlreadyDownloadedPrompt),
       actions: [
         CustomButton(
           isPrimary: false,
           onPressed: () => Navigator.pop(context),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Text(l10n.cancel),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            child: Text(
+              l10n.cancel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
         ),
         CustomButton(
@@ -73,7 +77,7 @@ class DownloadManagementDialog extends HookConsumerWidget {
           isOutlined: true,
           onPressed: () => _showDeleteConfirmation(context, ref, matchingItem),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -83,7 +87,15 @@ class DownloadManagementDialog extends HookConsumerWidget {
                   size: 20,
                 ),
                 const SizedBox(width: 8),
-                Text(l10n.delete, style: const TextStyle(color: Colors.red)),
+                Flexible(
+                  fit: FlexFit.loose,
+                  child: Text(
+                    l10n.delete,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.red),
+                  ),
+                ),
               ],
             ),
           ),
@@ -95,13 +107,20 @@ class DownloadManagementDialog extends HookConsumerWidget {
             _playLocalFile(context, ref, currentItem);
           },
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Icon(Icons.play_arrow_rounded, size: 20),
                 const SizedBox(width: 8),
-                Text(l10n.playNow),
+                Flexible(
+                  fit: FlexFit.loose,
+                  child: Text(
+                    l10n.playNow,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ],
             ),
           ),
@@ -127,7 +146,7 @@ class DownloadManagementDialog extends HookConsumerWidget {
             isPrimary: false,
             onPressed: () => Navigator.pop(context, false),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
               child: Text(l10n.no),
             ),
           ),
@@ -136,7 +155,7 @@ class DownloadManagementDialog extends HookConsumerWidget {
             backgroundColor: Colors.red,
             onPressed: () => Navigator.pop(context, true),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
               child: Text(
                 l10n.yesDelete,
                 style: const TextStyle(color: Colors.white),
