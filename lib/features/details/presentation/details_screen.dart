@@ -321,6 +321,7 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                 child: Padding(
                   padding: const EdgeInsets.all(8),
                   child: GlassIconButton(
+                    onArtwork: true,
                     icon: Icons.arrow_back_rounded,
                     tooltip: MaterialLocalizations.of(context)
                         .backButtonTooltip,
@@ -335,6 +336,7 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       child: GlassIconButton(
+                        onArtwork: true,
                         icon: isBookmarked
                             ? Icons.bookmark_rounded
                             : Icons.bookmark_border_rounded,

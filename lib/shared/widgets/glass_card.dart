@@ -349,6 +349,13 @@ class GlassIconButton extends StatefulWidget {
 
   final GlassQuality? quality;
 
+  /// True when the button floats over artwork (details backdrop)
+  /// rather than over the scaffold: the glass goes dark and the icon
+  /// white in *both* themes. Without this, light theme rendered a
+  /// dark icon on a near-transparent white fill over a dark backdrop
+  /// (and on fake glass, a dark icon on the dark fake fill).
+  final bool onArtwork;
+
   const GlassIconButton({
     super.key,
     required this.icon,
@@ -358,6 +365,7 @@ class GlassIconButton extends StatefulWidget {
     this.size = 40,
     this.enabled = true,
     this.quality,
+    this.onArtwork = false,
   });
 
   @override
@@ -382,6 +390,8 @@ class _GlassIconButtonState extends State<GlassIconButton> {
       quality: quality,
       fill: highlighted
           ? theme.colorScheme.primary.withValues(alpha: 0.85)
+          : widget.onArtwork
+          ? Colors.black.withValues(alpha: 0.32)
           : theme.colorScheme.onSurface.withValues(alpha: 0.10),
       fakeFill: highlighted
           ? theme.colorScheme.primary.withValues(alpha: 0.9)
@@ -400,6 +410,8 @@ class _GlassIconButtonState extends State<GlassIconButton> {
           size: 19,
           color: highlighted
               ? theme.colorScheme.onPrimary
+              : widget.onArtwork
+              ? Colors.white
               : theme.colorScheme.onSurface,
         ),
       ),

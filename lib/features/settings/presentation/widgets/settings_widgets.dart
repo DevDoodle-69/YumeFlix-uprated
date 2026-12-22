@@ -495,8 +495,11 @@ class SettingsSegmentedPills<T> extends StatelessWidget {
     final dark = theme.brightness == Brightness.dark;
     final colors = theme.colorScheme;
     final selectedIndex = options.indexWhere((o) => o.value == selected);
+    // Grow with text scaling (capped) so large-text labels are not
+    // clipped by the fixed track height; 48 dp at default scale.
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
     return Container(
-      height: 48,
+      height: (48 * textScale.clamp(1.0, 1.35)).toDouble(),
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: dark

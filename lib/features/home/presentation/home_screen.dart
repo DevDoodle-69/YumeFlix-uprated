@@ -141,6 +141,18 @@ class WordmarkScrollVisibility {
   }
 }
 
+/// Whether the phone top bar still sits over hero artwork at scroll
+/// [offset] (hero [heroHeight] tall). The bar's wordmark is white
+/// over artwork in both themes and theme-coloured over scrolled
+/// content — in light theme the old always-onSurface wordmark was
+/// dark text over a dark poster, and a fixed white one would vanish
+/// over the light canvas when it returns on scroll-up. The 96 dp
+/// margin is the top bar's own height plus breathing room, so the
+/// colour flips as the artwork leaves from under the bar.
+@visibleForTesting
+bool homeTopBarOverHero(double offset, double heroHeight) =>
+    offset < heroHeight - 96;
+
 /// Lays a hero title out on word boundaries: at most two lines, the
 /// font auto-shrunk (down to [minFontSize]) until the longest single
 /// word fits [maxWidth] and the whole title fits two lines.
@@ -234,6 +246,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   final ScrollController _scrollController = ScrollController();
   final WordmarkScrollVisibility _wordmarkLogic = WordmarkScrollVisibility();
   final ValueNotifier<bool> _wordmarkVisible = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> _topBarOverHero = ValueNotifier<bool>(true);
   final ValueNotifier<bool> _showBottomFade = ValueNotifier(false);
   final FocusNode _searchFocusNode = FocusNode();
   final GlobalKey<_HomeHeroState> _heroKey = GlobalKey<_HomeHeroState>();
@@ -268,6 +281,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (visible != _wordmarkVisible.value) {
       _wordmarkVisible.value = visible;
     }
+    final overHero = homeTopBarOverHero(
+      currentScroll,
+      _heroHeight(MediaQuery.sizeOf(context), isLarge: false),
+    );
+    if (overHero != _topBarOverHero.value) {
+      _topBarOverHero.value = overHero;
+    }
   }
 
   @override
@@ -275,6 +295,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _wordmarkVisible.dispose();
+    _topBarOverHero.dispose();
     _showBottomFade.dispose();
     _searchFocusNode.dispose();
     super.dispose();
@@ -445,23 +466,40 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   ),
                 );
               },
-              child: Text(
-                l10n.appTitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: YumeDesign.brandSize,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.5,
-                  color: theme.colorScheme.onSurface,
-                  height: 1.1,
-                  shadows: const [
-                    Shadow(
-                      color: Colors.black54,
-                      blurRadius: 8,
-                      offset: Offset(0, 1),
-                    ),
-                  ],
+              // White over hero artwork in both themes (light theme's
+              // onSurface is near-black — illegible on a poster);
+              // theme colour once scrolled over content, so the
+              // scroll-up return stays readable on the light canvas.
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _topBarOverHero,
+                builder: (context, overHero, _) => AnimatedDefaultTextStyle(
+                  duration: reduceMotion
+                      ? Duration.zero
+                      : YumeDesign.durationMedium,
+                  curve: YumeDesign.curveEmphasized,
+                  style: TextStyle(
+                    fontSize: YumeDesign.brandSize,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.5,
+                    color: overHero
+                        ? Colors.white
+                        : theme.colorScheme.onSurface,
+                    height: 1.1,
+                    shadows: overHero
+                        ? const [
+                            Shadow(
+                              color: Colors.black54,
+                              blurRadius: 8,
+                              offset: Offset(0, 1),
+                            ),
+                          ]
+                        : const [],
+                  ),
+                  child: Text(
+                    l10n.appTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
             ),
@@ -485,20 +523,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               borderRadius: YumeDesign.pillRadius,
               sigma: YumeDesign.glassSigmaSmall,
               shadow: false,
-              // Denser than the old 12% white: with no bar backdrop
-              // behind it, the pill itself carries legibility, and
-              // section text scrolling underneath must not read
-              // through it.
-              fill: Colors.white.withValues(alpha: 0.18),
+              // Dark glass in both themes: the pill floats over
+              // artwork first and scrolled content second, and a
+              // white fill + theme icon washed out on bright art in
+              // light theme. Section text scrolling underneath must
+              // not read through it either.
+              fill: Colors.black.withValues(alpha: 0.32),
               fakeFill: YumeDesign.fakeGlassFillStrong,
               borderColor: Colors.white.withValues(alpha: 0.22),
-              child: SizedBox(
+              child: const SizedBox(
                 width: 42,
                 height: 42,
                 child: Icon(
                   Icons.search_rounded,
                   size: 20,
-                  color: theme.colorScheme.onSurface,
+                  color: Colors.white,
                 ),
               ),
             ),
@@ -512,7 +551,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   /// Glass provider pill: extension icon + active provider name.
   Widget _buildProviderPill(BuildContext context, AppLocalizations l10n) {
-    final theme = Theme.of(context);
     return Consumer(
       builder: (context, ref, _) {
         final activeProvider = ref.watch(activeProviderProvider);
@@ -525,16 +563,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             borderRadius: YumeDesign.pillRadius,
             sigma: YumeDesign.glassSigmaSmall,
             shadow: false,
-            fill: Colors.white.withValues(alpha: 0.18),
+            fill: Colors.black.withValues(alpha: 0.32),
             fakeFill: YumeDesign.fakeGlassFillStrong,
             borderColor: Colors.white.withValues(alpha: 0.22),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
+                const Icon(
                   Icons.extension_rounded,
-                  color: theme.colorScheme.onSurface,
+                  color: Colors.white,
                   size: 17,
                 ),
                 const SizedBox(width: 7),
@@ -544,8 +582,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     activeProvider?.name ?? l10n.none,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: theme.colorScheme.onSurface,
+                    style: const TextStyle(
+                      color: Colors.white,
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                     ),
@@ -792,7 +830,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 delegate: SliverChildBuilderDelegate(
                   (context, index) {
                     final filteredEntries = data.entries
-                        .where((e) => e.key != 'Trending')
+                        .where((e) => e.key != 'Trending' && e.value.isNotEmpty)
                         .toList();
                     if (index >= filteredEntries.length) return null;
                     final entry = filteredEntries[index];
@@ -813,7 +851,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     );
                   },
                   childCount: data.entries
-                      .where((e) => e.key != 'Trending')
+                      .where((e) => e.key != 'Trending' && e.value.isNotEmpty)
                       .length,
                 ),
               ),
@@ -1717,6 +1755,37 @@ class _HomeHeroState extends State<_HomeHero>
                         canvas,
                       ],
                       stops: const [0.40, 0.58, 0.74, 0.85, 0.91, 0.94, 1.0],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+            // Title legibility shade: a neutral black gradient
+            // peaking behind the title/badges and fading out before
+            // the bottom edge, so the white title reads in light
+            // theme too (where the melt below fades to a light
+            // canvas and washed the title out) without leaving a
+            // dark band above the first section. In dark theme it
+            // just deepens the existing melt.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: height * 0.52,
+              child: const IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.transparent,
+                        Color(0x59000000),
+                        Color(0x40000000),
+                        Colors.transparent,
+                      ],
+                      stops: [0.0, 0.55, 0.86, 1.0],
                     ),
                   ),
                 ),
