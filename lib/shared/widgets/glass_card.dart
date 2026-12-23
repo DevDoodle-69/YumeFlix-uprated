@@ -40,6 +40,17 @@ bool isDisplayableRating(double? rating) =>
 bool isDisplayableRatingText(String? rating) =>
     isDisplayableRating(double.tryParse(rating?.trim() ?? ''));
 
+/// Standard saturation colour matrix (luma weights 0.2126/0.7152/0.0722).
+List<double> _saturationMatrix(double s) {
+  const r = 0.2126, g = 0.7152, b = 0.0722;
+  return [
+    r + (1 - r) * s, g - g * s, b - b * s, 0, 0, //
+    r - r * s, g + (1 - g) * s, b - b * s, 0, 0, //
+    r - r * s, g - g * s, b + (1 - b) * s, 0, 0, //
+    0, 0, 0, 1, 0,
+  ];
+}
+
 enum GlassQuality {
   /// BackdropFilter blur at a static sigma.
   real,
@@ -93,6 +104,12 @@ class GlassSurface extends StatelessWidget {
   final bool shadow;
   final GlassQuality? quality;
 
+  /// Backdrop colour saturation multiplier for real glass (1 = none).
+  /// A slight boost is what makes frosted glass read as glass rather
+  /// than grey fog: colours behind stay alive through the blur.
+  /// Ignored on fake glass (no backdrop to saturate).
+  final double saturation;
+
   /// A 1 dp specular highlight along the top edge, fading out toward
   /// the corners — the "liquid glass" catch-light. Used by the
   /// floating bottom dock; off everywhere else.
@@ -111,6 +128,7 @@ class GlassSurface extends StatelessWidget {
     this.shadow = true,
     this.quality,
     this.topHighlight = false,
+    this.saturation = 1.0,
   });
 
   @override
@@ -166,10 +184,16 @@ class GlassSurface extends StatelessWidget {
     }
     // Clip first, then blur: the filter only ever touches this
     // surface's own small rect, never the screen behind it at large.
+    final blur = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma);
     return ClipRRect(
       borderRadius: borderRadius,
       child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+        filter: saturation == 1.0
+            ? blur
+            : ui.ImageFilter.compose(
+                outer: ui.ColorFilter.matrix(_saturationMatrix(saturation)),
+                inner: blur,
+              ),
         child: content,
       ),
     );

@@ -121,9 +121,13 @@ void main() {
   });
 
   group('dock opacity', () {
-    test('text cannot read through the dock', () {
-      expect(CustomBottomNavBar.fillAlphaDark, greaterThanOrEqualTo(0.9));
-      expect(CustomBottomNavBar.fakeFillAlphaDark, greaterThanOrEqualTo(0.95));
+    // 3.2.1: translucent tint paired with a strong dock-only blur
+    // (sigma 22) — text behind is illegible shapes, glass is back.
+    // Fake glass has no blur, so it stays dense.
+    test('translucent tint, strong blur, dense fake glass', () {
+      expect(CustomBottomNavBar.fillAlphaDark, inInclusiveRange(0.65, 0.80));
+      expect(CustomBottomNavBar.glassSigma, greaterThanOrEqualTo(18));
+      expect(CustomBottomNavBar.fakeFillAlphaDark, greaterThanOrEqualTo(0.92));
     });
   });
 

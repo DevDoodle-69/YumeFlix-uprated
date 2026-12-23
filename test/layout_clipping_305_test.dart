@@ -212,7 +212,9 @@ void main() {
   });
 
   group('issue 6: dock opacity + error clearance', () {
-    testWidgets('dock surface is dense glass in both themes', (tester) async {
+    testWidgets('dock surface is translucent glass in both themes', (
+      tester,
+    ) async {
       for (final brightness in Brightness.values) {
         await tester.pumpWidget(
           _app(
@@ -232,11 +234,14 @@ void main() {
             matching: find.byType(GlassSurface),
           ),
         );
-        expect(surface.fill!.a, greaterThanOrEqualTo(0.80));
-        expect(surface.fakeFill!.a, greaterThanOrEqualTo(0.93));
+        // 3.2.1 glass: translucent real fill, dense fake fill,
+        // strong dock-only blur keeps behind-text unreadable.
+        expect(surface.fill!.a, inInclusiveRange(0.65, 0.85));
+        expect(surface.fakeFill!.a, greaterThanOrEqualTo(0.92));
+        expect(surface.sigma, greaterThanOrEqualTo(18));
       }
-      expect(CustomBottomNavBar.fillAlphaDark, greaterThanOrEqualTo(0.80));
-      expect(CustomBottomNavBar.fillAlphaLight, greaterThanOrEqualTo(0.90));
+      expect(CustomBottomNavBar.fillAlphaDark, inInclusiveRange(0.65, 0.80));
+      expect(CustomBottomNavBar.fillAlphaLight, inInclusiveRange(0.65, 0.85));
     });
 
     testWidgets('long error text is capped, buttons stay clear', (

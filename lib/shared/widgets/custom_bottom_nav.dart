@@ -15,9 +15,10 @@ import 'glass_card.dart';
 /// (translucent fill + hairline + shadow, no saveLayer) on TV /
 /// low-end via [GlassQualityScope] — the shell installs the scope
 /// from the device profile, so this bar no longer defaults to real
-/// blur on a low-end phone. Dense canvas tint (see
-/// [CustomBottomNavBar.fillAlphaDark]) so text scrolling underneath
-/// is not readable through the glass, a
+/// blur on a low-end phone. Translucent canvas tint over a strong
+/// dock-only blur (see [CustomBottomNavBar.fillAlphaDark] /
+/// [CustomBottomNavBar.glassSigma]) so content scrolling underneath
+/// shows as soft blurred colour shapes, never readable text, a
 /// 1 dp specular highlight along the top edge, and a soft black
 /// shadow. The active tab is a sliding pill that morphs (spring
 /// travel + a brief stretch) between destinations while the icon
@@ -53,17 +54,30 @@ class CustomBottomNavBar extends StatelessWidget {
   /// Horizontal margin between the dock and the screen edges.
   static const double horizontalMargin = 16;
 
-  /// Dock surface opacity. The old 0.46 dark / 0.62 light real-glass
-  /// tint let error, Settings and Extensions text stay readable
-  /// *through* the dock while it scrolled underneath — blur alone
-  /// does not hide 15 dp body text. These keep the glass read
-  /// (blur + hairline + top highlight, no glow) while making the
-  /// surface effectively opaque to text. Fake glass has no blur to
-  /// soften what is behind it, so it sits denser still.
-  static const double fillAlphaDark = 0.97;
-  static const double fillAlphaLight = 0.98;
-  static const double fakeFillAlphaDark = 0.99;
-  static const double fakeFillAlphaLight = 1.0;
+  /// Dock surface opacity (3.2.1, user asked for a little
+  /// transparency + blur glass). History: 0.46/0.62 at sigma 12 let
+  /// Settings/Extensions text read *through* the dock, so it was
+  /// raised to a near-opaque 0.97/0.98 — which killed the glass.
+  /// The fix is pairing, not opacity alone: a translucent tint
+  /// (~0.72) over a much stronger dock-only blur ([glassSigma] 22,
+  /// vs the app-wide 12) plus a saturation lift. At sigma 22, 15 dp
+  /// body text behind the dock is illegible shapes; posters show as
+  /// soft colour. Fake glass has no blur to hide text, so it stays
+  /// dense — only a hint of translucency there.
+  static const double fillAlphaDark = 0.72;
+  static const double fillAlphaLight = 0.76;
+  static const double fakeFillAlphaDark = 0.94;
+  static const double fakeFillAlphaLight = 0.96;
+
+  /// Dock-only backdrop blur. Stronger than [YumeDesign.glassSigma]
+  /// because the dock floats over scrolling text: this is what
+  /// makes the translucent tint safe. Small clipped area, static,
+  /// capable phones only (fake glass never pays it).
+  static const double glassSigma = 22;
+
+  /// Backdrop saturation lift so blurred artwork stays alive
+  /// through the tint instead of greying out.
+  static const double glassSaturation = 1.35;
 
   /// The dock's offset from the screen bottom, respecting the system
   /// gesture inset. Call this with a context *above* the shell's
@@ -152,12 +166,12 @@ class CustomBottomNavBar extends StatelessWidget {
             child: GlassSurface(
               borderRadius: BorderRadius.circular(dockHeight / 2),
               topHighlight: true,
-              sigma: YumeDesign.glassSigma,
-              // Liquid glass: a dense canvas tint over the blur.
-              // Still glass (blur + hairline + highlight), but dense
-              // enough that text scrolling underneath is not readable
-              // through it — see [fillAlphaDark]. Fake glass (no blur
-              // to soften it) needs a denser fill still.
+              sigma: glassSigma,
+              saturation: glassSaturation,
+              // Liquid glass: translucent canvas tint over a strong
+              // blur — content behind shows as soft colour shapes,
+              // never readable text (see [fillAlphaDark]). Fake
+              // glass (no blur to soften it) needs a denser fill.
               fill: isDark
                   ? YumeDesign.background.withValues(alpha: fillAlphaDark)
                   : colorScheme.surface.withValues(alpha: fillAlphaLight),
@@ -295,7 +309,10 @@ class _NavTabCellState extends State<_NavTabCell> {
           : widget.destination.icon,
       color: widget.isSelected
           ? (isDark ? YumeDesign.accentLight : colorScheme.primary)
-          : colorScheme.onSurfaceVariant,
+          // Stronger than onSurfaceVariant: the dock is translucent
+          // now, so unselected icons sit over blurred artwork and
+          // need the extra contrast to stay perfectly readable.
+          : colorScheme.onSurface.withValues(alpha: 0.78),
       size: 24,
     );
 
