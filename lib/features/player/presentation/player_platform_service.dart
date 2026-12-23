@@ -360,7 +360,9 @@ class PlayerPlatformService {
         .then((_) async {
           if (request != _orientationRequest) return;
           try {
-            await _setPreferredOrientations(orientations);
+            await _setPreferredOrientations(orientations).timeout(
+              const Duration(milliseconds: 600),
+            );
             if (isRestore) {
               _restoreDelivered = true;
               _restoreFailed = false;
@@ -409,9 +411,12 @@ class PlayerPlatformService {
   /// `setPreferredOrientations`. The form factor can also have changed
   /// underneath us since the pin.
   ///
-  void restoreOrientation(PlayerFormFactor form) {
-    if (_restoreDelivered) return;
-    if (_released && !_restoreFailed) return;
+  void restoreOrientation(PlayerFormFactor form, {bool force = false}) {
+    // Force re-issues even after a delivered restore: 3.1.1 device video
+    // showed details stuck landscape after a delivered-looking restore, so
+    // leave/dispose re-assert portrait rather than trusting one channel call.
+    if (_restoreDelivered && !force) return;
+    if (_released && !_restoreFailed && !force) return;
     _released = true;
     _restoreFailed = false;
     if (!_landscapeRequested && _pinnedOrientation == null) return;
@@ -553,5 +558,25 @@ class PlayerOrientationController {
   /// Teardown: the second chance for the restore issued by [onBack], and
   /// the only restore when the route leaves without Back (a route
   /// replacement, or the system removing the route).
-  void dispose(PlayerFormFactor form) => _platform.restoreOrientation(form);
+  void dispose(PlayerFormFactor form) =>
+      _platform.restoreOrientation(form, force: true);
+}
+
+/// Re-asserts portrait on phones from a non-player screen (details/shell).
+///
+/// Belt-and-braces for the 3.1.1 stuck-landscape details: whatever the
+/// player restore did or did not deliver, a phone-sized screen that is not
+/// the player must never sit sideways. No-op on tablet/TV/desktop widths.
+void assertPhonePortrait(BuildContext context) {
+  final size = MediaQuery.sizeOf(context);
+  if (size.shortestSide >= 600) return;
+  if (defaultTargetPlatform != TargetPlatform.android &&
+      defaultTargetPlatform != TargetPlatform.iOS) {
+    return;
+  }
+  unawaited(
+    SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.portraitUp,
+    ]).catchError((Object _) {}),
+  );
 }

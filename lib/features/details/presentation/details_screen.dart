@@ -1,6 +1,7 @@
 import '../../../shared/widgets/artwork_image.dart';
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/router/app_router.dart';
@@ -20,6 +21,7 @@ import '../../library/presentation/library_provider.dart';
 import '../../library/presentation/library_state.dart';
 
 import '../../player/domain/back_navigation.dart';
+import '../../player/presentation/player_platform_service.dart';
 import '../../player/domain/stream_resolver.dart' show friendlyStreamDetail;
 import 'details_controller.dart';
 import 'playback_launcher.dart';
@@ -80,9 +82,9 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
     if (navigator.canPop()) {
       navigator.pop();
     } else {
-      // Deep-linked straight here: Back leaves the app, as it would have
-      // without the PopScope. (context.pop() throws in this state.)
-      SystemNavigator.pop();
+      // Never exit the app from details (3.1.1: back after player landed
+      // on launcher). Root/deep-linked details goes home instead.
+      context.go('/home');
     }
   }
 
@@ -133,6 +135,9 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) assertPhonePortrait(context);
+    });
     // Pre-warm playback once details land: resolve sources and probe the
     // top hosts in the background so Play skips the plugin round trip.
     // Best-effort and single-flight in the launcher; never blocks the UI.

@@ -566,7 +566,7 @@ void main() {
       );
       expect(
         (list.padding! as EdgeInsets).bottom,
-        150 + 32, // contentBottomPadding: injected padding + breathing room
+        greaterThanOrEqualTo(150 + 32), // 3.1.2: dock reserve guaranteed
       );
       expect(CustomBottomNavBar.height, 62);
 

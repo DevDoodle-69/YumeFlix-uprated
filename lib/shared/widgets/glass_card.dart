@@ -302,8 +302,12 @@ class GlassChip extends StatelessWidget {
     if (icon == Icons.star_rounded && !isDisplayableRatingText(label)) {
       return const SizedBox.shrink();
     }
-    final tint = accent ?? Colors.white;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Pale sage (accentLight) text on cream was invisible in light theme
+    // (MOVIE pill); use the deeper accent there.
+    final tint = accent == null
+        ? Colors.white
+        : (isDark ? accent! : YumeDesign.accent);
     return GlassSurface(
       borderRadius: YumeDesign.pillRadius,
       sigma: YumeDesign.glassSigmaSmall,

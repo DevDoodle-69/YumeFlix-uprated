@@ -3512,6 +3512,10 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         // dispose releases the native player regardless.
       }
     }
+    // Restore portrait BEFORE the pop now that pause/stop quiesced the
+    // decoder (3.1.2): post-frame-only restore left details stuck
+    // landscape on device. Post-frame below re-asserts with force.
+    _orientation.onBack(_form);
     if (!mounted) return;
     final navigator = Navigator.of(context);
     // The player is normally pushed over something. If it is not - a deep link
@@ -3529,7 +3533,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // its surface are gone; dispose re-issues if this is missed. The
     // service makes the restore terminal either way.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _orientation.onBack(_form);
+      _platform.restoreOrientation(_form, force: true);
     });
   }
 

@@ -85,8 +85,18 @@ class CustomBottomNavBar extends StatelessWidget {
   /// (TV/widescreen) it degrades to the system inset plus breathing
   /// room. Other screens can adopt this instead of hard-coding a
   /// number that drifts from the dock's real size.
-  static double contentBottomPadding(BuildContext context) =>
-      MediaQuery.paddingOf(context).bottom + 32;
+  static double contentBottomPadding(BuildContext context) {
+    final padding = MediaQuery.paddingOf(context).bottom;
+    // Inside the shell padding already includes the dock reserve; outside
+    // it (or where injection was missed) it is only the system inset and
+    // last rows slid under the floating dock. Reserve the dock height on
+    // phone widths either way.
+    final phone = MediaQuery.sizeOf(context).shortestSide < 600;
+    final base = phone
+        ? math.max(padding, reservedHeightFor(context))
+        : padding;
+    return base + 32;
+  }
 
   @override
   Widget build(BuildContext context) {

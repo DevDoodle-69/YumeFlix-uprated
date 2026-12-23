@@ -2,7 +2,7 @@ import '../../../shared/widgets/artwork_image.dart';
 
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/models/tmdb_details.dart';
@@ -28,6 +28,7 @@ import 'widgets/movie_production_companies.dart';
 import 'widgets/movie_seasons_list.dart';
 import 'widgets/episode_picker_sheet.dart';
 import '../../player/domain/back_navigation.dart';
+import '../../player/presentation/player_platform_service.dart';
 import '../../sources/presentation/plugin_sources_sheet.dart';
 import '../../../../shared/widgets/thumbnail_error_placeholder.dart';
 import '../../../../shared/widgets/shimmer_placeholder.dart';
@@ -69,7 +70,9 @@ class _TmdbMovieDetailsScreenState
     if (navigator.canPop()) {
       navigator.pop();
     } else {
-      SystemNavigator.pop();
+      // Never exit the app from details (3.1.1: back after player landed
+      // on launcher). Root/deep-linked details goes home instead.
+      context.go('/home');
     }
   }
 
@@ -153,6 +156,9 @@ class _TmdbMovieDetailsScreenState
 
   @override
   Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) assertPhonePortrait(context);
+    });
     final params = MovieDetailsParams(
       widget.movieId,
       widget.mediaType,
