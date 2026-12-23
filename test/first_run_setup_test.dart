@@ -587,6 +587,39 @@ void main() {
       expect(container.read(firstRunSetupProvider).shouldShow, isFalse);
     });
 
+    testWidgets(
+      'finished before first frame still auto-dismisses',
+      (tester) async {
+        final initial = FirstRunSetupState(
+          phase: FirstRunPhase.finished,
+          shouldShow: true,
+          items: [_item('Alpha').copyWith(status: FirstRunItemStatus.done)],
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              firstRunSetupProvider.overrideWith(
+                () => FirstRunSetupController(
+                  initialState: initial,
+                  skipRefresh: true,
+                ),
+              ),
+            ],
+            child: const MaterialApp(
+              home: Scaffold(body: Center(child: FirstRunSetupSheet())),
+            ),
+          ),
+        );
+        await tester.pump();
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(FirstRunSetupSheet)),
+        );
+        expect(container.read(firstRunSetupProvider).shouldShow, isTrue);
+        await tester.pump(const Duration(milliseconds: 2700));
+        expect(container.read(firstRunSetupProvider).shouldShow, isFalse);
+      },
+    );
+
     testWidgets('overlay renders nothing when setup should not show', (
       tester,
     ) async {

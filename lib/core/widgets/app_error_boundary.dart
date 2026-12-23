@@ -211,18 +211,23 @@ class AppErrorView extends StatelessWidget {
             color: colors.onSurface,
           ),
         ),
-        const SizedBox(height: 8),
-        Text(
-          describeErrorForDisplay(details),
-          textAlign: TextAlign.center,
-          maxLines: showDiagnostics ? 12 : 4,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 12,
-            height: 1.3,
-            color: colors.onSurfaceVariant,
+        // Release shows the friendly line only: raw exception text such
+        // as "Bad state: Too many elements" once reached users over the
+        // home hero. Diagnostics stay available in debug builds.
+        if (showDiagnostics) ...<Widget>[
+          const SizedBox(height: 8),
+          Text(
+            describeErrorForDisplay(details),
+            textAlign: TextAlign.center,
+            maxLines: 12,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.3,
+              color: colors.onSurfaceVariant,
+            ),
           ),
-        ),
+        ],
         if (showDiagnostics) ...<Widget>[
           const SizedBox(height: 8),
           Text(

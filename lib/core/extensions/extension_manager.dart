@@ -246,7 +246,14 @@ class ExtensionManager extends _$ExtensionManager {
 
         if (batchLoads.isNotEmpty) {
           final results = await Future.wait(batchLoads);
-          final loadedInBatch = results.expand((l) => l).toList();
+          // Dedup by packageName: overlapping syncs (first-run installs
+          // landing while a sync runs) must never register the same
+          // provider twice — duplicates break keyed lists/selectors.
+          final known = state.map((p) => p.packageName).toSet();
+          final loadedInBatch = results
+              .expand((l) => l)
+              .where((p) => known.add(p.packageName))
+              .toList();
           if (loadedInBatch.isNotEmpty) {
             state = [...state, ...loadedInBatch];
           }
@@ -722,6 +729,7 @@ class ActiveProvider extends _$ActiveProvider {
           if (match != state) {
             state = match;
           }
+          _upgradeAutomaticDefaultIfAvailable(next);
         }
       } else if (ref.read(pluginSyncCompleteProvider)) {
         _selectFirstRunDefaultIfAvailable(next);
@@ -790,6 +798,40 @@ class ActiveProvider extends _$ActiveProvider {
     // Reuse the normal setter so state and durable preference stay in
     // sync, marked automatic so an empty home may fall back from it.
     unawaited(set(provider, automatic: true));
+  }
+
+  /// First-run installs land incrementally, so the automatic default
+  /// can be chosen from a partial provider list (e.g. `4K HD` before
+  /// `All-in-one` synced, then an empty-home fallback to an arbitrary
+  /// provider such as 321Movies UK). When a strictly more preferred
+  /// provider appears later, upgrade the automatic pick to it. A
+  /// manual pick is never touched.
+  void _upgradeAutomaticDefaultIfAvailable(List<NovaFlixProvider> providers) {
+    final current = state;
+    if (current == null || !_selectionIsAutomatic) return;
+    final preferredId = preferredFirstRunProviderId(
+      providers.map(
+        (provider) => (
+          packageName: provider.packageName,
+          name: provider.name,
+          isDebug: provider.isDebug,
+        ),
+      ),
+    );
+    if (preferredId == null || preferredId == current.packageName) return;
+    NovaFlixProvider? preferred;
+    for (final p in providers) {
+      if (p.packageName == preferredId) {
+        preferred = p;
+        break;
+      }
+    }
+    if (preferred == null) return;
+    if (automaticProviderPreferenceRank(preferred.name) >=
+        automaticProviderPreferenceRank(current.name)) {
+      return;
+    }
+    unawaited(set(preferred, automatic: true));
   }
 
   /// Selects [provider]. Callers acting for the user leave

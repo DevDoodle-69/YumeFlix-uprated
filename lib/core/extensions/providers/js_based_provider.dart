@@ -695,9 +695,12 @@ class JsBasedProvider extends NovaFlixProvider {
         talker.error("JsPluginException in search: $e");
         rethrow;
       } catch (e) {
+        // Rethrow: swallowing generic errors as [] made failed
+        // providers count as "answered with no match" in search
+        // aggregation. Every caller isolates per-provider errors.
         if (kDebugMode) debugPrint("Error in search: $e");
         talker.error("Error in search: $e");
-        return <MultimediaItem>[];
+        rethrow;
       }
     });
   }

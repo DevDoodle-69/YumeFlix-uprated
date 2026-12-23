@@ -163,13 +163,23 @@ void main() {
             kind: SearchFailureKind.error,
             failedProviderCount: 2,
             totalProviderCount: 5,
+            answeredProviderCount: 3,
             onRetry: () {},
             bottomPadding: 98,
           ),
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('2 of 5 providers failed'), findsOneWidget);
+      expect(
+        find.textContaining('2 of 5 provider sources failed'),
+        findsOneWidget,
+      );
+      // The answering sources are named too: results were not hidden,
+      // the rest genuinely matched nothing.
+      expect(
+        find.textContaining('other 3 answered with no match'),
+        findsOneWidget,
+      );
       expect(find.textContaining('No results found'), findsNothing);
       expect(find.text('Retry'), findsOneWidget);
     });

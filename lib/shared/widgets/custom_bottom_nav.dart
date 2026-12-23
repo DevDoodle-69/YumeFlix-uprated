@@ -15,8 +15,9 @@ import 'glass_card.dart';
 /// (translucent fill + hairline + shadow, no saveLayer) on TV /
 /// low-end via [GlassQualityScope] — the shell installs the scope
 /// from the device profile, so this bar no longer defaults to real
-/// blur on a low-end phone. Low-opacity canvas tint so content
-/// scrolling underneath stays present but icons stay readable, a
+/// blur on a low-end phone. Dense canvas tint (see
+/// [CustomBottomNavBar.fillAlphaDark]) so text scrolling underneath
+/// is not readable through the glass, a
 /// 1 dp specular highlight along the top edge, and a soft black
 /// shadow. The active tab is a sliding pill that morphs (spring
 /// travel + a brief stretch) between destinations while the icon
@@ -51,6 +52,18 @@ class CustomBottomNavBar extends StatelessWidget {
 
   /// Horizontal margin between the dock and the screen edges.
   static const double horizontalMargin = 16;
+
+  /// Dock surface opacity. The old 0.46 dark / 0.62 light real-glass
+  /// tint let error, Settings and Extensions text stay readable
+  /// *through* the dock while it scrolled underneath — blur alone
+  /// does not hide 15 dp body text. These keep the glass read
+  /// (blur + hairline + top highlight, no glow) while making the
+  /// surface effectively opaque to text. Fake glass has no blur to
+  /// soften what is behind it, so it sits denser still.
+  static const double fillAlphaDark = 0.80;
+  static const double fillAlphaLight = 0.90;
+  static const double fakeFillAlphaDark = 0.93;
+  static const double fakeFillAlphaLight = 0.97;
 
   /// The dock's offset from the screen bottom, respecting the system
   /// gesture inset. Call this with a context *above* the shell's
@@ -130,16 +143,17 @@ class CustomBottomNavBar extends StatelessWidget {
               borderRadius: BorderRadius.circular(dockHeight / 2),
               topHighlight: true,
               sigma: YumeDesign.glassSigma,
-              // Liquid glass: a low-opacity canvas tint over the blur
-              // so artwork scrolling underneath stays alive. Fake
-              // glass (no blur to soften it) needs a denser fill for
-              // the same icon legibility.
+              // Liquid glass: a dense canvas tint over the blur.
+              // Still glass (blur + hairline + highlight), but dense
+              // enough that text scrolling underneath is not readable
+              // through it — see [fillAlphaDark]. Fake glass (no blur
+              // to soften it) needs a denser fill still.
               fill: isDark
-                  ? YumeDesign.background.withValues(alpha: 0.46)
-                  : colorScheme.surface.withValues(alpha: 0.62),
+                  ? YumeDesign.background.withValues(alpha: fillAlphaDark)
+                  : colorScheme.surface.withValues(alpha: fillAlphaLight),
               fakeFill: isDark
-                  ? YumeDesign.background.withValues(alpha: 0.82)
-                  : colorScheme.surface.withValues(alpha: 0.94),
+                  ? YumeDesign.background.withValues(alpha: fakeFillAlphaDark)
+                  : colorScheme.surface.withValues(alpha: fakeFillAlphaLight),
               borderColor: Colors.white.withValues(alpha: isDark ? 0.16 : 0.5),
               child: Stack(
                 fit: StackFit.expand,

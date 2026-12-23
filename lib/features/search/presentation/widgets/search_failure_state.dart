@@ -15,9 +15,19 @@ import '../search_provider.dart';
 class SearchFailureState extends StatelessWidget {
   final SearchFailureKind kind;
 
-  /// Providers that threw, out of [totalProviderCount] searched.
+  /// Provider sources that threw, out of [totalProviderCount]
+  /// searched. "Sources", not "extensions": one installed plugin can
+  /// fan out into several sub-providers, so this count is routinely
+  /// larger than the installed-plugin count on the Extensions screen
+  /// (66 plugins searched as 82 sources in the Undroid retest).
   final int failedProviderCount;
   final int totalProviderCount;
+
+  /// Sources that answered but matched nothing. Named in the copy so
+  /// a partial failure does not read as "results existed and were
+  /// hidden": if 56 answered empty and 26 failed, the screen says
+  /// exactly that.
+  final int answeredProviderCount;
 
   /// Re-runs the current query.
   final VoidCallback onRetry;
@@ -37,6 +47,7 @@ class SearchFailureState extends StatelessWidget {
     required this.onRetry,
     this.failedProviderCount = 0,
     this.totalProviderCount = 0,
+    this.answeredProviderCount = 0,
     this.onSetupExtensions,
     this.bottomPadding = 24,
   });
@@ -59,11 +70,14 @@ class SearchFailureState extends StatelessWidget {
         totalProviderCount > 0 &&
                 failedProviderCount > 0 &&
                 failedProviderCount < totalProviderCount
-            ? '$failedProviderCount of $totalProviderCount providers '
-                  'failed, so this is not a real "no results". '
-                  'Try again in a moment.'
-            : 'Every provider failed to answer, so this is not a '
-                  'real "no results". Try again in a moment.',
+            ? '$failedProviderCount of $totalProviderCount provider '
+                  'sources failed'
+                  '${answeredProviderCount > 0 ? ', and the other '
+                            '$answeredProviderCount answered with no match' : ''}'
+                  ', so this is not a real "no results" — a failed '
+                  'source might have had it. Try again in a moment.'
+            : 'Every provider source failed to answer, so this is '
+                  'not a real "no results". Try again in a moment.',
       ),
       SearchFailureKind.noProviders => (
         Icons.extension_off_rounded,
@@ -176,6 +190,76 @@ class SearchFailureState extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// Secondary note shown *above* results that did arrive when some
+/// provider sources failed (or while the rest are still answering).
+/// The failure must never replace successful results — this banner
+/// is the whole of its presence once anything matched.
+class SearchPartialFailureBanner extends StatelessWidget {
+  final int failedProviderCount;
+  final int totalProviderCount;
+  final int completedProviderCount;
+  final bool isLoading;
+  final VoidCallback? onRetry;
+
+  const SearchPartialFailureBanner({
+    super.key,
+    required this.failedProviderCount,
+    required this.totalProviderCount,
+    this.completedProviderCount = 0,
+    this.isLoading = false,
+    this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final message = isLoading
+        ? 'Still searching — $completedProviderCount of '
+              '$totalProviderCount provider sources answered'
+              '${failedProviderCount > 0 ? ', $failedProviderCount failed so far' : ''}. '
+              'Results below are already in.'
+        : '$failedProviderCount of $totalProviderCount provider '
+              'sources failed — showing everything the rest found.';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerHighest.withValues(
+            alpha: 0.55,
+          ),
+          borderRadius: BorderRadius.circular(YumeDesign.radiusCardSmall),
+          border: Border.all(color: theme.colorScheme.outlineVariant),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              isLoading ? Icons.hourglass_top_rounded : Icons.cloud_off_rounded,
+              size: 18,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                message,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            if (!isLoading && onRetry != null)
+              TextButton(
+                key: const ValueKey('search-partial-failure-retry'),
+                onPressed: onRetry,
+                child: const Text('Retry'),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

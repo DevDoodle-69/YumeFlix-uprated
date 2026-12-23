@@ -71,198 +71,240 @@ class DashboardHeaderBar extends ConsumerWidget {
         LayoutConstants.dashboardContentPadding,
         10,
       ),
-      child: Row(
-        children: [
-          // Branding, poster position: big, left, safe margin. Bare
-          // text, no background/container; subtle shadow only.
-          IgnorePointer(
-            ignoring: !wordmarkVisible,
-            child: ExcludeSemantics(
-              excluding: !wordmarkVisible,
-              child: AnimatedSlide(
-                offset: wordmarkVisible ? Offset.zero : const Offset(0, -0.45),
-                duration: reduceMotion
-                    ? Duration.zero
-                    : YumeDesign.durationMedium,
-                curve: YumeDesign.curveEmphasized,
-                child: AnimatedOpacity(
-                  opacity: wordmarkVisible ? 1 : 0,
-                  duration: reduceMotion
-                      ? Duration.zero
-                      : YumeDesign.durationMedium,
-                  curve: YumeDesign.curveEmphasized,
-                  child: Text(
-                    l10n.appTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: YumeDesign.brandSizeLarge,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.5,
-                      color: wordmarkColor ?? theme.colorScheme.onSurface,
-                      height: 1.1,
-                      shadows: const [
-                        Shadow(
-                          color: Colors.black54,
-                          blurRadius: 8,
-                          offset: Offset(0, 1),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Wordmark allocated first (measured, full width); the
+          // provider pill name ellipsizes into what remains after
+          // the fixed controls and a minimum search capsule. A
+          // fixed 180 dp name cap overflowed narrower widescreen
+          // widths with a long provider name.
+          final wordmarkPainter = TextPainter(
+            text: TextSpan(
+              text: l10n.appTitle,
+              style: const TextStyle(
+                fontSize: YumeDesign.brandSizeLarge,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.5,
+                height: 1.1,
+              ),
+            ),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+            maxLines: 1,
+          )..layout();
+          final wordmarkWidth = wordmarkPainter.width;
+          wordmarkPainter.dispose();
+          // Fixed: 28+44+8+44+16 gaps/arrows, 16+44+10 refresh,
+          // pill chrome 79, search capsule minimum 96.
+          final providerNameMaxWidth =
+              (constraints.maxWidth - wordmarkWidth - 210 - 79 - 96).clamp(
+                40.0,
+                180.0,
+              );
+          return Row(
+            children: [
+              // Branding, poster position: big, left, safe margin. Bare
+              // text, no background/container; subtle shadow only.
+              IgnorePointer(
+                ignoring: !wordmarkVisible,
+                child: ExcludeSemantics(
+                  excluding: !wordmarkVisible,
+                  child: AnimatedSlide(
+                    offset: wordmarkVisible
+                        ? Offset.zero
+                        : const Offset(0, -0.45),
+                    duration: reduceMotion
+                        ? Duration.zero
+                        : YumeDesign.durationMedium,
+                    curve: YumeDesign.curveEmphasized,
+                    child: AnimatedOpacity(
+                      opacity: wordmarkVisible ? 1 : 0,
+                      duration: reduceMotion
+                          ? Duration.zero
+                          : YumeDesign.durationMedium,
+                      curve: YumeDesign.curveEmphasized,
+                      child: Text(
+                        l10n.appTitle,
+                        maxLines: 1,
+                        // Never ellipsize the brand: it is a non-flex
+                        // Row child (full intrinsic width); the search
+                        // capsule and provider pill shrink instead.
+                        softWrap: false,
+                        overflow: TextOverflow.visible,
+                        style: TextStyle(
+                          fontSize: YumeDesign.brandSizeLarge,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.5,
+                          color: wordmarkColor ?? theme.colorScheme.onSurface,
+                          height: 1.1,
+                          shadows: const [
+                            Shadow(
+                              color: Colors.black54,
+                              blurRadius: 8,
+                              offset: Offset(0, 1),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ),
-          const SizedBox(width: 28),
+              const SizedBox(width: 28),
 
-          // Hero prev / next — glass circles.
-          GlassIconButton(
-            icon: Icons.arrow_back_ios_new_rounded,
-            size: 44,
-            tooltip: 'Previous',
-            enabled: hasCarousel,
-            onTap: onPrevious,
-          ),
-          const SizedBox(width: 8),
-          GlassIconButton(
-            icon: Icons.arrow_forward_ios_rounded,
-            size: 44,
-            tooltip: 'Next',
-            enabled: hasCarousel,
-            onTap: onNext,
-          ),
-          const SizedBox(width: 16),
+              // Hero prev / next — glass circles.
+              GlassIconButton(
+                icon: Icons.arrow_back_ios_new_rounded,
+                size: 44,
+                tooltip: 'Previous',
+                enabled: hasCarousel,
+                onTap: onPrevious,
+              ),
+              const SizedBox(width: 8),
+              GlassIconButton(
+                icon: Icons.arrow_forward_ios_rounded,
+                size: 44,
+                tooltip: 'Next',
+                enabled: hasCarousel,
+                onTap: onNext,
+              ),
+              const SizedBox(width: 16),
 
-          // Glass search capsule.
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: CardsWrapper(
-                  scaleFactor: 1.01,
-                  focusNode: searchFocusNode,
-                  onTap: () {
-                    unawaited(
-                      showSearch<void>(
-                        context: context,
-                        delegate: HomeSearchDelegate(),
-                        useRootNavigator: false,
-                        maintainState: true,
-                      ),
-                    );
-                  },
-                  borderRadius: YumeDesign.pillRadius,
-                  child: GlassSurface(
-                    borderRadius: YumeDesign.pillRadius,
-                    sigma: YumeDesign.glassSigmaSmall,
-                    shadow: false,
-                    fill: theme.colorScheme.onSurface.withValues(alpha: 0.08),
-                    fakeFill: YumeDesign.fakeGlassFill,
-                    borderColor: Colors.white.withValues(alpha: 0.16),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 13,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.search_rounded,
-                          size: 19,
-                          color: theme.colorScheme.onSurfaceVariant,
+              // Glass search capsule.
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 520),
+                    child: CardsWrapper(
+                      scaleFactor: 1.01,
+                      focusNode: searchFocusNode,
+                      onTap: () {
+                        unawaited(
+                          showSearch<void>(
+                            context: context,
+                            delegate: HomeSearchDelegate(),
+                            useRootNavigator: false,
+                            maintainState: true,
+                          ),
+                        );
+                      },
+                      borderRadius: YumeDesign.pillRadius,
+                      child: GlassSurface(
+                        borderRadius: YumeDesign.pillRadius,
+                        sigma: YumeDesign.glassSigmaSmall,
+                        shadow: false,
+                        fill: theme.colorScheme.onSurface.withValues(
+                          alpha: 0.08,
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            '${l10n.search}...',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14,
+                        fakeFill: YumeDesign.fakeGlassFill,
+                        borderColor: Colors.white.withValues(alpha: 0.16),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 13,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.search_rounded,
+                              size: 19,
                               color: theme.colorScheme.onSurfaceVariant,
                             ),
-                          ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                '${l10n.search}...',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ),
-          const SizedBox(width: 16),
+              const SizedBox(width: 16),
 
-          // Refresh — glass circle.
-          GlassIconButton(
-            icon: Icons.refresh_rounded,
-            size: 44,
-            tooltip: l10n.retry,
-            onTap: () => ref.read(homeDataProvider.notifier).fetch(),
-          ),
-          const SizedBox(width: 10),
+              // Refresh — glass circle.
+              GlassIconButton(
+                icon: Icons.refresh_rounded,
+                size: 44,
+                tooltip: l10n.retry,
+                onTap: () => ref.read(homeDataProvider.notifier).fetch(),
+              ),
+              const SizedBox(width: 10),
 
-          // Provider / extensions pill — glass, poster top-right.
-          // A selector showing the active provider's name (which
-          // may literally be "4K HD"), not a quality badge; the
-          // chevron + tooltip/semantics say so.
-          Tooltip(
-            message: l10n.selectProvider,
-            child: Semantics(
-              button: true,
-              label:
-                  '${l10n.selectProvider}: ${activeProvider?.name ?? l10n.none}',
-              child: CardsWrapper(
-                scaleFactor: 1.02,
-                onTap: onShowProviderSelector,
-                borderRadius: YumeDesign.pillRadius,
-                child: GlassSurface(
-                  borderRadius: YumeDesign.pillRadius,
-                  sigma: YumeDesign.glassSigmaSmall,
-                  shadow: false,
-                  fill: theme.colorScheme.onSurface.withValues(alpha: 0.08),
-                  fakeFill: YumeDesign.fakeGlassFill,
-                  borderColor: Colors.white.withValues(alpha: 0.16),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 13,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.extension_rounded,
-                        color: theme.colorScheme.onSurface,
-                        size: 17,
+              // Provider / extensions pill — glass, poster top-right.
+              // A selector showing the active provider's name (which
+              // may literally be "4K HD"), not a quality badge; the
+              // chevron + tooltip/semantics say so.
+              Tooltip(
+                message: l10n.selectProvider,
+                child: Semantics(
+                  button: true,
+                  label:
+                      '${l10n.selectProvider}: ${activeProvider?.name ?? l10n.none}',
+                  child: CardsWrapper(
+                    scaleFactor: 1.02,
+                    onTap: onShowProviderSelector,
+                    borderRadius: YumeDesign.pillRadius,
+                    child: GlassSurface(
+                      borderRadius: YumeDesign.pillRadius,
+                      sigma: YumeDesign.glassSigmaSmall,
+                      shadow: false,
+                      fill: theme.colorScheme.onSurface.withValues(alpha: 0.08),
+                      fakeFill: YumeDesign.fakeGlassFill,
+                      borderColor: Colors.white.withValues(alpha: 0.16),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 13,
                       ),
-                      const SizedBox(width: 8),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 180),
-                        child: Text(
-                          activeProvider?.name ?? l10n.none,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.extension_rounded,
                             color: theme.colorScheme.onSurface,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            height: 1.15,
+                            size: 17,
                           ),
-                        ),
+                          const SizedBox(width: 8),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: providerNameMaxWidth,
+                            ),
+                            child: Text(
+                              activeProvider?.name ?? l10n.none,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: theme.colorScheme.onSurface,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                height: 1.15,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            color: theme.colorScheme.onSurface,
+                            size: 18,
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 4),
-                      Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        color: theme.colorScheme.onSurface,
-                        size: 18,
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }

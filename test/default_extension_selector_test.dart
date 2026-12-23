@@ -170,4 +170,13 @@ void main() {
       );
     });
   });
+
+  group('automaticProviderPreferenceRank', () {
+    test('All-in-one outranks 4K HD outranks anything else', () {
+      expect(automaticProviderPreferenceRank('All-in-one'), 0);
+      expect(automaticProviderPreferenceRank('all in one'), 0);
+      expect(automaticProviderPreferenceRank('4K HD'), 1);
+      expect(automaticProviderPreferenceRank('321Movies UK'), 2);
+    });
+  });
 }

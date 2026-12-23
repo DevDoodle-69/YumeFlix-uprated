@@ -92,9 +92,25 @@ class HomeData extends _$HomeData {
       state = HomeSuccess(items);
     } catch (e) {
       if (!_isCurrent(token)) return;
+      // An automatically chosen provider that errors (site blocked,
+      // TMDB unreachable) gets the same bounded fallback probe as an
+      // empty one, so first-run home recovers onto a working
+      // provider instead of sticking on an error. Manual picks keep
+      // their honest error + Retry (Retry re-runs this fetch).
+      if (ref
+          .read(activeProviderProvider.notifier)
+          .selectionIsAutomatic) {
+        final switched = await _tryFallbackProviders(
+          token,
+          from: activeProvider,
+        );
+        if (switched || !_isCurrent(token)) return;
+      }
       // A dead network must still reach the localized offline page rather than
       // a raw exception string, which is all the probe used to buy us.
-      state = _looksOffline(e) ? const HomeOffline() : HomeError(e.toString());
+      state = _looksOffline(e)
+          ? const HomeOffline()
+          : HomeError(_friendlyMessage(e));
     }
   }
 
@@ -172,7 +188,26 @@ class HomeData extends _$HomeData {
         text.contains('Connection refused') ||
         text.contains('Connection reset') ||
         text.contains('Connection timed out') ||
-        text.contains('connectionError');
+        text.contains('connectionError') ||
+        // Plugin network layer reports blocked/unreachable hosts this
+        // way (e.g. api.tmdb.org on a filtered network).
+        text.contains('SITE_BLOCKED') ||
+        text.contains('Site Not Reachable');
+  }
+
+  /// User-facing error copy: never a raw exception string.
+  static String _friendlyMessage(Object error) {
+    final text = error.toString();
+    if (text.contains('TimeoutException') ||
+        text.contains('timed out')) {
+      return 'The provider took too long to answer. Try again.';
+    }
+    if (text.contains('403') || text.contains('401')) {
+      return 'The provider refused the request. Try again, or '
+          'choose a different extension.';
+    }
+    return 'The provider could not load home content. Try again, '
+        'or choose a different extension.';
   }
 }
 

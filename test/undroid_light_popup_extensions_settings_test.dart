@@ -388,9 +388,9 @@ void main() {
           (box.decoration as BoxDecoration).gradient! as LinearGradient;
       expect(gradient.colors.first.a, 1);
       expect(gradient.colors.last.a, 0);
-      // Opaque plateau, not a bare ramp: the 32 dp ramp left row
-      // text half-visible under the title. First ~45% fully opaque.
-      expect(gradient.stops, [0.0, 0.45, 1.0]);
+      // Opaque plateau, not a bare ramp: the ramp alone left row
+      // text half-visible under the title. First half fully opaque.
+      expect(gradient.stops, [0.0, 0.5, 1.0]);
       expect(gradient.colors[1].a, 1);
       expect(
         find.ancestor(of: fade, matching: find.byType(IgnorePointer)),
@@ -399,7 +399,7 @@ void main() {
       // It hugs the top of the body, directly under the sticky bar.
       final listTop = tester.getTopLeft(find.byType(ListView)).dy;
       expect(tester.getTopLeft(fade).dy, listTop);
-      expect(tester.getSize(fade).height, 56);
+      expect(tester.getSize(fade).height, 72);
       // The bar itself is opaque now (body-top colour), so nothing
       // scrolls readable under the Settings title.
       final appBar = tester.widget<AppBar>(find.byType(AppBar));
@@ -454,8 +454,8 @@ void main() {
         collapsedHeight: 80,
       );
       expect(opacity(0), 0, reason: 'hero expanded: no wash over artwork');
-      expect(opacity(292), 0, reason: 'collapse end is 320; ramp is last 28');
-      expect(opacity(306), closeTo(0.5, 0.001));
+      expect(opacity(272), 0, reason: 'collapse end is 320; ramp is last 48');
+      expect(opacity(296), closeTo(0.5, 0.001));
       expect(opacity(320), 1, reason: 'collapsed: fully dissolving');
       expect(opacity(900), 1, reason: 'stays on while content scrolls under');
     });

@@ -100,6 +100,19 @@ bool shouldAutoFallbackHome({
   required bool contentIsEmpty,
 }) => selectionIsAutomatic && contentIsEmpty;
 
+/// Preference rank of a provider name for automatic selection:
+/// lower is more preferred (`All-in-one` 0, `4K HD` 1, anything
+/// else 2). Used to upgrade an automatic pick made from a partial
+/// provider list (first-run installs still landing) once a more
+/// preferred provider appears, so the settled default is
+/// deterministic instead of whichever plugin synced first.
+int automaticProviderPreferenceRank(String providerName) {
+  final index = _preferredProviderNames.indexOf(
+    _normalizeProviderName(providerName),
+  );
+  return index == -1 ? _preferredProviderNames.length : index;
+}
+
 String? _preferredNamedProviderId(
   Iterable<ExtensionProviderIdentity> providers,
   String normalizedName,

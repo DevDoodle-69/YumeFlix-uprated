@@ -166,6 +166,38 @@ class WordmarkScrollVisibility {
 bool homeTopBarOverHero(double offset, double heroHeight) =>
     offset < heroHeight - 96;
 
+/// Opacity of the scrolled-home fade zone under the floating top
+/// controls. It exists whenever the bar is past the hero —
+/// including while the wordmark is hidden by scroll direction.
+/// The previous version keyed it to wordmark visibility, so during
+/// a downward scroll (wordmark hidden, the common case) there was
+/// no fade at all: the search/provider pills floated straight over
+/// the fan poster and 'View All', and the 'Trending' heading was
+/// sliced half-readable as it passed under them. At the top
+/// (over hero) it is 0 — no permanent band behind the wordmark.
+@visibleForTesting
+double homeScrolledTopFadeOpacity(double offset, double heroHeight) =>
+    homeTopBarOverHero(offset, heroHeight) ? 0 : 1;
+
+/// Max width the phone provider pill may take in a top bar
+/// [availableWidth] wide whose wordmark needs [wordmarkWidth].
+///
+/// The wordmark is allocated its full intrinsic width FIRST and
+/// the pill shrinks/ellipsizes into what is left. The old layout
+/// did the opposite — wordmark in an [Expanded], pill sized to its
+/// (capped) content — so a long provider name starved the wordmark
+/// to 'Yume…' at phone width in both themes. Fixed costs: 12 gap +
+/// 44 search circle + 10 gap. The pill keeps a 64 dp floor (icon +
+/// chevron + a few glyphs) and a 208 dp ceiling.
+@visibleForTesting
+double homeProviderPillMaxWidth({
+  required double availableWidth,
+  required double wordmarkWidth,
+}) {
+  const fixedCosts = 12 + 44 + 10;
+  return (availableWidth - wordmarkWidth - fixedCosts).clamp(64.0, 208.0);
+}
+
 /// Opacity of the phone hero title block at scroll [offset].
 ///
 /// The title is bottom-anchored inside the hero, so scrolling up
@@ -455,45 +487,51 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               isTv: false,
               animateArtwork: glassQuality == GlassQuality.real,
             ),
-            // Scrolled-only legibility scrim: when the wordmark
-            // returns on scroll-up it floats over rail cards with
-            // no backdrop and was unreadable. A canvas-coloured
-            // fade appears ONLY in that state (wordmark visible +
-            // past the hero) — at the top there is still no band
-            // behind the wordmark, per the design rule.
+            // Scrolled-only fade zone under the floating controls:
+            // past the hero, rail content (fan poster, 'View All',
+            // the 'Trending' heading) scrolls under the search /
+            // provider pills. A canvas-coloured plateau + dissolve
+            // masks it before it reaches the pills, so nothing is
+            // half-clipped or readable through the glass. It is on
+            // whenever past the hero — NOT keyed to wordmark
+            // visibility, which left downward scrolls (wordmark
+            // hidden) with no fade at all. At the top it is fully
+            // off: no permanent band behind the wordmark.
             Positioned(
               top: 0,
               left: 0,
               right: 0,
               child: IgnorePointer(
                 child: ValueListenableBuilder<bool>(
-                  valueListenable: _wordmarkVisible,
-                  builder: (context, wordmarkVisible, _) =>
-                      ValueListenableBuilder<bool>(
-                        valueListenable: _topBarOverHero,
-                        builder: (context, overHero, _) {
-                          final canvas = Theme.of(context)
-                              .scaffoldBackgroundColor;
-                          return AnimatedOpacity(
-                            opacity: wordmarkVisible && !overHero ? 1 : 0,
-                            duration: YumeDesign.durationMedium,
-                            curve: YumeDesign.curveEmphasized,
-                            child: Container(
-                              height: MediaQuery.paddingOf(context).top + 78,
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    canvas.withValues(alpha: 0.72),
-                                    canvas.withValues(alpha: 0),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          );
-                        },
+                  valueListenable: _topBarOverHero,
+                  builder: (context, overHero, _) {
+                    final canvas = Theme.of(context).scaffoldBackgroundColor;
+                    return AnimatedOpacity(
+                      opacity: overHero ? 0 : 1,
+                      duration: YumeDesign.durationMedium,
+                      curve: YumeDesign.curveEmphasized,
+                      child: Container(
+                        key: const ValueKey('home-scrolled-top-fade'),
+                        // Status inset + 10 pad + 44 controls = the
+                        // pills' bottom edge at top+54; the plateau
+                        // covers that zone, then 64 dp of dissolve
+                        // below it fades headings out on approach.
+                        height: MediaQuery.paddingOf(context).top + 118,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              canvas.withValues(alpha: 0.94),
+                              canvas.withValues(alpha: 0.94),
+                              canvas.withValues(alpha: 0),
+                            ],
+                            stops: const [0.0, 0.55, 1.0],
+                          ),
+                        ),
                       ),
+                    );
+                  },
                 ),
               ),
             ),
@@ -567,120 +605,156 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         YumeDesign.pageInset,
         10,
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: ValueListenableBuilder<bool>(
-              valueListenable: _wordmarkVisible,
-              builder: (context, visible, child) {
-                return IgnorePointer(
-                  ignoring: !visible,
-                  child: ExcludeSemantics(
-                    excluding: !visible,
-                    child: AnimatedSlide(
-                      offset: visible ? Offset.zero : const Offset(0, -0.45),
-                      duration: reduceMotion
-                          ? Duration.zero
-                          : YumeDesign.durationMedium,
-                      curve: YumeDesign.curveEmphasized,
-                      child: AnimatedOpacity(
-                        opacity: visible ? 1 : 0,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // The wordmark is measured and allocated its FULL width
+          // first; the provider pill gets what is left and
+          // ellipsizes its own name (see homeProviderPillMaxWidth).
+          // The old Expanded wordmark + content-sized pill inverted
+          // that priority and truncated the brand to 'Yume…'.
+          final wordmarkPainter = TextPainter(
+            text: TextSpan(
+              text: l10n.appTitle,
+              style: const TextStyle(
+                fontSize: YumeDesign.brandSize,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.5,
+                height: 1.1,
+              ),
+            ),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+            maxLines: 1,
+          )..layout();
+          final wordmarkWidth = wordmarkPainter.width.ceilToDouble() + 2;
+          wordmarkPainter.dispose();
+          final pillMaxWidth = homeProviderPillMaxWidth(
+            availableWidth: constraints.maxWidth,
+            wordmarkWidth: wordmarkWidth,
+          );
+          return Row(
+            children: [
+              SizedBox(
+                width: wordmarkWidth,
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: _wordmarkVisible,
+                  builder: (context, visible, child) {
+                    return IgnorePointer(
+                      ignoring: !visible,
+                      child: ExcludeSemantics(
+                        excluding: !visible,
+                        child: AnimatedSlide(
+                          offset: visible
+                              ? Offset.zero
+                              : const Offset(0, -0.45),
+                          duration: reduceMotion
+                              ? Duration.zero
+                              : YumeDesign.durationMedium,
+                          curve: YumeDesign.curveEmphasized,
+                          child: AnimatedOpacity(
+                            opacity: visible ? 1 : 0,
+                            duration: reduceMotion
+                                ? Duration.zero
+                                : YumeDesign.durationMedium,
+                            curve: YumeDesign.curveEmphasized,
+                            child: child,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                  // White over hero artwork in both themes (light theme's
+                  // onSurface is near-black — illegible on a poster);
+                  // theme colour once scrolled over content, so the
+                  // scroll-up return stays readable on the light canvas.
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: _topBarOverHero,
+                    builder: (context, scrollOverHero, _) {
+                      // No hero artwork (empty/offline home) means the
+                      // wordmark sits on plain canvas: never white there.
+                      final overHero = scrollOverHero && hasHeroContent;
+                      return AnimatedDefaultTextStyle(
                         duration: reduceMotion
                             ? Duration.zero
                             : YumeDesign.durationMedium,
                         curve: YumeDesign.curveEmphasized,
-                        child: child,
-                      ),
-                    ),
+                        style: TextStyle(
+                          fontSize: YumeDesign.brandSize,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.5,
+                          color:
+                              widget.wordmarkColor ??
+                              (overHero
+                                  ? Colors.white
+                                  : theme.colorScheme.onSurface),
+                          height: 1.1,
+                          shadows: overHero
+                              ? const [
+                                  Shadow(
+                                    color: Colors.black54,
+                                    blurRadius: 8,
+                                    offset: Offset(0, 1),
+                                  ),
+                                ]
+                              : const [],
+                        ),
+                        child: Text(
+                          l10n.appTitle,
+                          maxLines: 1,
+                          // Never ellipsize the brand: its slot is
+                          // measured to fit (see LayoutBuilder above).
+                          softWrap: false,
+                          overflow: TextOverflow.visible,
+                        ),
+                      );
+                    },
                   ),
-                );
-              },
-              // White over hero artwork in both themes (light theme's
-              // onSurface is near-black — illegible on a poster);
-              // theme colour once scrolled over content, so the
-              // scroll-up return stays readable on the light canvas.
-              child: ValueListenableBuilder<bool>(
-                valueListenable: _topBarOverHero,
-                builder: (context, scrollOverHero, _) {
-                  // No hero artwork (empty/offline home) means the
-                  // wordmark sits on plain canvas: never white there.
-                  final overHero = scrollOverHero && hasHeroContent;
-                  return AnimatedDefaultTextStyle(
-                    duration: reduceMotion
-                        ? Duration.zero
-                        : YumeDesign.durationMedium,
-                    curve: YumeDesign.curveEmphasized,
-                    style: TextStyle(
-                      fontSize: YumeDesign.brandSize,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.5,
-                      color:
-                          widget.wordmarkColor ??
-                          (overHero
-                              ? Colors.white
-                              : theme.colorScheme.onSurface),
-                      height: 1.1,
-                      shadows: overHero
-                          ? const [
-                              Shadow(
-                                color: Colors.black54,
-                                blurRadius: 8,
-                                offset: Offset(0, 1),
-                              ),
-                            ]
-                          : const [],
-                    ),
-                    child: Text(
-                      l10n.appTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const Spacer(),
+              const SizedBox(width: 12),
+              // Glass search circle (poster top-right). Always visible.
+              CardsWrapper(
+                focusNode: _searchFocusNode,
+                onTap: () {
+                  unawaited(
+                    showSearch<void>(
+                      context: context,
+                      delegate: HomeSearchDelegate(),
+                      useRootNavigator: false,
+                      maintainState: true,
                     ),
                   );
                 },
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          // Glass search circle (poster top-right). Always visible.
-          CardsWrapper(
-            focusNode: _searchFocusNode,
-            onTap: () {
-              unawaited(
-                showSearch<void>(
-                  context: context,
-                  delegate: HomeSearchDelegate(),
-                  useRootNavigator: false,
-                  maintainState: true,
-                ),
-              );
-            },
-            borderRadius: YumeDesign.pillRadius,
-            child: GlassSurface(
-              borderRadius: YumeDesign.pillRadius,
-              sigma: YumeDesign.glassSigmaSmall,
-              shadow: false,
-              // Dark glass in both themes: the pill floats over
-              // artwork first and scrolled content second, and a
-              // white fill + theme icon washed out on bright art in
-              // light theme. Section text scrolling underneath must
-              // not read through it either.
-              fill: Colors.black.withValues(alpha: 0.32),
-              fakeFill: YumeDesign.fakeGlassFillStrong,
-              borderColor: Colors.white.withValues(alpha: 0.22),
-              child: const SizedBox(
-                width: 44,
-                height: 44,
-                child: Icon(
-                  Icons.search_rounded,
-                  size: 20,
-                  color: Colors.white,
+                borderRadius: YumeDesign.pillRadius,
+                child: GlassSurface(
+                  borderRadius: YumeDesign.pillRadius,
+                  sigma: YumeDesign.glassSigmaSmall,
+                  shadow: false,
+                  // Dark glass in both themes: the pill floats over
+                  // artwork first and scrolled content second, and a
+                  // white fill + theme icon washed out on bright art in
+                  // light theme. Section text scrolling underneath must
+                  // not read through it either.
+                  fill: Colors.black.withValues(alpha: 0.52),
+                  fakeFill: YumeDesign.fakeGlassFillStrong,
+                  borderColor: Colors.white.withValues(alpha: 0.22),
+                  child: const SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: Icon(
+                      Icons.search_rounded,
+                      size: 20,
+                      color: Colors.white,
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          _buildProviderPill(context, l10n),
-        ],
+              const SizedBox(width: 10),
+              _buildProviderPill(context, l10n, maxWidth: pillMaxWidth),
+            ],
+          );
+        },
       ),
     );
   }
@@ -693,11 +767,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   /// semantics label make the selector affordance explicit so the
   /// name does not read as a broken badge. Tap opens the provider
   /// picker; CardsWrapper keeps it D-pad focusable.
-  Widget _buildProviderPill(BuildContext context, AppLocalizations l10n) {
+  Widget _buildProviderPill(
+    BuildContext context,
+    AppLocalizations l10n, {
+    required double maxWidth,
+  }) {
     return Consumer(
       builder: (context, ref, _) {
         final activeProvider = ref.watch(activeProviderProvider);
         final isDebug = activeProvider?.isDebug ?? false;
+        // Pill chrome: 28 padding + 17 icon + 7 gap + 4 gap + 18
+        // chevron (+ debug badge). The name ellipsizes into the
+        // rest of [maxWidth] — the pill shrinks, never the wordmark.
+        final nameMaxWidth = math.max(24.0, maxWidth - 74 - (isDebug ? 48 : 0));
         return Tooltip(
           message: l10n.selectProvider,
           child: Semantics(
@@ -712,7 +794,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 borderRadius: YumeDesign.pillRadius,
                 sigma: YumeDesign.glassSigmaSmall,
                 shadow: false,
-                fill: Colors.black.withValues(alpha: 0.32),
+                fill: Colors.black.withValues(alpha: 0.52),
                 fakeFill: YumeDesign.fakeGlassFillStrong,
                 borderColor: Colors.white.withValues(alpha: 0.22),
                 padding: const EdgeInsets.symmetric(
@@ -729,11 +811,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     ),
                     const SizedBox(width: 7),
                     ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: MediaQuery.sizeOf(context).width < 360
-                            ? 96
-                            : 130,
-                      ),
+                      constraints: BoxConstraints(maxWidth: nameMaxWidth),
                       child: Text(
                         activeProvider?.name ?? l10n.none,
                         maxLines: 1,

@@ -169,12 +169,20 @@ class HomeEmptyState extends StatelessWidget {
                   color: theme.colorScheme.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(YumeDesign.radiusControl),
                 ),
-                child: SelectableText(
-                  l10n.errorDetails(errorDetails!),
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                    color: theme.colorScheme.onSurfaceVariant,
+                // Cap + internally scroll long error text: uncapped,
+                // a long provider error pushed the buttons down and
+                // the text ran under the floating dock. The outer
+                // scroll view's dock-aware bottom padding still
+                // guarantees the buttons can clear the dock.
+                constraints: const BoxConstraints(maxHeight: 140),
+                child: SingleChildScrollView(
+                  child: SelectableText(
+                    l10n.errorDetails(errorDetails!),
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),

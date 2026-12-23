@@ -48,15 +48,36 @@ class SearchAggregateState {
   /// query means there is nothing installed/enabled to search.
   final int totalProviderCount;
 
+  /// Providers that have finished, one way or another, so far.
+  /// Drives honest progress ("37 of 82 sources answered") instead of
+  /// an unmoving skeleton, and separates "answered, no match" from
+  /// "failed" in the final verdict.
+  final int completedProviderCount;
+
   const SearchAggregateState({
     this.results = const [],
     this.isLoading = false,
     this.failedProviderCount = 0,
     this.offlineFailureCount = 0,
     this.totalProviderCount = 0,
+    this.completedProviderCount = 0,
   });
 
   bool get hasResults => results.any((r) => r.results.isNotEmpty);
+
+  /// Providers that answered (with or without matches). Note a
+  /// provider whose JS search swallows its own error and returns an
+  /// empty list counts here — the aggregate layer cannot see inside
+  /// that, so copy must say "answered", never "searched fine".
+  int get answeredProviderCount {
+    final answered = completedProviderCount - failedProviderCount;
+    return answered < 0 ? 0 : answered;
+  }
+
+  /// Results are on screen but some providers failed: show the
+  /// results, with the failure as a secondary note — never let the
+  /// failure replace results that did arrive.
+  bool get hasPartialFailure => hasResults && failedProviderCount > 0;
 }
 
 /// Why a finished, result-less search is a failure rather than a
@@ -113,34 +134,374 @@ bool searchErrorLooksOffline(Object error) {
       text.contains('connectionError');
 }
 
-// ---------------------------------------------------------------------------
-// Background isolate helper — runs title filtering off the main thread.
-// ---------------------------------------------------------------------------
-class _FilterParams {
-  final List<MultimediaItem> items;
-  final List<String> queryParts;
-  const _FilterParams(this.items, this.queryParts);
+/// Hard bounds for one aggregate search. The Undroid retest crashed to
+/// the launcher ~40 s into the first search with 82 provider sources
+/// installed: the old fan-out ran up to 8 providers at once (core-count
+/// based), each lazily evaluating its JS plugin into the shared QuickJS
+/// runtime, each allowed the JS bridge's full 90 s invoke timeout, each
+/// allowed to hand back 5,000 items that were then copied through a
+/// fresh compute() isolate per provider. On a memory-constrained
+/// emulator that is an OOM/native kill, not a Dart exception — no
+/// try/catch saves it; only doing less at once does.
+const int kSearchMaxConcurrentProvidersMobile = 4;
+const int kSearchMaxConcurrentProvidersDesktop = 6;
+
+/// Per-provider deadline for search. The JS bridge allows 90 s per
+/// invoke, which lets a handful of hung providers hold every slot for
+/// minutes while the user stares at a skeleton. 30 s still leaves room
+/// for a first-run plugin eval plus a slow site (or one Cloudflare
+/// solve); past it the provider is counted failed, its HTTP is
+/// cancelled, and the slot moves on. Partial results already on screen
+/// are unaffected.
+const Duration kSearchProviderTimeout = Duration(seconds: 30);
+
+/// Most results kept per provider. A search rail shows a handful of
+/// posters; retaining hundreds per provider across 80+ providers is
+/// pure memory and image-decode pressure.
+const int kSearchMaxResultsPerProvider = 60;
+
+/// Most raw items even looked at per provider, before filtering. The
+/// JS layer already caps a plugin at 5,000; mapping/filtering all of
+/// them for every provider is wasted work nobody will scroll to.
+const int kSearchMaxRawResultsPerProvider = 400;
+
+/// A provider that missed [kSearchProviderTimeout]. Deliberately not a
+/// [TimeoutException]: one slow provider is not evidence the device is
+/// offline, and [searchErrorLooksOffline] must not read it as such.
+class _ProviderDeadlineExceeded implements Exception {
+  final String providerName;
+  const _ProviderDeadlineExceeded(this.providerName);
+  @override
+  String toString() => 'provider deadline exceeded: $providerName';
 }
 
-List<MultimediaItem> _filterItems(_FilterParams params) {
-  return params.items.where((item) {
-    final titleLower = item.title.toLowerCase();
-    final titleParts = titleLower
-        .split(' ')
-        .where((s) => s.isNotEmpty)
-        .toList();
-    for (final qPart in params.queryParts) {
-      bool foundPrefix = false;
-      for (final tPart in titleParts) {
-        if (tPart.startsWith(qPart)) {
-          foundPrefix = true;
-          break;
-        }
-      }
-      if (!foundPrefix) return false;
+final _wordEdgeNoise = RegExp(
+  r'^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$',
+  unicode: true,
+);
+
+List<String> _normalizedWords(String text) => text
+    .toLowerCase()
+    .split(RegExp(r'\s+'))
+    .map((w) => w.replaceAll(_wordEdgeNoise, ''))
+    .where((w) => w.isNotEmpty)
+    .toList();
+
+/// Whether [title] plausibly answers [queryParts]. Word-prefix match
+/// on punctuation-stripped words, so "[Avengers] Endgame" and
+/// "Avengers: Endgame" both answer "avengers" (the old raw
+/// split-and-prefix dropped bracketed/punctuated titles wholesale,
+/// which is one way answering providers produced an empty screen), or
+/// the whole query appearing as a phrase in the title.
+bool searchTitleMatchesQuery(String title, List<String> queryParts) {
+  if (queryParts.isEmpty) return true;
+  final words = _normalizedWords(title);
+  if (words.isEmpty) return false;
+  final everyPartPrefixesAWord = queryParts.every(
+    (part) => words.any((word) => word.startsWith(part)),
+  );
+  if (everyPartPrefixesAWord) return true;
+  return words.join(' ').contains(queryParts.join(' '));
+}
+
+/// Filters, dedups and caps one provider's raw answer, mapping items
+/// to the light shape search cards need. Episodes and other heavy
+/// payloads are dropped (details refetches them); descriptions are
+/// truncated. Runs inline: with the raw cap this is trivial work, and
+/// the old per-provider compute() isolate spawn + payload copy across
+/// 80+ providers was itself part of the memory churn.
+List<MultimediaItem> boundSearchResults(
+  List<MultimediaItem> raw,
+  String providerId,
+  List<String> queryParts,
+) {
+  final seen = <String>{};
+  final kept = <MultimediaItem>[];
+  final limit = raw.length > kSearchMaxRawResultsPerProvider
+      ? kSearchMaxRawResultsPerProvider
+      : raw.length;
+  for (
+    var i = 0;
+    i < limit && kept.length < kSearchMaxResultsPerProvider;
+    i++
+  ) {
+    final item = raw[i];
+    if (item.title.trim().isEmpty || item.url.trim().isEmpty) continue;
+    if (!searchTitleMatchesQuery(item.title, queryParts)) continue;
+    final dedupKey = item.url.trim().toLowerCase();
+    if (!seen.add(dedupKey)) continue;
+    final description = item.description;
+    kept.add(
+      MultimediaItem(
+        title: item.title,
+        url: item.url,
+        posterUrl: item.posterUrl,
+        bannerUrl: item.bannerUrl,
+        description: description != null && description.length > 400
+            ? description.substring(0, 400)
+            : description,
+        contentType: item.contentType,
+        provider: providerId,
+        year: item.year,
+        score: item.score,
+        duration: item.duration,
+      ),
+    );
+  }
+  return kept;
+}
+
+/// Runs [query] across [providers] with bounded concurrency, a
+/// per-provider deadline, incremental (partial) results as providers
+/// answer, and real cancellation.
+///
+/// Cancellation is a generation token in effect: [cancelSignal]
+/// completing, the returned stream losing its listener, or
+/// [isCancelled] turning true all stop the queue, cancel in-flight
+/// providers' HTTP tokens and drop their queued JS evals. The old
+/// code only *noticed* cancellation when a provider finished, so
+/// changing the query while providers hung stacked a second fan-out
+/// on top of the first.
+///
+/// No provider failure — sync throw, async error, JS engine error,
+/// deadline — escapes this stream as an error; failures are counted
+/// in the state and results from answering providers still emit.
+Stream<SearchAggregateState> runProviderSearch({
+  required List<NovaFlixProvider> providers,
+  required String query,
+  required bool Function() isCancelled,
+  Future<void>? cancelSignal,
+  int? maxConcurrent,
+  Duration providerTimeout = kSearchProviderTimeout,
+  void Function()? onFinished,
+}) {
+  // One entry per provider source, even if registration duplicated a
+  // shell: duplicates would double-search and collide as list keys.
+  final seenIds = <String>{};
+  final uniqueProviders = <NovaFlixProvider>[];
+  for (final provider in providers) {
+    String id;
+    try {
+      id = provider.packageName;
+    } catch (_) {
+      continue;
     }
-    return true;
-  }).toList();
+    if (seenIds.add(id)) uniqueProviders.add(provider);
+  }
+
+  final total = uniqueProviders.length;
+  if (query.trim().isEmpty || total == 0) {
+    return Stream.value(
+      SearchAggregateState(
+        results: const [],
+        isLoading: false,
+        totalProviderCount: query.trim().isEmpty ? total : 0,
+      ),
+    );
+  }
+
+  final slots =
+      maxConcurrent ??
+      ((io.Platform.isAndroid || io.Platform.isIOS)
+          ? kSearchMaxConcurrentProvidersMobile
+          : kSearchMaxConcurrentProvidersDesktop);
+  final queryParts = _normalizedWords(query);
+
+  final results = <ProviderSearchResult>[];
+  var failedProviderCount = 0;
+  var offlineFailureCount = 0;
+  var completedProviderCount = 0;
+  var activeJobs = 0;
+  var cancelled = false;
+  var finished = false;
+  final queue = List<NovaFlixProvider>.of(uniqueProviders);
+  final activeTokens = <CancelToken>{};
+  final activeProviders = <NovaFlixProvider>{};
+
+  Timer? throttleTimer;
+  var pendingEmit = false;
+  var lastEmittedSignature = '';
+
+  late final StreamController<SearchAggregateState> controller;
+
+  bool dead() => cancelled || isCancelled();
+
+  SearchAggregateState snapshot({required bool loading}) =>
+      SearchAggregateState(
+        results: List.of(results),
+        isLoading: loading,
+        failedProviderCount: failedProviderCount,
+        offlineFailureCount: offlineFailureCount,
+        totalProviderCount: total,
+        completedProviderCount: completedProviderCount,
+      );
+
+  void doEmit({bool force = false}) {
+    pendingEmit = false;
+    if (controller.isClosed || dead()) return;
+    final loading = queue.isNotEmpty || activeJobs > 0;
+    // Skip rebuilds when nothing the UI shows has changed. Progress
+    // (completed count) is part of the signature: a skeleton that
+    // never moves for 40 s reads as a hang even when providers are
+    // answering empty one by one.
+    final signature =
+        '${results.length}/$completedProviderCount/'
+        '$failedProviderCount/$loading';
+    if (!force && signature == lastEmittedSignature) return;
+    lastEmittedSignature = signature;
+    try {
+      controller.add(snapshot(loading: loading));
+    } catch (_) {
+      // A closed/raced controller must never become an uncaught
+      // async error that takes the app down mid-search.
+    }
+  }
+
+  void scheduleEmit({bool force = false}) {
+    if (dead() || controller.isClosed) return;
+    if (force) {
+      throttleTimer?.cancel();
+      throttleTimer = null;
+      doEmit(force: true);
+      return;
+    }
+    pendingEmit = true;
+    final throttle = (io.Platform.isAndroid || io.Platform.isIOS)
+        ? const Duration(milliseconds: 400)
+        : const Duration(milliseconds: 150);
+    throttleTimer ??= Timer(throttle, () {
+      throttleTimer = null;
+      if (pendingEmit) doEmit();
+    });
+  }
+
+  void cancelEverything() {
+    if (cancelled) return;
+    cancelled = true;
+    queue.clear();
+    throttleTimer?.cancel();
+    throttleTimer = null;
+    for (final token in activeTokens) {
+      if (!token.isCancelled) {
+        try {
+          token.cancel('Search cancelled');
+        } catch (_) {}
+      }
+    }
+    // Drop JS evals still queued for in-flight providers so the
+    // shared runtime is not left chewing on an abandoned search.
+    for (final provider in activeProviders) {
+      try {
+        provider.cancelInit();
+      } catch (_) {}
+    }
+    if (!controller.isClosed) {
+      unawaited(controller.close().catchError((_) {}));
+    }
+  }
+
+  void finishIfDone() {
+    if (finished || dead()) return;
+    if (activeJobs > 0 || queue.isNotEmpty) return;
+    finished = true;
+    scheduleEmit(force: true);
+    try {
+      onFinished?.call();
+    } catch (_) {}
+    if (!controller.isClosed) {
+      unawaited(controller.close().catchError((_) {}));
+    }
+  }
+
+  late final void Function() pump;
+
+  Future<void> runOne(NovaFlixProvider provider) async {
+    final token = CancelToken();
+    activeTokens.add(token);
+    activeProviders.add(provider);
+    try {
+      if (dead() || token.isCancelled) return;
+      final rawResults = await provider
+          .search(query, cancelToken: token)
+          .timeout(
+            providerTimeout,
+            onTimeout: () {
+              // Free the slot and stop the work, not just the wait:
+              // cancelling the token hangs up the provider's HTTP,
+              // cancelInit drops any JS eval still queued for it.
+              if (!token.isCancelled) {
+                try {
+                  token.cancel('Search provider deadline exceeded');
+                } catch (_) {}
+              }
+              try {
+                provider.cancelInit();
+              } catch (_) {}
+              throw _ProviderDeadlineExceeded(provider.packageName);
+            },
+          );
+      if (dead() || token.isCancelled) return;
+      final bounded = boundSearchResults(
+        rawResults,
+        provider.packageName,
+        queryParts,
+      );
+      if (bounded.isNotEmpty) {
+        results.add(
+          ProviderSearchResult(
+            providerId: provider.packageName,
+            providerName: provider.name,
+            results: bounded,
+          ),
+        );
+      }
+    } catch (e) {
+      // Isolated per provider, whatever it threw — including JS
+      // engine errors. Cancellation is not a failure.
+      if (dead()) return;
+      if (e is DioException && e.type == DioExceptionType.cancel) return;
+      failedProviderCount++;
+      if (e is! _ProviderDeadlineExceeded && searchErrorLooksOffline(e)) {
+        offlineFailureCount++;
+      }
+    } finally {
+      activeJobs--;
+      activeTokens.remove(token);
+      activeProviders.remove(provider);
+      if (!dead()) {
+        completedProviderCount++;
+        scheduleEmit();
+        pump();
+        finishIfDone();
+      }
+    }
+  }
+
+  pump = () {
+    while (!dead() && activeJobs < slots && queue.isNotEmpty) {
+      final provider = queue.removeAt(0);
+      activeJobs++;
+      // runOne never throws (every path is caught), but belt and
+      // braces: an unawaited future erroring is exactly how a
+      // search takes the whole app down.
+      unawaited(runOne(provider).catchError((_) {}));
+    }
+  };
+
+  controller = StreamController<SearchAggregateState>(
+    onListen: () {
+      scheduleEmit(force: true);
+      pump();
+      finishIfDone();
+    },
+    onCancel: cancelEverything,
+  );
+
+  if (cancelSignal != null) {
+    unawaited(cancelSignal.then((_) => cancelEverything()).catchError((_) {}));
+  }
+
+  return controller.stream;
 }
 
 Stream<SearchAggregateState> searchAllProviders(
@@ -149,7 +510,8 @@ Stream<SearchAggregateState> searchAllProviders(
   ExtensionManager manager, {
   required SearchFilter filter,
   required bool Function() isCancelled,
-}) async* {
+  Future<void>? cancelSignal,
+}) {
   final allProviders = manager.getAllProviders();
   final preferredAudio = ref
       .read(settingsRepositoryProvider)
@@ -177,273 +539,17 @@ Stream<SearchAggregateState> searchAllProviders(
     });
   }).toList();
   debugPrint(
-    '[SEARCH DBG] searchAllProviders called: query="$query", providers=${providers.length}, cancelled=${isCancelled()}',
+    '[SEARCH] query="$query", providerSources=${providers.length} '
+    '(installed plugins may fan out into sub-providers)',
   );
 
-  if (query.isEmpty || providers.isEmpty) {
-    // totalProviderCount stays honest: 0 here with a real query is
-    // how the UI knows there was nothing to search with, as opposed
-    // to providers answering with no matches.
-    yield SearchAggregateState(
-      results: const [],
-      isLoading: false,
-      totalProviderCount: query.isEmpty ? providers.length : 0,
-    );
-    return;
-  }
-
-  yield SearchAggregateState(
-    results: const [],
-    isLoading: true,
-    totalProviderCount: providers.length,
+  return runProviderSearch(
+    providers: providers,
+    query: query,
+    isCancelled: isCancelled,
+    cancelSignal: cancelSignal,
+    onFinished: manager.runGC,
   );
-
-  final results = <ProviderSearchResult>[];
-  var failedProviderCount = 0;
-  var offlineFailureCount = 0;
-  final queryLower = query.toLowerCase();
-  final queryParts = queryLower.split(' ').where((s) => s.isNotEmpty).toList();
-
-  final controller = StreamController<SearchAggregateState>();
-
-  // Semaphore sizing based on hardware
-  int getSemaphoreSize() {
-    int maxSlots = 8;
-    try {
-      final cores = io.Platform.numberOfProcessors;
-      if (io.Platform.isMacOS || io.Platform.isWindows || io.Platform.isLinux) {
-        maxSlots = 32;
-      } else {
-        // Mobile: eval burst queue serializes HTTP callbacks, but CF bypass
-        // WebView GPU init is still expensive — cap at 8 to avoid triggering
-        // too many concurrent CF solves while the spawn semaphore queues them.
-        maxSlots = (cores).clamp(4, 8);
-      }
-    } catch (_) {}
-    return maxSlots;
-  }
-
-  final maxSlots = getSemaphoreSize();
-  int activeJobs = 0;
-
-  // Livestream-only providers (large M3U playlists) are deprioritized to the
-  // back of the queue. They still run and IPTV channel searches work; we just
-  // let movie/series providers finish their burst first to reduce peak jank.
-  final sortedProviders = List<NovaFlixProvider>.from(providers)
-    ..sort((a, b) {
-      final aLiveOnly =
-          a.supportedTypes.isNotEmpty &&
-          a.supportedTypes.every((t) => t == ProviderType.livestream);
-      final bLiveOnly =
-          b.supportedTypes.isNotEmpty &&
-          b.supportedTypes.every((t) => t == ProviderType.livestream);
-      if (aLiveOnly == bLiveOnly) return 0;
-      return aLiveOnly ? 1 : -1;
-    });
-  final queue = List<NovaFlixProvider>.from(sortedProviders);
-  final List<CancelToken> activeTokens = [];
-  final List<NovaFlixProvider> activeProviders = [];
-  bool isCompleted = false;
-
-  Timer? throttleTimer;
-  bool pendingEmit = false;
-  // Track what was last emitted so we skip rebuilds when nothing new arrived.
-  int lastEmittedResultCount = 0;
-
-  void doEmit({bool force = false}) {
-    if (controller.isClosed || isCancelled()) {
-      return;
-    }
-    final stillLoading = queue.isNotEmpty || activeJobs > 0;
-    // Skip the rebuild if no new results have arrived since the last emit
-    // (e.g. a batch of providers all returned empty). Always emit on the
-    // final event so isLoading flips to false.
-    if (!force && stillLoading && results.length == lastEmittedResultCount) {
-      pendingEmit = false;
-      return;
-    }
-    lastEmittedResultCount = results.length;
-    final totalItems = results.fold<int>(0, (sum, r) => sum + r.results.length);
-    debugPrint(
-      '[SEARCH DBG] doEmit — ${results.length} providers, $totalItems items, loading=$stillLoading',
-    );
-    controller.add(
-      SearchAggregateState(
-        results: List.from(results),
-        isLoading: stillLoading,
-        failedProviderCount: failedProviderCount,
-        offlineFailureCount: offlineFailureCount,
-        totalProviderCount: providers.length,
-      ),
-    );
-    pendingEmit = false;
-  }
-
-  void scheduleEmit({bool force = false}) {
-    if (isCancelled() || controller.isClosed) return;
-
-    if (force) {
-      throttleTimer?.cancel();
-      throttleTimer = null;
-      doEmit(force: true);
-      return;
-    }
-
-    pendingEmit = true;
-    // Mobile gets a wider throttle window to reduce rebuild frequency
-    // during high-concurrency search phases (70 providers).
-    final throttleDuration = (io.Platform.isAndroid || io.Platform.isIOS)
-        ? const Duration(milliseconds: 500)
-        : const Duration(milliseconds: 150);
-    throttleTimer ??= Timer(throttleDuration, () {
-      throttleTimer = null;
-      if (pendingEmit) doEmit();
-    });
-  }
-
-  void processNext() {
-    if (isCancelled()) {
-      for (final t in activeTokens) {
-        if (!t.isCancelled) t.cancel('Search cancelled');
-      }
-      activeTokens.clear();
-      // Drop any IIFE evals still waiting in the JS queue for active providers.
-      for (final p in activeProviders) {
-        p.cancelInit();
-      }
-      activeProviders.clear();
-      return;
-    }
-
-    // Fill up to max slots
-    while (activeJobs < maxSlots && queue.isNotEmpty) {
-      final provider = queue.removeAt(0);
-      activeJobs++;
-      final token = CancelToken();
-      activeTokens.add(token);
-      activeProviders.add(provider);
-
-      Future(() async {
-        if (isCancelled() || token.isCancelled) {
-          debugPrint(
-            '[SEARCH DBG] SKIP ${provider.packageName} — cancelled before start',
-          );
-          return;
-        }
-
-        try {
-          debugPrint('[SEARCH DBG] START ${provider.packageName}');
-          final rawResults = await provider.search(query, cancelToken: token);
-          debugPrint(
-            '[SEARCH DBG] DONE ${provider.packageName} — rawResults=${rawResults.length}',
-          );
-          if (isCancelled() || token.isCancelled) {
-            debugPrint(
-              '[SEARCH DBG] CANCELLED after search ${provider.packageName}',
-            );
-            return;
-          }
-
-          final providerItems = rawResults
-              .map(
-                (item) => MultimediaItem(
-                  title: item.title,
-                  url: item.url,
-                  posterUrl: item.posterUrl,
-                  bannerUrl: item.bannerUrl,
-                  description: item.description,
-                  contentType: item.contentType,
-                  episodes: item.episodes,
-                  provider: provider.packageName,
-                ),
-              )
-              .toList();
-
-          // For small result sets, skip the compute() isolate overhead
-          // (spawn + serialize + deserialize costs more than the filter work).
-          final filtered = providerItems.length < 30
-              ? _filterItems(_FilterParams(providerItems, queryParts))
-              : await compute(
-                  _filterItems,
-                  _FilterParams(providerItems, queryParts),
-                );
-          debugPrint(
-            '[SEARCH DBG] FILTERED ${provider.packageName} — ${filtered.length}/${providerItems.length} items',
-          );
-
-          if (isCancelled() || token.isCancelled) {
-            debugPrint(
-              '[SEARCH DBG] CANCELLED after filter ${provider.packageName}',
-            );
-            return;
-          }
-
-          // Only add to state when there are actual results — empty entries
-          // grow the list, force larger List.from() copies in doEmit, and
-          // cause needless ListView rebuilds for no visual change.
-          if (filtered.isNotEmpty) {
-            results.add(
-              ProviderSearchResult(
-                providerId: provider.packageName,
-                providerName: provider.name,
-                results: filtered,
-              ),
-            );
-            debugPrint(
-              '[SEARCH DBG] ADDED ${provider.packageName} — total results sets=${results.length}',
-            );
-          }
-        } catch (e) {
-          debugPrint('[SEARCH DBG] ERROR ${provider.packageName}: $e');
-          if (isCancelled() || token.isCancelled) {
-            debugPrint(
-              '[SEARCH DBG] CANCELLED during error ${provider.packageName}',
-            );
-            return;
-          }
-          if (e is DioException && e.type == DioExceptionType.cancel) return;
-          // No error *entries* in the results list (they would grow
-          // state for no visual benefit), but the failure itself is
-          // counted: without this, a dead network finished as an
-          // empty result set and the UI called it "No results
-          // found". The final forced emit carries the counts.
-          failedProviderCount++;
-          if (searchErrorLooksOffline(e)) offlineFailureCount++;
-        } finally {
-          activeJobs--;
-          activeTokens.remove(token);
-          activeProviders.remove(provider);
-
-          final isLast = activeJobs == 0 && queue.isEmpty;
-          debugPrint(
-            '[SEARCH DBG] FINALLY ${provider.packageName} — activeJobs=$activeJobs, queueLeft=${queue.length}, isLast=$isLast, cancelled=${isCancelled()}, controllerClosed=${controller.isClosed}',
-          );
-          scheduleEmit(force: isLast);
-
-          if (isLast && !isCompleted) {
-            isCompleted = true;
-            debugPrint(
-              '[SEARCH DBG] ALL DONE — total result sets=${results.length}',
-            );
-            manager.runGC();
-            if (!controller.isClosed) {
-              unawaited(
-                Future.microtask(() {
-                  if (!controller.isClosed) controller.close();
-                }),
-              );
-            }
-          } else if (!isCancelled()) {
-            processNext();
-          }
-        }
-      });
-    }
-  }
-
-  processNext();
-
-  yield* controller.stream;
 }
 
 @Riverpod(keepAlive: true)
@@ -471,9 +577,15 @@ Stream<SearchAggregateState> searchResults(Ref ref) {
   debugPrint('[SEARCH DBG] searchResults PROVIDER BUILT — query="$query"');
 
   var cancelled = false;
+  final cancelSignal = Completer<void>();
   ref.onDispose(() {
-    debugPrint('[SEARCH DBG] searchResults DISPOSED — query="$query"');
     cancelled = true;
+    // Completing the signal is what actually stops the old fan-out
+    // (queue dropped, HTTP tokens cancelled, queued JS evals
+    // dropped) the moment the query changes or search is left —
+    // a polled flag alone let hung providers keep running under
+    // the next search.
+    if (!cancelSignal.isCompleted) cancelSignal.complete();
   });
 
   return searchAllProviders(
@@ -482,6 +594,7 @@ Stream<SearchAggregateState> searchResults(Ref ref) {
     manager,
     filter: filter,
     isCancelled: () => cancelled,
+    cancelSignal: cancelSignal.future,
   );
 }
 

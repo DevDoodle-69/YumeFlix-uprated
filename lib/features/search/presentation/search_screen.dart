@@ -644,6 +644,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               kind: failureKind,
               failedProviderCount: state.failedProviderCount,
               totalProviderCount: state.totalProviderCount,
+              answeredProviderCount: state.answeredProviderCount,
               onRetry: _retrySearch,
               onSetupExtensions: () =>
                   const ExtensionsRoute().push<void>(context),
@@ -653,9 +654,17 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           return _buildEmptyState(context);
         } else if (allResults.isEmpty && state.isLoading) {
           // Skeleton in the results' own shape, never a bare spinner on a
-          // blank screen: the viewer sees where results will land.
-          return _buildResultsSkeleton();
+          // blank screen: the viewer sees where results will land, and
+          // the progress line proves providers are answering (or
+          // failing) instead of the search hanging.
+          return _buildResultsSkeleton(state: state);
         }
+
+        // Results that arrived always win the screen. Failures — and
+        // providers still answering — are a secondary banner above
+        // them, never a replacement for them.
+        final showStatusBanner =
+            state.failedProviderCount > 0 || state.isLoading;
 
         // RepaintBoundary isolates list repaints from the rest of the
         // screen (app bar, background) so each incremental result update
@@ -665,17 +674,29 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             padding: EdgeInsets.only(
               bottom: CustomBottomNavBar.contentBottomPadding(context),
             ),
-            itemCount: state.results.length,
+            itemCount: state.results.length + (showStatusBanner ? 1 : 0),
             itemBuilder: (context, index) {
-              final pResult = state.results[index];
+              if (showStatusBanner && index == 0) {
+                return SearchPartialFailureBanner(
+                  failedProviderCount: state.failedProviderCount,
+                  totalProviderCount: state.totalProviderCount,
+                  completedProviderCount: state.completedProviderCount,
+                  isLoading: state.isLoading,
+                  onRetry: _retrySearch,
+                );
+              }
+              final resultIndex = showStatusBanner ? index - 1 : index;
+              final pResult = state.results[resultIndex];
               return StaggeredEntrance(
-                index: index,
+                index: resultIndex,
                 child: SearchResultSection(
                   key: ValueKey(pResult.providerId),
                   providerName: pResult.providerName,
                   providerId: pResult.providerId,
                   results: pResult.results,
-                  firstCardFocusNode: index == 0 ? _firstResultFocusNode : null,
+                  firstCardFocusNode: resultIndex == 0
+                      ? _firstResultFocusNode
+                      : null,
                 ),
               );
             },
@@ -699,13 +720,29 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   /// Skeleton rows in the results' own shape (poster + two text lines),
   /// in the same neutral shimmer the home and explore rails use.
-  Widget _buildResultsSkeleton() {
+  Widget _buildResultsSkeleton({SearchAggregateState? state}) {
+    final showProgress =
+        state != null && state.isLoading && state.totalProviderCount > 0;
     return ListView.builder(
       padding: EdgeInsets.only(
         bottom: CustomBottomNavBar.contentBottomPadding(context),
       ),
-      itemCount: 6,
+      itemCount: 6 + (showProgress ? 1 : 0),
       itemBuilder: (context, index) {
+        if (showProgress && index == 0) {
+          final theme = Theme.of(context);
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            child: Text(
+              'Searching ${state.totalProviderCount} provider sources — '
+              '${state.completedProviderCount} answered'
+              '${state.failedProviderCount > 0 ? ', ${state.failedProviderCount} failed' : ''}…',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          );
+        }
         return Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: Row(

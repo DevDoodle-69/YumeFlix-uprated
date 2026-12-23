@@ -8,6 +8,7 @@ import '../../../core/router/app_router.dart';
 import '../../../core/theme/design_tokens.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../../core/utils/layout_constants.dart';
+import '../../../shared/widgets/custom_bottom_nav.dart';
 import '../../../shared/widgets/section_header.dart';
 
 import 'package:yumeflix/l10n/generated/app_localizations.dart';
@@ -59,7 +60,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   void _onScroll() {
     if (!_scrollController.hasClients) return;
-    final opacity = (_scrollController.offset / 20).clamp(0.0, 1.0);
+    // Ramp over 6 dp, not 20: at 20 a row 10 dp under the bar sat
+    // behind a half-opacity fade — readable and sliced, which is
+    // exactly the half-clipped row this fade exists to prevent.
+    // At rest (offset 0) it is still fully off, so the first group
+    // title inside the fade zone stays clear.
+    final opacity = (_scrollController.offset / 6).clamp(0.0, 1.0);
     if (opacity != _headerFadeOpacity.value) {
       _headerFadeOpacity.value = opacity;
     }
@@ -188,9 +194,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         // bottom edge with a hard cut. A gradient in the body's top
         // colour, painted over the list's top edge, lets rows
         // dissolve into the header instead. It needs an opaque
-        // plateau, not just a 32 dp ramp: the ramp alone left row
-        // text half-visible (readable, sliced) under the title.
-        // 56 dp total — fully opaque for the first ~45%, then
+        // plateau, not just a ramp: a ramp alone leaves row text
+        // half-visible (readable, sliced) under the title — and so
+        // did a slow scroll-driven opacity ramp (see _onScroll).
+        // 72 dp total — fully opaque for the first half (36 dp,
+        // taller than a settings row's text block), then
         // dissolving — so a row is gone before it reaches the bar.
         // Scroll-driven opacity: at rest the first group title sits
         // inside this zone and the fade must not wash it.
@@ -211,14 +219,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     // scrolling back never replays it over live rows.
                     scrollCacheExtent: const ScrollCacheExtent.pixels(2600),
                     // Vertical only; SettingsGroup owns the horizontal
-                    // inset. Bottom padding clears the floating dock with
-                    // room to spare, so the last rows and footer are never
-                    // trapped under it.
+                    // inset. Bottom padding is dock-aware: inside the
+                    // shell MediaQuery bottom padding already includes
+                    // the dock's reserved height, so
+                    // contentBottomPadding tracks the real dock top
+                    // edge at any system inset; the 124 floor keeps
+                    // clearance where there is no dock (TV/widescreen)
+                    // or the injected padding is absent. (The old
+                    // 124 + viewPadding double-counted the shell's
+                    // injected inset.)
                     padding: EdgeInsets.fromLTRB(
                       0,
                       LayoutConstants.spacingSm,
                       0,
-                      124 + MediaQuery.viewPaddingOf(context).bottom,
+                      CustomBottomNavBar.contentBottomPadding(context) > 124
+                          ? CustomBottomNavBar.contentBottomPadding(context)
+                          : 124,
                     ),
                     children: [
                       for (var i = 0; i < groups.length; i++) ...[
@@ -237,7 +253,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               top: 0,
               left: 0,
               right: 0,
-              height: 56,
+              height: 72,
               child: ValueListenableBuilder<double>(
                 valueListenable: _headerFadeOpacity,
                 builder: (context, opacity, child) =>
@@ -263,7 +279,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                   : colors.surfaceContainerLow)
                               .withValues(alpha: 0),
                         ],
-                        stops: const [0.0, 0.45, 1.0],
+                        stops: const [0.0, 0.5, 1.0],
                       ),
                     ),
                   ),

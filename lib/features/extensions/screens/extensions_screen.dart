@@ -57,6 +57,14 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
   /// is about to destroy can be put back. See [_showRepositoriesTab].
   bool _wantsBodyFocus = false;
 
+  /// Drives the dissolve strip under the tabs: off at rest (the
+  /// first card sits inside the fade zone), fully on after 6 dp of
+  /// scroll. Without it rows were sliced half-readable at the tab
+  /// bar's bottom edge (the Repositories line half-clipped under
+  /// the tabs). Fed by scroll notifications from whichever tab
+  /// list is moving; the horizontal TabBarView is ignored.
+  final ValueNotifier<double> _headerFadeOpacity = ValueNotifier<double>(0);
+
   @override
   void initState() {
     super.initState();
@@ -68,7 +76,63 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
   void dispose() {
     _tabController.removeListener(_handleTabSettled);
     _tabController.dispose();
+    _headerFadeOpacity.dispose();
     super.dispose();
+  }
+
+  bool _onTabScroll(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    // 6 dp ramp, not a slow fade: a half-opacity strip leaves the
+    // row under the tabs readable and sliced.
+    final opacity = (notification.metrics.pixels / 6).clamp(0.0, 1.0);
+    if (opacity != _headerFadeOpacity.value) {
+      _headerFadeOpacity.value = opacity;
+    }
+    return false;
+  }
+
+  /// [child] (the TabBarView) with the under-tabs dissolve strip
+  /// painted over its top edge. Opaque plateau for the first half
+  /// of 64 dp, then dissolving, in the scaffold colour — rows are
+  /// gone before they reach the tabs. Pointer-transparent.
+  Widget _withHeaderFade(Widget child) {
+    return Stack(
+      children: [
+        NotificationListener<ScrollNotification>(
+          onNotification: _onTabScroll,
+          child: child,
+        ),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 64,
+          child: ValueListenableBuilder<double>(
+            valueListenable: _headerFadeOpacity,
+            builder: (context, opacity, fade) =>
+                Opacity(opacity: opacity, child: fade),
+            child: IgnorePointer(
+              child: Builder(
+                builder: (context) {
+                  final canvas = Theme.of(context).scaffoldBackgroundColor;
+                  return DecoratedBox(
+                    key: const ValueKey('extensions-header-fade'),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [canvas, canvas, canvas.withValues(alpha: 0)],
+                        stops: const [0.0, 0.5, 1.0],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   /// Shows the Repositories tab, and takes focus with it.
@@ -259,7 +323,7 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 800),
-                child: tabView,
+                child: _withHeaderFade(tabView),
               ),
             ),
           ),
@@ -269,6 +333,12 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
 
     return Scaffold(
       appBar: AppBar(
+        // Explicitly opaque (not just theme-default): rows must not
+        // scroll readable under the title/tabs. The dissolve strip
+        // below the tabs handles the boundary itself.
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded),
           tooltip: MaterialLocalizations.of(context).backButtonTooltip,
@@ -301,7 +371,7 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 800),
-          child: tabView,
+          child: _withHeaderFade(tabView),
         ),
       ),
     );
@@ -327,19 +397,37 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
         .map((p) => p.packageName)
         .toSet();
 
-    final installedPlugins = state.installedPlugins
-        .where(
-          (p) =>
-              !p.isDebug &&
-              (state.availablePlugins.isEmpty ||
-                  allAvailablePackageNames.contains(p.packageName)),
-        )
-        .toList();
+    // Built-in (bundled) plugins — MovieSubLK ships in the APK with
+    // repositoryId 'Bundled' and appears in no repository catalog,
+    // so the old partition buried it in the "not in repositories"
+    // section below the whole installed list and it could not be
+    // located. Built-ins always sit in the main Installed section,
+    // first, whatever the catalogs contain.
+    bool isBuiltIn(ExtensionPlugin p) =>
+        p.repositoryId.toLowerCase() == 'bundled' ||
+        p.repositoryId == 'LocalAssets';
+
+    final installedPlugins =
+        state.installedPlugins
+            .where(
+              (p) =>
+                  !p.isDebug &&
+                  (isBuiltIn(p) ||
+                      state.availablePlugins.isEmpty ||
+                      allAvailablePackageNames.contains(p.packageName)),
+            )
+            .toList()
+          ..sort((a, b) {
+            final byBuiltIn = (isBuiltIn(b) ? 1 : 0) - (isBuiltIn(a) ? 1 : 0);
+            if (byBuiltIn != 0) return byBuiltIn;
+            return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+          });
 
     final installedOnlyPlugins = state.installedPlugins
         .where(
           (p) =>
               !p.isDebug &&
+              !isBuiltIn(p) &&
               state.availablePlugins.isNotEmpty &&
               !allAvailablePackageNames.contains(p.packageName),
         )
@@ -809,7 +897,10 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
           children: [
             Text(
               repo.name,
-              maxLines: 1,
+              // Two lines before ellipsis: repository names are
+              // often host/path ('raw.githubusercontent.com/...')
+              // and one line truncated them to 'raw.github…'.
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.titleMedium
                   ?.copyWith(fontWeight: FontWeight.w800),
@@ -1101,8 +1192,8 @@ class _PluginTileState extends ConsumerState<_PluginTile> {
       // into the subtitle meta line below — it was eating ~90 dp of
       // the title's width. Together the name gets the full row width
       // minus leading/trailing, which fits it at 360 dp.
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-      horizontalTitleGap: 12,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+      horizontalTitleGap: 10,
       minLeadingWidth: 44,
       leading: Container(
         width: 44,
@@ -1134,8 +1225,12 @@ class _PluginTileState extends ConsumerState<_PluginTile> {
         widget.plugin.name,
         style: Theme.of(context).textTheme.titleMedium
             ?.copyWith(fontWeight: FontWeight.w700),
+        // Title width first, and two lines before ellipsis: names
+        // like 'VegaMovies & ...' truncated to 'VegaMovies & R…'
+        // on one line even though the row had vertical room.
+        // Ellipsis is now only for truly long names.
         overflow: TextOverflow.ellipsis,
-        maxLines: 1,
+        maxLines: 2,
       ),
       subtitle: _buildSubtitle(
         context,
@@ -1208,6 +1303,11 @@ class _PluginTileState extends ConsumerState<_PluginTile> {
                       }
 
                       return IconButton(
+                        constraints: const BoxConstraints.tightFor(
+                          width: 40,
+                          height: 48,
+                        ),
+                        padding: EdgeInsets.zero,
                         focusNode: _settingsFocusNode,
                         icon: const Icon(Icons.settings_outlined),
                         tooltip: l10n.settings,
@@ -1228,6 +1328,11 @@ class _PluginTileState extends ConsumerState<_PluginTile> {
 
                 if (isInstalled)
                   IconButton(
+                    constraints: const BoxConstraints.tightFor(
+                      width: 40,
+                      height: 48,
+                    ),
+                    padding: EdgeInsets.zero,
                     icon: Icon(
                       Icons.delete,
                       color: Theme.of(context).colorScheme.error,
@@ -1241,6 +1346,11 @@ class _PluginTileState extends ConsumerState<_PluginTile> {
                   )
                 else
                   IconButton(
+                    constraints: const BoxConstraints.tightFor(
+                      width: 40,
+                      height: 48,
+                    ),
+                    padding: EdgeInsets.zero,
                     icon: Icon(
                       Icons.download_rounded,
                       color: Theme.of(context).brightness == Brightness.dark
@@ -1316,6 +1426,15 @@ class _PluginTileState extends ConsumerState<_PluginTile> {
           runSpacing: 4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
+            // Built-in marker: the bundled plugin (MovieSubLK) is
+            // pinned to the top of Installed; the chip says why it
+            // is there and that it needs no repository.
+            if (widget.plugin.repositoryId.toLowerCase() == 'bundled' ||
+                widget.plugin.repositoryId == 'LocalAssets')
+              const GlassChip(
+                label: 'Built-in',
+                icon: Icons.inventory_2_outlined,
+              ),
             if (isInstalled)
               GlassChip.accent(
                 AppLocalizations.of(context)!.installed,

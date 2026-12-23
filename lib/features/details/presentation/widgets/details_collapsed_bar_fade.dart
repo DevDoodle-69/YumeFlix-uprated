@@ -28,6 +28,12 @@ double detailsBarFadeOpacity({
 /// occludes content in the button zone, this strip fades content
 /// out on its way there, so nothing is ever half-clipped or
 /// readable through the glass circles. Pointer-transparent.
+///
+/// The gradient has an opaque plateau, not a bare ramp: the old
+/// 28 dp canvas-to-transparent ramp left the Play button's top edge
+/// half-faded (readable, sliced) under the collapsed bar while
+/// scrolling. 48 dp total, fully opaque for the first half, so a
+/// button is gone before its top reaches the bar.
 class DetailsCollapsedBarFade extends StatelessWidget {
   const DetailsCollapsedBarFade({
     super.key,
@@ -36,7 +42,10 @@ class DetailsCollapsedBarFade extends StatelessWidget {
   });
 
   /// Strip height below the bar.
-  static const double height = 28;
+  static const double height = 48;
+
+  /// Fraction of [height] that is fully opaque before dissolving.
+  static const double plateauFraction = 0.5;
 
   /// 0 while the hero is expanded, 1 once collapsed. See
   /// [detailsBarFadeOpacity].
@@ -57,7 +66,8 @@ class DetailsCollapsedBarFade extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [color, color.withValues(alpha: 0)],
+              colors: [color, color, color.withValues(alpha: 0)],
+              stops: const [0.0, plateauFraction, 1.0],
             ),
           ),
           child: const SizedBox(height: height, width: double.infinity),

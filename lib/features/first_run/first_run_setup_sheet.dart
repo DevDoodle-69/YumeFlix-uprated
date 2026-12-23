@@ -155,8 +155,23 @@ class _FirstRunSetupSheetBodyState extends State<_FirstRunSetupSheetBody> {
   bool _autoDismissArmed = false;
 
   @override
+  void initState() {
+    super.initState();
+    // Downloads can finish before the popup's first frame (fast
+    // network / resume with everything already installed): the sheet
+    // then first builds already finished, and didUpdateWidget never
+    // fires — arm here too so the brief completion state still
+    // auto-dismisses instead of sticking.
+    _armAutoDismissIfFinished();
+  }
+
+  @override
   void didUpdateWidget(_FirstRunSetupSheetBody oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _armAutoDismissIfFinished();
+  }
+
+  void _armAutoDismissIfFinished() {
     // Clean finish: give the success state a moment on screen, then get
     // out of the way. Any failure keeps the popup up for Retry/Continue.
     final state = widget.state;
