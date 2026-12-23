@@ -224,6 +224,81 @@ VideoHealth videoHealthFor({
   return VideoHealth.ok;
 }
 
+/// Whether an attempt that has not shown a picture yet has proved one, is
+/// still entitled to wait, or has proved the opposite.
+///
+/// An advancing position is NOT proof of a picture: audio drives libVLC's
+/// clock, so a hardware decoder that never renders to its surface (the
+/// black-screen-with-sound failure) advances the timeline perfectly. The
+/// only proof is libVLC's displayed-pictures counter moving. Treating
+/// position as proof cancelled the first-frame deadline and dismissed the
+/// startup view over a black rectangle, leaving the viewer with controls
+/// over nothing and recovery minutes away.
+enum PictureVerdict {
+  /// No verdict yet: keep the startup view up and keep sampling.
+  waiting,
+
+  /// A picture is reaching the screen (or this media has none to reach it).
+  confirmed,
+
+  /// The clock ran, a video track exists, and not one picture displayed:
+  /// reopen the same source with software decoding, which bypasses a
+  /// wedged MediaCodec/surface path.
+  absentSoftwareRetry,
+
+  /// Software decoding also showed nothing: the source itself is the
+  /// problem, hand it to the failover ladder.
+  absentFailover,
+}
+
+/// How long the clock may advance with a video track present and zero
+/// displayed pictures before the picture is judged absent.
+///
+/// Long enough for a slow first keyframe after a resume seek, short enough
+/// that the viewer is not left tapping a black screen: the startup view is
+/// still up for this whole window, saying what is happening.
+const Duration kPictureAbsentAfter = Duration(seconds: 5);
+
+/// How long the clock may advance before playback is accepted as pictured
+/// when the backend reports no decoder counters at all.
+///
+/// A backend that cannot count displayed pictures must not strand the
+/// viewer on the startup view forever; position plus a known video shape
+/// is the best evidence it can offer, accepted only after this wait.
+const Duration kPictureFallbackConfirmAfter = Duration(seconds: 6);
+
+/// Reads the pre-first-picture evidence for one attempt.
+///
+/// [advancingFor] is time the position has actually moved, not wall time
+/// since open: a source still buffering has not had its chance yet.
+/// [displayed] is the attempt's absolute displayed-pictures count (a reopen
+/// resets the native counters).
+PictureVerdict pictureVerdictFor({
+  required bool statsAvailable,
+  required bool hasVideoTrack,
+  required Duration advancingFor,
+  required int displayed,
+  required bool softwareRetryUsed,
+}) {
+  if (displayed > 0) return PictureVerdict.confirmed;
+  // Audio-only media has no picture to wait for; a short advance is proof
+  // enough that it is playing.
+  if (!hasVideoTrack) {
+    return advancingFor >= const Duration(seconds: 2)
+        ? PictureVerdict.confirmed
+        : PictureVerdict.waiting;
+  }
+  if (!statsAvailable) {
+    return advancingFor >= kPictureFallbackConfirmAfter
+        ? PictureVerdict.confirmed
+        : PictureVerdict.waiting;
+  }
+  if (advancingFor < kPictureAbsentAfter) return PictureVerdict.waiting;
+  return softwareRetryUsed
+      ? PictureVerdict.absentFailover
+      : PictureVerdict.absentSoftwareRetry;
+}
+
 /// The rendition heights an adaptive ladder is actually built around.
 ///
 /// Ascending, and the only values [adaptiveMaxHeightFor] and [stepDownFrom]

@@ -6,7 +6,6 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart'
@@ -263,12 +262,25 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// kept in [_resumePosition].
   ProgressSample? _sample;
 
-  /// Whether the current attempt has produced any playback at all.
+  /// Whether the current attempt has produced a confirmed picture.
   ///
-  /// Distinct from `_sample != null`: a livestream reports no duration and a
-  /// short clip is below the resumable threshold, so neither produces a sample
-  /// despite playing.
+  /// Confirmed means libVLC's displayed-pictures counter moved (see
+  /// [pictureVerdictFor]), NOT that the position advanced: audio drives the
+  /// clock, so a decoder that never renders advances the timeline over a
+  /// black rectangle. Until this is true the startup view stays up.
   bool _sawFrames = false;
+
+  /// Time the position has actually advanced on this attempt. The
+  /// pre-first-picture verdict is measured in this, not wall time, so a
+  /// source still buffering is not convicted for a picture it has not had
+  /// the chance to show.
+  Duration _advancingFor = Duration.zero;
+
+  /// Whether this source has already had its software-decoding retry for a
+  /// picture that never arrived. One per source: a second absence is the
+  /// source's fault and belongs to failover.
+  bool _softwareDecodeUsed = false;
+  int _softwareDecodeIndex = -1;
 
   /// Whether the engine has been handed this attempt's media yet.
   ///
@@ -1088,6 +1100,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     int index, {
     required Duration startAt,
     int retries = 0,
+    bool softwareDecode = false,
   }) async {
     final resolved = _resolved;
     if (resolved == null || _disposed) return;
@@ -1139,6 +1152,14 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // 'Now playing' tick follows through a failover or a trial revert.
     _publishPanelData();
     _attemptRetries = retries;
+    if (softwareDecode) {
+      _softwareDecodeUsed = true;
+      _softwareDecodeIndex = index;
+    } else if (index != _softwareDecodeIndex) {
+      // A different source has not had its retry yet.
+      _softwareDecodeUsed = false;
+      _softwareDecodeIndex = -1;
+    }
     _tried.add(index);
 
     // The outgoing attempt's last position goes to history before it is
@@ -1257,6 +1278,10 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
           if (_isLive) ':network-caching=$kLiveCachingMs',
           if (_adaptiveMaxHeight != _deviceAdaptiveMaxHeight)
             ':adaptive-maxheight=$_adaptiveMaxHeight',
+          // Per-media, so it overrides the instance's hardware preference
+          // for this open only: the retry for a picture that never arrived,
+          // bypassing a wedged MediaCodec/surface path.
+          if (softwareDecode) ':avcodec-hw=none',
         ],
       ),
       autoPlay: true,
@@ -1864,6 +1889,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// the engine is finally handed media.
   void _startAttemptClock() {
     _attemptAge = Duration.zero;
+    _advancingFor = Duration.zero;
     _resetStallClock();
     // The decoder counters belong to one media. A reopen resets them natively,
     // so a baseline taken from the outgoing media would read as a colossal
@@ -1986,9 +2012,11 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// opened at all, both look like flawless playback to every other signal.
   void _watchVideoHealth() {
     if (!_handedToEngine || _statsInFlight) return;
-    // No picture is expected before the engine has produced one, and the
-    // startup view is already saying so.
-    if (!_sawFrames) return;
+    // Runs before the first picture too: that is exactly when the verdict
+    // matters. The startup view stays up until the sampler confirms a
+    // picture actually displayed, so a black screen is never dressed up
+    // as playing.
+    _advancingFor += _kWatchdogTick;
     _videoWindow += _kWatchdogTick;
     _statsInFlight = true;
     unawaited(_sampleVideoHealth());
@@ -2091,6 +2119,40 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     if (_disposed || generation != _generation) return;
 
     _updateBufferedAhead(stats);
+
+    if (!_sawFrames) {
+      final verdict = pictureVerdictFor(
+        statsAvailable: stats.isAvailable,
+        hasVideoTrack: _controller.value.videoSize != null,
+        advancingFor: _advancingFor,
+        displayed: stats.displayedPictures,
+        softwareRetryUsed: _softwareDecodeUsed,
+      );
+      switch (verdict) {
+        case PictureVerdict.waiting:
+          return;
+        case PictureVerdict.confirmed:
+          _confirmFirstFrame();
+          return;
+        case PictureVerdict.absentSoftwareRetry:
+          // Clock running, video track present, zero pictures displayed:
+          // the hardware decoder/surface path is wedged. Reopen the same
+          // source in software at the resume position, once, and say so.
+          _setStatus('No picture — retrying with software decoding…');
+          unawaited(
+            _openAttempt(
+              _attemptIndex,
+              startAt: _resumePosition,
+              retries: _attemptRetries,
+              softwareDecode: true,
+            ),
+          );
+          return;
+        case PictureVerdict.absentFailover:
+          _recover('no picture from this source');
+          return;
+      }
+    }
 
     final baseline = _videoBaseline;
     if (baseline == null) {
@@ -3056,33 +3118,14 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// source that plays three seconds after every reopen would otherwise refill
   /// them forever and never let failover reach a source that works.
   void _onProgress() {
-    final firstFrame = !_sawFrames;
     // Read before the clock resets it: this is the only record that the
     // watchdog said anything.
     final recovering = _lastStallAction != StallAction.none;
-    _setSawFrames(true);
+    // Position advancing is deliberately NOT first-frame proof any more:
+    // audio drives the clock over a black screen. _confirmFirstFrame, fed
+    // by the displayed-pictures counter, owns that transition.
     _resetStallClock();
-    // Whatever the status line was announcing has happened - the first
-    // picture, or the position moving again after "Reconnecting…". Clearing on
-    // the first frame alone would leave the pill up through a recovery.
-    if (firstFrame || recovering) _setStatus('');
-    if (firstFrame) {
-      _firstFrameDeadline?.cancel();
-      // Recorded for the source lists: this row has proved it can be reached.
-      _playedRows.add(_attemptIndex);
-      _publishPanelData();
-      _setFailReason(null);
-      // A new picture, so the bars come up over it for a moment; on a
-      // television that is also where focus lands.
-      _chrome.poke();
-      // The seek has already been applied as a start position, so this is a
-      // notice rather than a prompt - and it belongs on the first real frame,
-      // not on the stage change, which fires while the engine is still opening.
-      if (_initialResume != null && !_resumeHintOffered) {
-        _resumeHintOffered = true;
-        if (mounted) setState(() => _showResumeHint = true);
-      }
-    }
+    if (recovering) _setStatus('');
     if (_attemptAge < _kHealthyPlayback) return;
     _attemptRetries = 0;
     _liveReconnects = 0;
@@ -3095,6 +3138,33 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       ..clear()
       ..add(_attemptIndex);
     _failoverBudget.reset();
+  }
+
+  /// The first picture is confirmed on screen. Everything that used to hang
+  /// off the first position tick hangs off this instead, so none of it can
+  /// fire over a black rectangle.
+  void _confirmFirstFrame() {
+    if (_disposed || _sawFrames) return;
+    _setSawFrames(true);
+    _firstFrameDeadline?.cancel();
+    // The health window starts at the picture, not at the open.
+    _videoBaseline = null;
+    _videoWindow = Duration.zero;
+    _setStatus('');
+    // Recorded for the source lists: this row has proved it can be reached.
+    _playedRows.add(_attemptIndex);
+    _publishPanelData();
+    _setFailReason(null);
+    // A new picture, so the bars come up over it for a moment; on a
+    // television that is also where focus lands.
+    _chrome.poke();
+    // The seek has already been applied as a start position, so this is a
+    // notice rather than a prompt - and it belongs on the first real frame,
+    // not on the stage change, which fires while the engine is still opening.
+    if (_initialResume != null && !_resumeHintOffered) {
+      _resumeHintOffered = true;
+      if (mounted) setState(() => _showResumeHint = true);
+    }
   }
 
   /// Replaces the one line the viewer is given about what the player is doing.

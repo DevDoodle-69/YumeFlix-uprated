@@ -580,17 +580,21 @@ internal class VlcPlayerPlatformView(
             is VlcRenderTarget.Texture -> target.producer.setCallback(null)
         }
         mediaPlayer.vlcVout.removeCallback(voutCallback)
-        mediaPlayer.stop()
-        releaseViews()
+        // Each step guarded on its own: a wedged decoder (the black-screen
+        // failure) can throw out of stop/release, and one throw must not
+        // skip the rest of the teardown or take the process with it on the
+        // way back to details/home.
+        runCatching { mediaPlayer.stop() }
+        runCatching { releaseViews() }
         // Producer between the vout and the player: releasing it closes the
         // ImageReader behind the surface, so libVLC has to have let go of that
         // surface first (releaseViews, above) and the player, which no longer
         // has anywhere to draw, goes last.
         if (target is VlcRenderTarget.Texture) {
-            target.producer.release()
+            runCatching { target.producer.release() }
         }
-        mediaPlayer.release()
-        libVLC.release()
+        runCatching { mediaPlayer.release() }
+        runCatching { libVLC.release() }
         onDispose(viewId, this)
     }
 
@@ -791,6 +795,14 @@ internal class VlcPlayerPlatformView(
                 if (!target.layout.isAttachedToWindow) {
                     return
                 }
+                // Attaching into a zero-size layout (the portrait frame
+                // before the landscape rotation lands) can leave libVLC
+                // holding a surface that never renders: clock advancing,
+                // black picture. The layout-change listener re-schedules
+                // the attach once the layout has a real size.
+                if (target.layout.width <= 0 || target.layout.height <= 0) {
+                    return
+                }
                 releaseViews()
                 mediaPlayer.attachViews(target.layout, null, false, true)
                 mediaPlayer.setVideoScale(videoScale)
@@ -877,9 +889,11 @@ internal class VlcPlayerPlatformView(
             // double-detaches the native vout and has caused process-level
             // crashes during Android TV surface/lifecycle changes. Use exactly
             // the detach API matching the target that was attached.
-            when (target) {
-                is VlcRenderTarget.VideoLayout -> mediaPlayer.detachViews()
-                is VlcRenderTarget.Texture -> mediaPlayer.vlcVout.detachViews()
+            runCatching {
+                when (target) {
+                    is VlcRenderTarget.VideoLayout -> mediaPlayer.detachViews()
+                    is VlcRenderTarget.Texture -> mediaPlayer.vlcVout.detachViews()
+                }
             }
             attachedSurface = null
             viewsAttached = false
