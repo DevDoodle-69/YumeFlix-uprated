@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:crypto/crypto.dart';
 
 import 'dart:convert';
@@ -67,7 +69,29 @@ class StorageService {
   /// expose it and [_quarantineBox] needs the on-disk location.
   String? _hiveDir;
 
-  Future<void> init() async {
+  bool _ready = false;
+
+  /// True once every box is open. Synchronous getters read by the
+  /// first frame (theme, language) check this instead of touching a
+  /// `late` box that a slow first open has not assigned yet — that
+  /// LateInitializationError in a provider build is what replaced
+  /// the whole first-open window with the global error view.
+  bool get isReady => _ready;
+
+  Future<void>? _initFuture;
+
+  /// Idempotent and concurrency-safe: concurrent/repeat callers
+  /// share the one in-flight open instead of racing Hive.openBox
+  /// on the same boxes. A caller that times out waiting can simply
+  /// await [init] again — it re-joins the same work.
+  Future<void> init() {
+    if (_ready) return Future<void>.value();
+    return _initFuture ??= _doInit().whenComplete(() {
+      if (!_ready) _initFuture = null;
+    });
+  }
+
+  Future<void> _doInit() async {
     final supportDir = await getApplicationSupportDirectory();
     _hiveDir = supportDir.path;
     Hive.init(supportDir.path);
@@ -79,7 +103,15 @@ class StorageService {
       kDownloadMetadataBox,
     ); // Opened here; later reads go through Hive.box().
     await initHistory();
-    await _purgeRemovedDiscordData();
+    _ready = true;
+    // Off the startup critical path: the secure-storage delete can
+    // hang on a fresh emulator keystore, and nothing on the first
+    // frame depends on it.
+    unawaited(
+      _purgeRemovedDiscordData()
+          .timeout(const Duration(seconds: 10))
+          .catchError((Object _) {}),
+    );
   }
 
   /// 3.0.1 removed Discord authentication entirely. Delete the token an
@@ -212,6 +244,7 @@ class StorageService {
   }
 
   String? getThemeMode() {
+    if (!_ready) return null;
     return _settingsBox.get('theme_mode') as String?;
   }
 
@@ -392,6 +425,7 @@ class StorageService {
   /// default of `'en'` here would collapse "no preference recorded" and "the
   /// user picked English" into one value.
   String? getLanguage() {
+    if (!_ready) return null;
     return _settingsBox.get('language') as String?;
   }
 

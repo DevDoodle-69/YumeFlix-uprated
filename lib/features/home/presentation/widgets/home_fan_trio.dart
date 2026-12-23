@@ -562,9 +562,11 @@ class _FanCardState extends State<_FanCard> {
                 sourceAspectRatio: ImageUtils.posterAspectRatio,
               ),
               placeholder: (context) => ShimmerPlaceholder(borderRadius: 18),
-              errorWidget: (context) => const ColoredBox(
-                color: YumeDesign.surfaceRaised,
-                child: Icon(
+              errorWidget: (context) => ColoredBox(
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? YumeDesign.surfaceRaised
+                    : const Color(0xFFE3DAC8),
+                child: const Icon(
                   Icons.movie_outlined,
                   color: YumeDesign.textMuted,
                   size: 32,
@@ -607,7 +609,9 @@ class _FanCardState extends State<_FanCard> {
                   border: Border.all(
                     color: showRing
                         ? AppFocus.ringColor(context)
-                        : YumeDesign.hairline,
+                        : (Theme.of(context).brightness == Brightness.dark
+                              ? YumeDesign.hairline
+                              : Colors.black.withValues(alpha: 0.14)),
                     width: showRing ? 2.5 : 1,
                   ),
                 ),

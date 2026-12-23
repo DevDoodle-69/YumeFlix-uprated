@@ -65,7 +65,7 @@ class CustomBottomNavBar extends StatelessWidget {
   /// soft colour. Fake glass has no blur to hide text, so it stays
   /// dense — only a hint of translucency there.
   static const double fillAlphaDark = 0.72;
-  static const double fillAlphaLight = 0.76;
+  static const double fillAlphaLight = 0.84;
   static const double fakeFillAlphaDark = 0.94;
   static const double fakeFillAlphaLight = 0.96;
 
@@ -74,6 +74,12 @@ class CustomBottomNavBar extends StatelessWidget {
   /// makes the translucent tint safe. Small clipped area, static,
   /// capable phones only (fake glass never pays it).
   static const double glassSigma = 22;
+
+  /// Light theme gets a denser tint (0.84) + stronger blur: at
+  /// 0.76/sigma-22 dark text on the cream canvas stayed partially
+  /// legible through the dock on Undroid. Still clearly glass —
+  /// colour shapes show, words do not.
+  static const double glassSigmaLight = 28;
 
   /// Backdrop saturation lift so blurred artwork stays alive
   /// through the tint instead of greying out.
@@ -166,7 +172,7 @@ class CustomBottomNavBar extends StatelessWidget {
             child: GlassSurface(
               borderRadius: BorderRadius.circular(dockHeight / 2),
               topHighlight: true,
-              sigma: glassSigma,
+              sigma: isDark ? glassSigma : glassSigmaLight,
               saturation: glassSaturation,
               // Liquid glass: translucent canvas tint over a strong
               // blur — content behind shows as soft colour shapes,

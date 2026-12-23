@@ -2127,6 +2127,7 @@ class _HomeHeroState extends State<_HomeHero>
         : YumeDesign.pageInset;
     final item = widget.items[_index];
     final canvas = Theme.of(context).scaffoldBackgroundColor;
+    final isLightHero = Theme.of(context).brightness == Brightness.light;
     // Phone-only parallax (see artwork layer): never on TV /
     // widescreen, never under reduce-motion, only where the device
     // already qualified for artwork animation.
@@ -2271,18 +2272,35 @@ class _HomeHeroState extends State<_HomeHero>
                         canvas,
                         canvas,
                       ],
-                      stops: const [
-                        0.36,
-                        0.50,
-                        0.62,
-                        0.72,
-                        0.80,
-                        0.86,
-                        0.90,
-                        0.94,
-                        0.97,
-                        1.0,
-                      ],
+                      // Light canvas is near-white: the dark-theme
+                      // melt schedule washed the artwork (and the
+                      // white title over it) out by mid-hero.
+                      // Light melts later and faster at the foot.
+                      stops: isLightHero
+                          ? const [
+                              0.58,
+                              0.68,
+                              0.76,
+                              0.82,
+                              0.87,
+                              0.91,
+                              0.94,
+                              0.97,
+                              0.99,
+                              1.0,
+                            ]
+                          : const [
+                              0.36,
+                              0.50,
+                              0.62,
+                              0.72,
+                              0.80,
+                              0.86,
+                              0.90,
+                              0.94,
+                              0.97,
+                              1.0,
+                            ],
                     ),
                   ),
                 ),
@@ -2300,22 +2318,37 @@ class _HomeHeroState extends State<_HomeHero>
               left: 0,
               right: 0,
               bottom: -8,
-              height: height * 0.52 + 8,
-              child: const IgnorePointer(
+              height: height * (isLightHero ? 0.62 : 0.52) + 8,
+              child: IgnorePointer(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.transparent,
-                        Color(0x40000000),
-                        Color(0x59000000),
-                        Color(0x33000000),
-                        Color(0x14000000),
-                        Colors.transparent,
-                      ],
-                      stops: [0.0, 0.38, 0.58, 0.78, 0.92, 1.0],
+                      // Light peak 0.66 black (was 0.35): white
+                      // title/meta/buttons over a light melt were
+                      // white-on-white on Undroid. The shade, not
+                      // the text colour, carries legibility — the
+                      // hero stays a dark cinematic panel in both
+                      // themes, melting to canvas only at the foot.
+                      colors: isLightHero
+                          ? const [
+                              Colors.transparent,
+                              Color(0x66000000),
+                              Color(0xA8000000),
+                              Color(0x80000000),
+                              Color(0x33000000),
+                              Colors.transparent,
+                            ]
+                          : const [
+                              Colors.transparent,
+                              Color(0x40000000),
+                              Color(0x59000000),
+                              Color(0x33000000),
+                              Color(0x14000000),
+                              Colors.transparent,
+                            ],
+                      stops: const [0.0, 0.38, 0.58, 0.78, 0.92, 1.0],
                     ),
                   ),
                 ),

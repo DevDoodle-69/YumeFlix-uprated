@@ -144,6 +144,9 @@ class ArtworkImage extends StatefulWidget {
     this.alignment = Alignment.center,
   });
 
+  /// Per-attempt stall deadline; see _ArtworkImageState.
+  static const Duration attemptTimeout = Duration(seconds: 6);
+
   static const Map<String, String> headers = {
     'User-Agent': kDefaultBrowserUserAgent,
     'Accept': 'image/avif,image/webp,image/png,image/jpeg,*/*',
@@ -171,6 +174,25 @@ class _ArtworkImageState extends State<ArtworkImage>
   Timer? _retryTimer;
   bool _exhausted = false;
 
+  /// Per-attempt load deadline (3.2.2). The chain only advanced on
+  /// an *error*; a CDN/emulator network that accepts and then
+  /// stalls produced neither image nor error, so search/details/
+  /// fan posters sat on the placeholder forever while smaller
+  /// cast art and some backdrops loaded. A stalled attempt now
+  /// times out and walks to the next candidate (smaller TMDB
+  /// rung), exactly like a failed one.
+  static const Duration attemptTimeout = ArtworkImage.attemptTimeout;
+  Timer? _attemptTimer;
+  bool _attemptLoaded = false;
+  String? _attemptKey;
+
+  /// Dedupe for error callbacks: Image.network's errorBuilder runs
+  /// on every rebuild while the error stands, and each rebuild
+  /// (search streaming, scroll) scheduled another advance —
+  /// burning candidates and retry rounds in seconds and settling
+  /// on the fallback tile even on a merely slow network.
+  String? _advanceScheduledFor;
+
   @override
   void initState() {
     super.initState();
@@ -180,6 +202,7 @@ class _ArtworkImageState extends State<ArtworkImage>
   @override
   void dispose() {
     _retryTimer?.cancel();
+    _attemptTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -195,11 +218,44 @@ class _ArtworkImageState extends State<ArtworkImage>
 
   void _restart() {
     _retryTimer?.cancel();
+    _attemptTimer?.cancel();
+    _attemptKey = null;
+    _advanceScheduledFor = null;
     if (!mounted) return;
     setState(() {
       _fallbackIndex = -1;
       _round = 0;
       _exhausted = false;
+    });
+  }
+
+  /// Arms the stall deadline for the attempt identified by [key]
+  /// (round + candidate). Called from build; a no-op while the
+  /// same attempt is already armed or has loaded.
+  void _armAttemptTimeout(String key, int candidateCount) {
+    if (_attemptKey == key) return;
+    _attemptKey = key;
+    _attemptLoaded = false;
+    _advanceScheduledFor = null;
+    _attemptTimer?.cancel();
+    _attemptTimer = Timer(attemptTimeout, () {
+      if (!mounted || _attemptLoaded || _attemptKey != key) return;
+      _advance(candidateCount);
+    });
+  }
+
+  void _markLoaded() {
+    _attemptLoaded = true;
+    _attemptTimer?.cancel();
+  }
+
+  /// Schedules one advance for attempt [key]; repeat error
+  /// callbacks for the same attempt are ignored.
+  void _scheduleAdvance(String key, int candidateCount) {
+    if (_advanceScheduledFor == key) return;
+    _advanceScheduledFor = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _attemptKey == key) _advance(candidateCount);
     });
   }
 
@@ -231,6 +287,9 @@ class _ArtworkImageState extends State<ArtworkImage>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.imageUrl != widget.imageUrl) {
       _retryTimer?.cancel();
+      _attemptTimer?.cancel();
+      _attemptKey = null;
+      _advanceScheduledFor = null;
       _fallbackIndex = -1;
       _round = 0;
       _exhausted = false;
@@ -266,6 +325,8 @@ class _ArtworkImageState extends State<ArtworkImage>
             ? _error(context)
             : (widget.placeholder?.call(context) ?? _error(context));
       }
+      final attemptKey = '$_round-$_fallbackIndex';
+      _armAttemptTimeout(attemptKey, candidates.length);
       return Image.network(
         candidates[_fallbackIndex],
         // Keyed by round so a retry really re-requests instead of
@@ -281,16 +342,19 @@ class _ArtworkImageState extends State<ArtworkImage>
         // without this every fallback switch flickers through the
         // placeholder even when a picture was already on screen.
         gaplessPlayback: true,
+        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+          if (frame != null || wasSynchronouslyLoaded) _markLoaded();
+          return child;
+        },
         errorBuilder: (context, _, _) {
-          // Advance after this frame; setState during build is illegal.
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            _advance(candidates.length);
-          });
+          _scheduleAdvance(attemptKey, candidates.length);
           return widget.placeholder?.call(context) ?? _error(context);
         },
       );
     }
 
+    final attemptKey = '$_round-cached';
+    _armAttemptTimeout(attemptKey, candidates.length);
     return CachedNetworkImage(
       key: ValueKey('artwork-cached-$_round'),
       imageUrl: candidates.first,
@@ -303,10 +367,24 @@ class _ArtworkImageState extends State<ArtworkImage>
       // No flicker through the placeholder when the URL/candidate changes.
       useOldImageOnUrlChange: true,
       fadeInDuration: const Duration(milliseconds: 120),
+      imageBuilder: (context, imageProvider) {
+        _markLoaded();
+        return Image(
+          image: imageProvider,
+          fit: widget.fit,
+          width: widget.width,
+          height: widget.height,
+          alignment: widget.alignment,
+        );
+      },
       placeholder: widget.placeholder == null
           ? null
           : (context, _) => widget.placeholder!(context),
       errorWidget: (context, _, _) {
+        if (_advanceScheduledFor == attemptKey) {
+          return widget.placeholder?.call(context) ?? _error(context);
+        }
+        _advanceScheduledFor = attemptKey;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || _fallbackIndex >= 0) return;
           // Evict the failed entry so the retry round re-requests

@@ -48,7 +48,7 @@ class ShimmerPlaceholder extends StatelessWidget {
       width: width,
       height: height,
       decoration: ShapeDecoration(
-        color: isDark ? YumeDesign.surfaceRaised : Colors.grey[300],
+        color: isDark ? YumeDesign.surfaceRaised : const Color(0xFFD9D0BF),
         shape: shapeBorder,
       ),
     );
@@ -56,8 +56,13 @@ class ShimmerPlaceholder extends StatelessWidget {
     if (MediaQuery.disableAnimationsOf(context)) return block;
 
     return Shimmer.fromColors(
-      baseColor: isDark ? YumeDesign.surface : Colors.grey[300]!,
-      highlightColor: isDark ? YumeDesign.surfaceHighest : Colors.grey[100]!,
+      // Light: warm mid-tone base on the cream canvas. grey300 ->
+      // grey100 read as blank white cards (fan/search posters
+      // 'missing' while merely loading on Undroid).
+      baseColor: isDark ? YumeDesign.surface : const Color(0xFFD9D0BF),
+      highlightColor: isDark
+          ? YumeDesign.surfaceHighest
+          : const Color(0xFFE9E1D1),
       period: const Duration(milliseconds: 1600),
       child: block,
     );

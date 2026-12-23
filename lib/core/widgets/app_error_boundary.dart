@@ -135,7 +135,10 @@ class AppErrorView extends StatelessWidget {
       },
     );
 
-    content = Material(color: colors.surface, child: content);
+    // Always the dark canvas, even above MaterialApp where Theme
+    // falls back to light: a white full-window error on first
+    // open read as a broken app, not a recovery surface.
+    content = Material(color: const Color(0xFF0A1219), child: content);
 
     if (MediaQuery.maybeOf(context) == null) {
       content = MediaQuery(data: const MediaQueryData(), child: content);
@@ -177,7 +180,7 @@ class AppErrorView extends StatelessWidget {
                   l10n.generalError,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: colors.onSurface),
+                  style: const TextStyle(fontSize: 12, color: Colors.white),
                 ),
               ),
             ],
@@ -205,10 +208,10 @@ class AppErrorView extends StatelessWidget {
         Text(
           l10n.generalError,
           textAlign: TextAlign.center,
-          style: TextStyle(
+          style: const TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w600,
-            color: colors.onSurface,
+            color: Colors.white,
           ),
         ),
         // Release shows the friendly line only: raw exception text such
@@ -221,11 +224,7 @@ class AppErrorView extends StatelessWidget {
             textAlign: TextAlign.center,
             maxLines: 12,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12,
-              height: 1.3,
-              color: colors.onSurfaceVariant,
-            ),
+            style: const TextStyle(fontSize: 12, height: 1.3, color: Colors.white70),
           ),
         ],
         if (showDiagnostics) ...<Widget>[
@@ -234,10 +233,10 @@ class AppErrorView extends StatelessWidget {
             redactSecrets(_head(details.stack?.toString() ?? '')),
             maxLines: 8,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
+            style: const TextStyle(
               fontSize: 10,
               fontFamily: 'monospace',
-              color: colors.onSurfaceVariant,
+              color: Colors.white70,
             ),
           ),
         ],
@@ -256,7 +255,7 @@ class AppErrorView extends StatelessWidget {
               autofocus: true,
               onPressed: () => unawaited(AppUtils.restartApp(context)),
               icon: const Icon(Icons.restart_alt),
-              label: Text(l10n.restartApp),
+              label: Text(l10n.retry),
             ),
           ],
         ),

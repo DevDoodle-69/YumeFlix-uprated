@@ -57,7 +57,12 @@ void main() {
 
       final surface = _dockSurface(tester);
       expect(surface.fill!.a, lessThan(0.85));
-      expect(surface.sigma, CustomBottomNavBar.glassSigma);
+      expect(
+        surface.sigma,
+        brightness == Brightness.dark
+            ? CustomBottomNavBar.glassSigma
+            : CustomBottomNavBar.glassSigmaLight,
+      );
       expect(surface.saturation, CustomBottomNavBar.glassSaturation);
       expect(
         find.descendant(

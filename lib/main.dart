@@ -135,8 +135,26 @@ class _AppRootState extends State<AppRoot> {
           step.timeout(const Duration(seconds: 4)).catchError((Object e) {
             if (kDebugMode) debugPrint('Startup $name skipped: $e');
           });
+      // Storage is NOT degrade-and-proceed (3.2.2): the 3.2.0 4 s
+      // bound let a slow first open (fresh emulator: support dir +
+      // five Hive boxes) time out and enter the app with `late`
+      // boxes unassigned, so the first provider build threw and
+      // the global error view filled the window ('Something went
+      // wrong / Restart App' for ~50 s on Undroid; Restart worked
+      // because the boxes then existed). Storage is the one step
+      // the first frame truly needs, so wait for it — branded
+      // loading below, generous ceiling, one re-join of the same
+      // in-flight init — while DoH/display-mode stay bounded.
+      Future<void> storageReady() async {
+        try {
+          await _storageService.init().timeout(const Duration(seconds: 30));
+        } on TimeoutException {
+          await _storageService.init().timeout(const Duration(seconds: 30));
+        }
+      }
+
       await Future.wait([
-        bounded(_storageService.init(), 'storage'),
+        storageReady(),
         bounded(DohService.instance.init(), 'doh'),
         if (Platform.isAndroid)
           bounded(FlutterDisplayMode.setHighRefreshRate(), 'high refresh rate'),
@@ -188,6 +206,14 @@ class _AppRootState extends State<AppRoot> {
         error: _error!,
         stackTrace: _stackTrace,
         storageService: _storageService,
+        onRetry: () {
+          setState(() {
+            _error = null;
+            _stackTrace = null;
+            _initialized = false;
+          });
+          _init();
+        },
       );
     }
 
@@ -200,8 +226,25 @@ class _AppRootState extends State<AppRoot> {
                 lightDynamic?.primary ??
                 const Color(0xFF6200EE); // Default Purple/Blue
             return ColoredBox(
-              color: Colors.black,
-              child: Center(child: AppLoadingIndicator(color: color)),
+              color: const Color(0xFF0A1219),
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'YumeFlix',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 28,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    AppLoadingIndicator(color: color),
+                  ],
+                ),
+              ),
             );
           },
         ),
@@ -548,11 +591,18 @@ class LaunchErrorApp extends StatelessWidget {
   final StackTrace? stackTrace;
   final StorageService storageService;
 
+  /// Re-runs startup in place. Never a white 'Restart App' screen:
+  /// first open must go loading -> setup -> home hands-off, and if
+  /// storage truly cannot open, a friendly dark Retry inside the
+  /// app's own canvas.
+  final VoidCallback? onRetry;
+
   const LaunchErrorApp({
     super.key,
     required this.error,
     this.stackTrace,
     required this.storageService,
+    this.onRetry,
   });
 
   @override
@@ -566,7 +616,7 @@ class LaunchErrorApp extends StatelessWidget {
       ],
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(
-        backgroundColor: Colors.red.shade900,
+        backgroundColor: const Color(0xFF0A1219),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24.0),
@@ -591,16 +641,17 @@ class LaunchErrorApp extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    Text(
-                      error.toString(),
-                      style: const TextStyle(color: Colors.white70),
-                      textAlign: TextAlign.center,
-                    ),
+                    if (kDebugMode)
+                      Text(
+                        error.toString(),
+                        style: const TextStyle(color: Colors.white70),
+                        textAlign: TextAlign.center,
+                      ),
                     const SizedBox(height: 32),
                     ElevatedButton.icon(
                       icon: const Icon(Icons.refresh),
                       label: Text(l10n?.retry ?? 'Retry'),
-                      onPressed: () => AppUtils.restartApp(context),
+                      onPressed: onRetry ?? () => AppUtils.restartApp(context),
                     ),
                     const SizedBox(height: 16),
                     OutlinedButton.icon(
