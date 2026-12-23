@@ -18,6 +18,7 @@ import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.view.TextureRegistry
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
@@ -185,6 +186,10 @@ internal class VlcPlayerPlatformView(
     private var detachingViews = false
     private var attachViewsPosted = false
     private var disposed = false
+    @Volatile private var stopToken = 0
+    private val teardownExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "vlc-teardown-$viewIdentifier").apply { isDaemon = true }
+    }
 
     /// The surface libVLC is drawing into on the texture target, and so the
     /// one a snapshot copies from. Null whenever the vout is detached.
@@ -228,6 +233,7 @@ internal class VlcPlayerPlatformView(
             return
         }
 
+        stopToken++
         try {
             val media = Media(libVLC, Uri.parse(uri))
             // HTTP headers are translated to libVLC options in Dart
@@ -271,6 +277,7 @@ internal class VlcPlayerPlatformView(
         if (!ensureActive(result)) {
             return
         }
+        stopToken++
         clearInterruption()
         if (requestAudioFocusToPlay()) {
             mediaPlayer.play()
@@ -296,7 +303,18 @@ internal class VlcPlayerPlatformView(
         }
         audioFocus.abandon()
         clearInterruption()
-        mediaPlayer.stop()
+        // Pause is immediate and cheap; stop() joins the input thread and
+        // can block (or native-crash against a wedged decoder) on the main
+        // thread during exit. VLC's own Android player releases on an IO
+        // dispatcher for the same reason. The token lets a play()/setSource()
+        // that lands first cancel the queued stop.
+        runCatching { mediaPlayer.pause() }
+        val token = ++stopToken
+        teardownExecutor.execute {
+            if (token == stopToken && !disposed) {
+                runCatching { mediaPlayer.stop() }
+            }
+        }
         updateState(STATE_STOPPED)
         result.success(null)
     }
@@ -580,22 +598,30 @@ internal class VlcPlayerPlatformView(
             is VlcRenderTarget.Texture -> target.producer.setCallback(null)
         }
         mediaPlayer.vlcVout.removeCallback(voutCallback)
-        // Each step guarded on its own: a wedged decoder (the black-screen
-        // failure) can throw out of stop/release, and one throw must not
-        // skip the rest of the teardown or take the process with it on the
-        // way back to details/home.
-        runCatching { mediaPlayer.stop() }
+        // Exit-crash fix (3.1.0): the old dispose ran stop -> detach ->
+        // producer.release -> player.release -> libVLC.release ALL
+        // synchronously on the main thread while the decoder thread could
+        // still be queueing frames into the texture surface. A native
+        // SIGSEGV there cannot be caught by runCatching and took the whole
+        // process to the launcher on phone and TV. VLC's own Android
+        // PlayerController detaches views, then releases on Dispatchers.IO.
+        // Same order here: pause + detach the vout on main (surface gone
+        // before anything is freed), then stop/release player + libVLC on a
+        // serial background thread, and only then release the texture
+        // producer back on main. Nothing native-blocking runs on main, and
+        // the surface outlives the decoder that drew into it.
+        runCatching { mediaPlayer.pause() }
         runCatching { releaseViews() }
-        // Producer between the vout and the player: releasing it closes the
-        // ImageReader behind the surface, so libVLC has to have let go of that
-        // surface first (releaseViews, above) and the player, which no longer
-        // has anywhere to draw, goes last.
         val textureTarget = target as? VlcRenderTarget.Texture
-        if (textureTarget != null) {
-            runCatching { textureTarget.producer.release() }
+        teardownExecutor.execute {
+            runCatching { mediaPlayer.stop() }
+            runCatching { mediaPlayer.release() }
+            runCatching { libVLC.release() }
+            if (textureTarget != null) {
+                mainHandler.post { runCatching { textureTarget.producer.release() } }
+            }
+            teardownExecutor.shutdown()
         }
-        runCatching { mediaPlayer.release() }
-        runCatching { libVLC.release() }
         onDispose(viewId, this)
     }
 

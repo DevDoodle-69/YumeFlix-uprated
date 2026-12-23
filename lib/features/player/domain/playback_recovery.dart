@@ -29,10 +29,10 @@ enum StallAction {
 /// Long enough that an ordinary rebuffer on a slow connection rides it out: a
 /// nudge forces a fresh request, which on a stream that is merely refilling
 /// its buffer costs more than it saves.
-const Duration kStallNudgeAfter = Duration(seconds: 10);
+const Duration kStallNudgeAfter = Duration(seconds: 6);
 
 /// How long any source may make no progress at all before it is abandoned.
-const Duration kStallRecoverAfter = Duration(seconds: 25);
+const Duration kStallRecoverAfter = Duration(seconds: 12);
 
 /// How long a source may take, from the moment it starts opening, to show its
 /// first picture before it is given up on.

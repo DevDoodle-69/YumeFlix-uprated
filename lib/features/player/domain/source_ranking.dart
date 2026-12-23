@@ -24,6 +24,7 @@ class ProbeSample {
     required this.healthy,
     required this.latency,
     required this.at,
+    this.throughputBps,
   });
 
   /// Whether the source answered with a playable-looking status.
@@ -35,6 +36,27 @@ class ProbeSample {
 
   /// When the sample was taken, on whatever clock the caller injected.
   final DateTime at;
+
+  /// Measured download throughput of the probe body, bytes/second, or null
+  /// when unmeasured (HLS playlist, uncheckable, legacy sample). Latency
+  /// alone ranked a fast-answering but slow-dripping host first - exactly
+  /// the source that then buffers. Throughput is what playback consumes.
+  final double? throughputBps;
+}
+
+/// Throughput below which a source cannot sustain even SD video smoothly
+/// (~1.5 Mbps). Such a source is penalised heavily in ranking: it answered,
+/// but opening it buys buffering.
+const double kMinSmoothThroughputBps = 1.5 * 1024 * 1024 / 8;
+
+/// Imagined-latency penalty for a measured-slow source, scaled by how far
+/// under [kMinSmoothThroughputBps] it fell, capped so quality order still
+/// matters among slow sources.
+Duration throughputPenalty(ProbeSample sample) {
+  final bps = sample.throughputBps;
+  if (bps == null || bps >= kMinSmoothThroughputBps) return Duration.zero;
+  final deficit = 1 - (bps / kMinSmoothThroughputBps).clamp(0.0, 1.0);
+  return Duration(milliseconds: (deficit * 4000).round());
 }
 
 /// Imagined latency charged per step down the quality order.
@@ -70,7 +92,7 @@ const Duration kProbeSampleTtl = Duration(seconds: 45);
 Duration rankedScore({
   required int priorityPosition,
   required ProbeSample sample,
-}) => sample.latency + kPriorityPenalty * priorityPosition;
+}) => sample.latency + throughputPenalty(sample) + kPriorityPenalty * priorityPosition;
 
 /// Orders candidate indices best-first from probe evidence.
 ///

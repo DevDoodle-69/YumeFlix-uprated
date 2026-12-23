@@ -780,11 +780,14 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
           // starts mid-playback. KiB is libVLC's unit.
           prefetchBufferKiB: _bufferMb * 1024,
           userAgent: kDefaultBrowserUserAgent,
-          // libVLC does adapt, but its estimator starts pessimistic and can
-          // sit on a low rendition for a long stretch, so pin the highest.
-          // Highest with no ceiling hands a weak device the 4K rung of every
-          // HLS stream, so the ceiling below is the other half of the choice.
-          adaptiveLogic: VlcAdaptiveLogic.highest,
+          // Bandwidth-adaptive (3.1.0): pinning `highest` forced the top
+          // HLS rung on every network, which is the buffering viewers
+          // reported - a 1080p/4K ladder on a connection that cannot sustain
+          // it stalls forever instead of stepping down. `rate` estimates
+          // throughput, starts sustainable and steps UP when the link
+          // proves it, ExoPlayer/Media3-style. The ceiling below still caps
+          // what a weak device is ever handed.
+          adaptiveLogic: VlcAdaptiveLogic.rate,
           adaptiveMaxHeight: _adaptiveMaxHeight,
         ),
         subtitleStyle: subtitleStyleFrom(settings),
@@ -969,6 +972,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         read: _read,
         item: widget.item,
         videoUrl: _videoUrl,
+        episode: currentEpisode,
         preloadedStreams: _preloaded,
         preResolvedStreams: preResolved,
         isCancelled: () => _disposed,
@@ -3387,9 +3391,11 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // could re-pin landscape over it. The service makes the restore
     // terminal, so ticks during the transition cannot undo it, and dispose
     // re-issues it if this one failed at the channel.
-    _orientation.onBack(_form);
     if (_controller.isAttached) {
       try {
+        // Pause first: halts frame queueing into the surface immediately.
+        // Stop is async/native-background now; the cap only bounds leaving.
+        await _controller.pause().timeout(const Duration(milliseconds: 300));
         await _controller.stop().timeout(const Duration(milliseconds: 600));
       } catch (_) {
         // A stop that fails or times out changes nothing about leaving:
@@ -3406,6 +3412,15 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     } else {
       unawaited(SystemNavigator.pop());
     }
+    // Orientation restore AFTER the pop (3.1.0 exit-crash fix): restoring
+    // before it rotated/resized the activity while the decoder still owned
+    // the landscape surface - surface destruction racing frame queueing is
+    // a native crash no Dart guard can catch. Post-frame, the route and
+    // its surface are gone; dispose re-issues if this is missed. The
+    // service makes the restore terminal either way.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _orientation.onBack(_form);
+    });
   }
 
   /// What Back does on a locked screen: two presses to get out.

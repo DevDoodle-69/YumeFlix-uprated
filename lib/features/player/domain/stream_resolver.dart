@@ -28,6 +28,7 @@ import '../../../core/utils/app_utils.dart';
 import '../../../core/utils/stream_quality_sorter.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../library/presentation/history_provider.dart';
+import 'source_aggregation.dart';
 import 'source_ranking.dart';
 import '../../settings/presentation/player_settings_provider.dart';
 
@@ -268,6 +269,7 @@ Future<ResolvedPlayback> resolvePlayback({
   required ProviderReader read,
   required MultimediaItem item,
   required String videoUrl,
+  Episode? episode,
   List<StreamResult>? preloadedStreams,
   List<StreamResult>? preResolvedStreams,
   int probeCandidates = 3,
@@ -301,6 +303,28 @@ Future<ResolvedPlayback> resolvePlayback({
   // tapped source first and have ranked the rest themselves.
   final handPicked = preloaded.isNotEmpty;
 
+  // Cross-provider aggregation (3.1.0) runs alongside the primary ask:
+  // other installed providers are searched for the same title/episode in
+  // parallel, bounded by a grace window after the primary answers, so
+  // first playback is not held hostage but failover/ranking get real
+  // alternatives instead of one provider's slow hosts. Hand-picked lists
+  // are the viewer's choice and are never augmented.
+  final aggregateFuture = handPicked
+      ? Future<List<StreamResult>>.value(const [])
+      : aggregateSources(
+          providers: read(extensionManagerProvider.notifier)
+              .getAllProviders()
+              .where(
+                (p) =>
+                    p.packageName != provider?.packageName &&
+                    p.hasSearch &&
+                    !p.isDebug,
+              )
+              .toList(),
+          item: item,
+          episode: episode,
+        );
+
   List<StreamResult> raw;
   if (handPicked) {
     raw = preloaded;
@@ -310,11 +334,20 @@ Future<ResolvedPlayback> resolvePlayback({
     try {
       raw = await provider!.loadStreams(videoUrl);
     } catch (e) {
-      throw StreamResolutionException(
-        StreamResolutionFailure.loadFailed,
-        detail: '$e',
-      );
+      // Primary failed: aggregated sources may still save playback.
+      final extra = await aggregateFuture;
+      if (extra.isEmpty) {
+        throw StreamResolutionException(
+          StreamResolutionFailure.loadFailed,
+          detail: '$e',
+        );
+      }
+      raw = extra;
     }
+  }
+  if (!handPicked) {
+    final extra = await aggregateFuture;
+    if (extra.isNotEmpty) raw = mergeSources(raw, extra);
   }
   if (isCancelled?.call() ?? false) {
     throw const StreamResolutionException(StreamResolutionFailure.cancelled);
@@ -737,12 +770,13 @@ Future<ProbeSample?> probeSource(
 
   final uri = Uri.tryParse(stream.url);
   final stopwatch = Stopwatch()..start();
-  ProbeSample sample(bool healthy) {
+  ProbeSample sample(bool healthy, {double? throughputBps}) {
     stopwatch.stop();
     final result = ProbeSample(
       healthy: healthy,
       latency: stopwatch.elapsed,
       at: DateTime.now(),
+      throughputBps: throughputBps,
     );
     sharedProbeCache.put(stream.url, result);
     return result;
@@ -754,13 +788,37 @@ Future<ProbeSample?> probeSource(
   try {
     final request = http.Request('GET', uri);
     request.headers.addAll(playbackHeaders(stream));
-    request.headers.putIfAbsent('Range', () => 'bytes=0-0');
+    // 256 KiB ranged GET (3.1.0): one byte measured latency only, and a
+    // fast-answering slow-drip host ranked first then buffered. Reading a
+    // bounded body measures real throughput - what playback consumes -
+    // while the cap + timeout keep the probe from becoming a download.
+    // HLS playlists are small; their throughput stays unmeasured (null)
+    // rather than fake-ranked on playlist bytes.
+    final isPlaylist = uri.path.toLowerCase().endsWith('.m3u8');
+    request.headers.putIfAbsent(
+      'Range',
+      () => isPlaylist ? 'bytes=0-0' : 'bytes=0-262143',
+    );
     final resp = await client.send(request).timeout(timeout);
     // 416 means the range was refused but the resource answered - the host
     // is alive and the engine's own request is a different shape.
     final healthy = resp.statusCode < 400 || resp.statusCode == 416;
-    await resp.stream.listen((_) {}).cancel();
-    return sample(healthy);
+    if (!healthy || isPlaylist) {
+      await resp.stream.listen((_) {}).cancel();
+      return sample(healthy);
+    }
+    var bytes = 0;
+    final bodyWatch = Stopwatch()..start();
+    await for (final chunk in resp.stream.timeout(timeout)) {
+      bytes += chunk.length;
+      if (bytes >= 262144) break;
+    }
+    bodyWatch.stop();
+    final seconds = bodyWatch.elapsedMicroseconds / 1e6;
+    final throughput = seconds > 0 && bytes >= 16384
+        ? bytes / seconds
+        : null;
+    return sample(true, throughputBps: throughput);
   } catch (_) {
     return sample(false);
   } finally {
