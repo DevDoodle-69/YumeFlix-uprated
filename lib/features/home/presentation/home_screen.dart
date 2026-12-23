@@ -6,6 +6,7 @@ import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -1174,6 +1175,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           onRefresh: () async => ref.read(homeDataProvider.notifier).fetch(),
           child: CustomScrollView(
             controller: _scrollController,
+            // Pre-build rails below the fold so a fast scroll (or held
+            // D-pad) never builds + decodes posters in the visible frame.
+            scrollCacheExtent: const ScrollCacheExtent.pixels(900),
             slivers: [
               if (heroItems.isNotEmpty)
                 SliverToBoxAdapter(

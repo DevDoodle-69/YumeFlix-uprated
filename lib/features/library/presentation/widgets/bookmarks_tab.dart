@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../l10n/generated/app_localizations.dart';
@@ -195,6 +196,7 @@ class _BookmarksTabState extends ConsumerState<BookmarksTab>
       ),
       LibraryEmpty() => _buildEmpty(context),
       LibrarySuccess(items: final items) => GridView.builder(
+        scrollCacheExtent: const ScrollCacheExtent.pixels(800),
         padding: EdgeInsets.fromLTRB(
           LayoutConstants.spacingMd,
           LayoutConstants.spacingMd,

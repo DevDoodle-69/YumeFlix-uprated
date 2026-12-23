@@ -23,6 +23,35 @@ enum StallAction {
   recover,
 }
 
+/// Automatic reopens allowed in one incident before the player stops and
+/// shows its error state with the source list.
+///
+/// The individual budgets (same-source retries, failover moves, live
+/// reconnects, rendition step-downs, software-decode retry) each bound
+/// their own ladder, but they chain: a source can stall, retry, fail
+/// over, step down, software-retry and stall again, and every reopen
+/// tears down and rebuilds a native decoder/surface pair. On a weak TV
+/// that chain, run back-to-back during heavy buffering, is how the
+/// process dies instead of the source. This is the ceiling over the
+/// whole chain; healthy playback (30 s) or a hand pick resets it.
+const int kMaxConsecutiveRecoveries = 8;
+
+/// Breathing room before an automatic reopen, growing with each
+/// consecutive recovery in the incident.
+///
+/// Immediate reopening hammers a decoder that has just wedged and a
+/// network that has just failed; a short, growing pause lets both
+/// settle and turns a hot loop into a bounded, honest wait. The first
+/// recovery is quick (a transient drop should resume fast); later ones
+/// back off to a few seconds. Pure so the ladder is testable.
+Duration reopenBackoffFor(int consecutiveRecoveries) {
+  if (consecutiveRecoveries <= 1) {
+    return const Duration(milliseconds: 400);
+  }
+  final ms = 400 << (consecutiveRecoveries - 1);
+  return Duration(milliseconds: ms > 4000 ? 4000 : ms);
+}
+
 /// How long a source that has produced frames may sit at one position before
 /// the engine gets a kick.
 ///

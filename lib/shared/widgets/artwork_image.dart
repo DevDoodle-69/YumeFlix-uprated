@@ -277,6 +277,10 @@ class _ArtworkImageState extends State<ArtworkImage>
         height: widget.height,
         alignment: widget.alignment,
         cacheWidth: widget.memCacheWidth,
+        // Keep the last decoded frame while a retry candidate loads:
+        // without this every fallback switch flickers through the
+        // placeholder even when a picture was already on screen.
+        gaplessPlayback: true,
         errorBuilder: (context, _, _) {
           // Advance after this frame; setState during build is illegal.
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -296,6 +300,8 @@ class _ArtworkImageState extends State<ArtworkImage>
       height: widget.height,
       alignment: widget.alignment,
       memCacheWidth: widget.memCacheWidth,
+      // No flicker through the placeholder when the URL/candidate changes.
+      useOldImageOnUrlChange: true,
       fadeInDuration: const Duration(milliseconds: 120),
       placeholder: widget.placeholder == null
           ? null

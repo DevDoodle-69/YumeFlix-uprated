@@ -175,13 +175,16 @@ void main() {
 
   group('bounded network buffer', () {
     test('stored values are clamped to the offered range at point of use', () {
-      expect(resolveNetworkBufferMb(8192, DeviceTier.low), 1024);
+      expect(resolveNetworkBufferMb(8192, DeviceTier.low), 128);
       expect(resolveNetworkBufferMb(1, DeviceTier.high), 64);
       expect(resolveNetworkBufferMb(-5, DeviceTier.standard), 64);
     });
 
     test('offered choices pass through, defaults by tier', () {
-      expect(resolveNetworkBufferMb(256, DeviceTier.low), 256);
+      expect(resolveNetworkBufferMb(256, DeviceTier.low), 128);
+      expect(resolveNetworkBufferMb(256, DeviceTier.standard), 256);
+      expect(resolveNetworkBufferMb(1024, DeviceTier.standard), 256);
+      expect(resolveNetworkBufferMb(1024, DeviceTier.high), 1024);
       expect(resolveNetworkBufferMb(null, DeviceTier.low), 64);
       expect(resolveNetworkBufferMb(null, DeviceTier.standard), 128);
       expect(resolveNetworkBufferMb(null, DeviceTier.high), 256);

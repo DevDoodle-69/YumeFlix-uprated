@@ -310,7 +310,7 @@ class _VlcSubtitleSearchSheetState
       // The search reports per-provider failures through its own logging and
       // still resolves, so an error here is the provider list itself failing
       // to build - worth showing rather than swallowing.
-      AsyncError(:final error) => _note(l10n.subtitleSearchFailed('$error')),
+      AsyncError() => _note(l10n.subtitleSearchFailed('please try again')),
       AsyncData(value: null) => _note(l10n.subtitleSearchPrompt),
       // Empty is empty, not a missing account: OpenSubtitles runs on a
       // bundled key and SubSource takes its keyless path, so a fresh

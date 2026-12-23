@@ -19,6 +19,8 @@ import io.flutter.plugin.platform.PlatformView
 import io.flutter.view.TextureRegistry
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
@@ -185,7 +187,7 @@ internal class VlcPlayerPlatformView(
     private var viewsAttached = false
     private var detachingViews = false
     private var attachViewsPosted = false
-    private var disposed = false
+    @Volatile private var disposed = false
     @Volatile private var stopToken = 0
     private val teardownExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "vlc-teardown-$viewIdentifier").apply { isDaemon = true }
@@ -234,7 +236,33 @@ internal class VlcPlayerPlatformView(
         }
 
         stopToken++
-        try {
+        // Buffering-crash fix (3.1.1): replacing the media stops the
+        // outgoing input, which joins its thread - exactly the call that
+        // blocked/crashed on main during exit before 3.1.0 moved release
+        // off it. Failover during heavy buffering reaches here with a
+        // wedged demuxer/decoder, so the whole swap runs on the same
+        // serial engine thread as stop/dispose: one reopen at a time,
+        // old media released before the new one opens, nothing
+        // native-blocking on main. Dart awaits the result, so awaited
+        // calls after this (subtitles, tracks) still order after it.
+        // Audio focus is decided on main, where its snapshot belongs.
+        val mayPlay = !autoPlay || requestAudioFocusToPlay()
+        // State first, on main, before the engine swap is queued: a
+        // Playing event from the new media must never be overwritten by
+        // a late OPENING posted after play().
+        errorCode = null
+        errorDescription = null
+        lastSentEvent = null
+        clearInterruption()
+        updateState(STATE_OPENING)
+        teardownExecutor.execute {
+            if (disposed) {
+                mainHandler.post {
+                    result.error("disposed", "This player has been disposed.", null)
+                }
+                return@execute
+            }
+            try {
             val media = Media(libVLC, Uri.parse(uri))
             // HTTP headers are translated to libVLC options in Dart
             // (vlc_http_headers.dart). libVLC 3.x can transmit only
@@ -248,20 +276,20 @@ internal class VlcPlayerPlatformView(
             }
             mediaPlayer.media = media
             media.release()
-            errorCode = null
-            errorDescription = null
-            lastSentEvent = null
-            clearInterruption()
-            updateState(STATE_OPENING)
-            if (autoPlay && requestAudioFocusToPlay()) {
+            if (autoPlay && mayPlay) {
                 mediaPlayer.play()
             }
-            result.success(null)
-        } catch (error: RuntimeException) {
-            errorCode = ERROR_SET_SOURCE_FAILED
-            errorDescription = error.message
-            updateState(STATE_ERROR)
-            result.error(ERROR_SET_SOURCE_FAILED, error.message, null)
+            mainHandler.post { result.success(null) }
+            } catch (error: RuntimeException) {
+                mainHandler.post {
+                    if (!disposed) {
+                        errorCode = ERROR_SET_SOURCE_FAILED
+                        errorDescription = error.message
+                        updateState(STATE_ERROR)
+                    }
+                    result.error(ERROR_SET_SOURCE_FAILED, error.message, null)
+                }
+            }
         }
     }
 
@@ -625,11 +653,34 @@ internal class VlcPlayerPlatformView(
         onDispose(viewId, this)
     }
 
+    /// Latest non-terminal event waiting for the main thread, and whether
+    /// a drain is already queued. libVLC emits Buffering/TimeChanged
+    /// continuously during heavy buffering; posting every one flooded
+    /// the main queue (ANR pressure exactly when the UI must stay
+    /// responsive) for snapshots Dart throttles to 4/s anyway. Only the
+    /// newest matters. Terminal events (error/ended/stopped) are never
+    /// coalesced away - they post immediately and in order.
+    private val pendingEvent = AtomicReference<MediaPlayer.Event?>(null)
+    private val eventDrainQueued = AtomicBoolean(false)
+
     override fun onEvent(event: MediaPlayer.Event) {
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            handlePlayerEvent(event)
-        } else {
-            mainHandler.post { handlePlayerEvent(event) }
+        val terminal = event.type == MediaPlayer.Event.EncounteredError ||
+            event.type == MediaPlayer.Event.EndReached ||
+            event.type == MediaPlayer.Event.Stopped
+        if (terminal || Looper.myLooper() == Looper.getMainLooper()) {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                handlePlayerEvent(event)
+            } else {
+                mainHandler.post { handlePlayerEvent(event) }
+            }
+            return
+        }
+        pendingEvent.set(event)
+        if (eventDrainQueued.compareAndSet(false, true)) {
+            mainHandler.post {
+                eventDrainQueued.set(false)
+                pendingEvent.getAndSet(null)?.let { handlePlayerEvent(it) }
+            }
         }
     }
 

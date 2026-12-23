@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -671,6 +672,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         // only repaints the list — not the entire scaffold.
         return RepaintBoundary(
           child: ListView.builder(
+            scrollCacheExtent: const ScrollCacheExtent.pixels(800),
             padding: EdgeInsets.only(
               bottom: CustomBottomNavBar.contentBottomPadding(context),
             ),

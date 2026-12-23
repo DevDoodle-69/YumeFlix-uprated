@@ -42,22 +42,34 @@ int defaultNetworkBufferMb(DeviceTier tier) => switch (tier) {
   DeviceTier.high => 256,
 };
 
+/// The largest buffer a tier may actually reserve, whatever was chosen.
+///
+/// The prefetch window is resident memory competing with the decoder's
+/// picture pool and the artwork cache. A viewer who picked 512 MB on a
+/// phone and then opens the same account/settings on a 2 GB Fire Stick
+/// must not reserve a quarter of the stick before the first frame: on
+/// low-RAM TVs that reservation, filled during heavy buffering, is an
+/// out-of-memory process kill mid-film. The choice is honoured up to
+/// what the device can hold; the setting itself is left untouched, so
+/// returning to a capable device restores it.
+int maxNetworkBufferMb(DeviceTier tier) => switch (tier) {
+  DeviceTier.low => 128,
+  DeviceTier.standard => 256,
+  DeviceTier.high => kNetworkBufferChoicesMb.last,
+};
+
 /// The buffer to actually use: what the viewer chose, or this device's default
 /// when they have not chosen.
 ///
-/// The chosen value is clamped to the offered range at the point of use, not
-/// only where the setting is written. The stored value is read raw, so a
-/// number written by an older or newer build - or a corrupted store - would
-/// otherwise be reserved exactly, and this buffer is resident memory
-/// competing with the decoder's picture pool: an unbounded value on a 2 GB
-/// stick is an out-of-memory kill, not a bigger buffer. The cap is the top
-/// of [kNetworkBufferChoicesMb], so no choice the UI offers is ever reduced.
+/// The chosen value is clamped at the point of use, not only where the
+/// setting is written. The stored value is read raw, so a number written
+/// by an older or newer build - or a corrupted store - would otherwise
+/// be reserved exactly. The ceiling is the tier's [maxNetworkBufferMb]:
+/// a choice the UI offers on a capable device is reduced only on a
+/// device that cannot hold it.
 int resolveNetworkBufferMb(int? chosen, DeviceTier tier) {
   if (chosen == null) return defaultNetworkBufferMb(tier);
-  return chosen.clamp(
-    kNetworkBufferChoicesMb.first,
-    kNetworkBufferChoicesMb.last,
-  );
+  return chosen.clamp(kNetworkBufferChoicesMb.first, maxNetworkBufferMb(tier));
 }
 
 /// The most of a torrent cache worth spending on data already played.

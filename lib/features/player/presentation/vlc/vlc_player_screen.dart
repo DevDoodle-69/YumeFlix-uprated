@@ -412,6 +412,19 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// playback, a hand pick, a new resolve.
   final FailoverBudget _failoverBudget = FailoverBudget();
 
+  /// Automatic reopens in the current incident, across every ladder
+  /// (same-source, failover, live, step-down, software-decode). The
+  /// per-ladder budgets chain into each other; this is the ceiling over
+  /// the chain and the input to the reopen backoff. Reset by healthy
+  /// playback, a hand pick and a new resolve. See
+  /// [kMaxConsecutiveRecoveries].
+  int _consecutiveRecoveries = 0;
+
+  /// A scheduled automatic reopen waiting out its backoff. Held so a
+  /// hand pick, a leave or dispose can cancel it - a reopen that lands
+  /// after the viewer has chosen something else is a hijack.
+  Timer? _reopenTimer;
+
   /// Set while a hand-picked source is on trial, holding the session it
   /// interrupted. A pick that will not open must cost the viewer nothing, so
   /// its failure restores this instead of walking the failover ladder.
@@ -746,6 +759,17 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       ),
     );
 
+    // On a low-RAM TV the decoded-artwork cache (up to 50 MB) competes
+    // with the decoder's picture pool and the prefetch window; during
+    // heavy buffering that sum is an OOM kill. Artwork re-decodes from
+    // the disk cache on return, so dropping the decoded copies for the
+    // length of playback is cheap insurance on exactly the devices
+    // that crash.
+    if (deviceTier == DeviceTier.low) {
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    }
+
     // The same buffer to the other engine. Here rather than at torrent setup
     // because this is the one place that has the settings and the device tier
     // in hand, and the server may be started later by a source resolver that
@@ -1030,6 +1054,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       _revertTo = null;
       _tried.clear();
       _failoverBudget.reset();
+      _consecutiveRecoveries = 0;
 
       // Not awaited: both skip sources are network lookups against
       // crowdsourced databases, and playback must not wait on a convenience.
@@ -1047,8 +1072,12 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         (final StreamResolutionException f, final AppLocalizations t) =>
           describeStreamFailure(t, f),
         (final StreamResolutionException f, _) => f.message,
-        (_, final AppLocalizations t) => t.playerPlaybackFailed('$e'),
-        _ => 'Playback failed: $e',
+        // Never the raw exception: a platform/JS error string is not a
+        // reason a viewer can act on, and it reads as a crash report.
+        (_, final AppLocalizations t) => t.playerPlaybackFailed(
+          'the source could not be opened',
+        ),
+        _ => 'Playback failed: the source could not be opened',
       });
     }
   }
@@ -1101,6 +1130,52 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// Without it a failover triggered by a dying source can land after the user
   /// has already moved on, and hand the engine media nobody asked for.
   Future<void> _openAttempt(
+    int index, {
+    required Duration startAt,
+    int retries = 0,
+    bool softwareDecode = false,
+  }) async {
+    // A direct open (hand pick, first open, episode advance) outranks a
+    // scheduled automatic reopen still waiting out its backoff.
+    _reopenTimer?.cancel();
+    _reopenTimer = null;
+    try {
+      await _openAttemptInner(
+        index,
+        startAt: startAt,
+        retries: retries,
+        softwareDecode: softwareDecode,
+      );
+    } on Object {
+      // The open chain awaits the proxy, torrent preparation and the
+      // platform channel; any of them throwing used to escape as an
+      // unhandled async error mid-buffering - the whole app dying
+      // instead of this source failing. It is a source failure like
+      // any other now, bounded by the same budgets. A stale generation
+      // means a newer attempt already owns the screen.
+      if (_disposed || _leaveGuard.isLeaving) return;
+      _failAttempt(
+        _l10n?.playerReasonSourceNeverStarted ??
+            'the source could not be opened',
+        allowSameSourceRetry: false,
+      );
+    }
+  }
+
+  /// Schedules an automatic reopen after its backoff. One at a time:
+  /// scheduling replaces any pending reopen, and [_openAttempt] (a hand
+  /// pick) cancels it outright.
+  void _scheduleReopen(void Function() open) {
+    _reopenTimer?.cancel();
+    final delay = reopenBackoffFor(_consecutiveRecoveries);
+    _reopenTimer = Timer(delay, () {
+      _reopenTimer = null;
+      if (_disposed || _leaveGuard.isLeaving) return;
+      open();
+    });
+  }
+
+  Future<void> _openAttemptInner(
     int index, {
     required Duration startAt,
     int retries = 0,
@@ -1725,6 +1800,20 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     final resolved = _resolved;
     if (resolved == null) return;
 
+    // The ceiling over every recovery ladder chained together. Past it
+    // the honest answer is the error state and its source list, where a
+    // pick is deliberate - not another native decoder teardown during
+    // buffering on a device that has already proved it cannot keep up.
+    _consecutiveRecoveries++;
+    if (_consecutiveRecoveries > kMaxConsecutiveRecoveries) {
+      _markFailed(_attemptIndex);
+      final total = resolved.streams.length;
+      return _fail(
+        _l10n?.playerNoSourcesPlayableWithReason(total, reason) ??
+            'None of the $total sources would play - $reason',
+      );
+    }
+
     final startAt = _controller.value.isLive ? Duration.zero : _resumePosition;
 
     // A hand-picked source is on trial: the session it interrupted was fine,
@@ -1738,7 +1827,9 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         _l10n?.playerSourceRestoredPrevious ??
             'That source would not play. Restored the previous one.',
       );
-      unawaited(_openAttempt(revert.index, startAt: revert.position));
+      _scheduleReopen(
+        () => unawaited(_openAttempt(revert.index, startAt: revert.position)),
+      );
       return;
     }
 
@@ -1758,11 +1849,10 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     if (allowSameSourceRetry &&
         hadFrames &&
         _attemptRetries < _kSameSourceRetries) {
-      unawaited(
-        _openAttempt(
-          _attemptIndex,
-          startAt: startAt,
-          retries: _attemptRetries + 1,
+      final retries = _attemptRetries + 1;
+      _scheduleReopen(
+        () => unawaited(
+          _openAttempt(_attemptIndex, startAt: startAt, retries: retries),
         ),
       );
       return;
@@ -1784,7 +1874,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
                 : 'None of the $total sources would play - $reason'),
       );
     }
-    unawaited(_openAttempt(next, startAt: startAt));
+    _scheduleReopen(() => unawaited(_openAttempt(next, startAt: startAt)));
   }
 
   /// Runs the reachability check for [stream], opened without having been
@@ -2143,12 +2233,15 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
           // the hardware decoder/surface path is wedged. Reopen the same
           // source in software at the resume position, once, and say so.
           _setStatus('No picture — retrying with software decoding…');
-          unawaited(
-            _openAttempt(
-              _attemptIndex,
-              startAt: _resumePosition,
-              retries: _attemptRetries,
-              softwareDecode: true,
+          _consecutiveRecoveries++;
+          _scheduleReopen(
+            () => unawaited(
+              _openAttempt(
+                _attemptIndex,
+                startAt: _resumePosition,
+                retries: _attemptRetries,
+                softwareDecode: true,
+              ),
             ),
           );
           return;
@@ -2217,11 +2310,14 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // Already at the floor. Reopening on a loop is worse than the slideshow.
     if (next == null) return;
     _adaptiveMaxHeight = next;
-    unawaited(
-      _openAttempt(
-        _attemptIndex,
-        startAt: _resumePosition,
-        retries: _attemptRetries,
+    _consecutiveRecoveries++;
+    _scheduleReopen(
+      () => unawaited(
+        _openAttempt(
+          _attemptIndex,
+          startAt: _resumePosition,
+          retries: _attemptRetries,
+        ),
       ),
     );
   }
@@ -2234,6 +2330,17 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// gets the play() on its own.
   Future<void> _nudge(VlcPlayerValue value) async {
     final generation = _generation;
+    try {
+      await _nudgeInner(value, generation);
+    } on Object {
+      // A refused seek/play on a wedged engine is the stall watchdog's
+      // next tick to judge, not an unhandled error that kills the app
+      // during buffering.
+      return;
+    }
+  }
+
+  Future<void> _nudgeInner(VlcPlayerValue value, int generation) async {
     if (value.isSeekable && value.position > Duration.zero) {
       await _controller.seekTo(value.position);
       // Account for that seek before the next tick reads the counter. The
@@ -2297,6 +2404,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         return;
       }
       _liveReconnects++;
+      _consecutiveRecoveries++;
       // The wait is spent on the overlay rather than on the last frame the
       // feed produced: a frozen picture under a play glyph reads as a hang.
       // _openAttempt would drop the flag anyway, but only after the delay.
@@ -2723,6 +2831,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       _tried.clear();
       _failoverBudget.reset();
       _attemptRetries = 0;
+      _consecutiveRecoveries = 0;
     }
     unawaited(_openAttempt(index, startAt: at));
   }
@@ -3142,6 +3251,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       ..clear()
       ..add(_attemptIndex);
     _failoverBudget.reset();
+    _consecutiveRecoveries = 0;
   }
 
   /// The first picture is confirmed on screen. Everything that used to hang
@@ -3662,6 +3772,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     _lockEscape?.cancel();
     _watchdog?.cancel();
     _firstFrameDeadline?.cancel();
+    _reopenTimer?.cancel();
     // After the controls, which unmount first and stop listening; its hide
     // clock is still armed and nothing else would stop it.
     _chrome.dispose();
