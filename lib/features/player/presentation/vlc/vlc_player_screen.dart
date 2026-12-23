@@ -33,6 +33,7 @@ import '../../../skip/data/skip_service.dart';
 import '../../domain/clear_key.dart';
 import '../../domain/playback_progress.dart';
 import '../../domain/buffered_ahead.dart';
+import '../../domain/buffering_policy.dart';
 import '../../../../core/logger/app_logger.dart';
 import '../../domain/network_buffer.dart';
 import '../../domain/smoothness.dart';
@@ -116,14 +117,16 @@ enum _Advance {
 /// subtitle track stays silent: a stream started mid-playback has to fill
 /// this buffer before it emits, while the picture, already full, carries on.
 ///
-/// Two seconds, down from three. This is latency, not resilience - the
-/// prefetch read-ahead buffer below is what rides out a network dip - so
-/// every millisecond here is startup delay and track-switch silence bought
-/// with nothing. Two seconds still absorbs ordinary jitter between the
-/// elementary streams (with `--clock-jitter` below compensating the rest);
-/// going lower trades that away for a start difference nobody can feel
-/// once the read-ahead is filling at network speed.
-const int kNetworkCachingMs = 2000;
+/// Five seconds (3.2.0, up from two). libVLC's ~1 s default is too small
+/// for the plugin hosts this app plays from: the elementary streams drain
+/// it on every network dip and the picture stalls, then frame-drops to
+/// catch the clock - the buffering and auto-fast-forward viewers reported.
+/// Streaming practice for VOD puts this at 3-10 s. The cost is real and
+/// accepted: a mid-playback audio/subtitle switch can stay silent for up
+/// to one caching interval while its stream refills. The pre-buffer gate
+/// (buffering_policy.dart) is the larger half of the fix; this is the
+/// floor under it.
+const int kNetworkCachingMs = 5000;
 
 /// Live output latency (`--live-caching`). Kept at three seconds where VOD
 /// dropped to two: a live feed has no read-ahead to speak of - the edge is
@@ -269,6 +272,27 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// clock, so a decoder that never renders advances the timeline over a
   /// black rectangle. Until this is true the startup view stays up.
   bool _sawFrames = false;
+
+  /// The pre-buffer / rebuffer gate (3.2.0, buffering_policy.dart):
+  /// playback is held paused until enough media is buffered ahead, then
+  /// released to play smoothly - the viewer's explicit preference over
+  /// start-instantly-then-stall. [_gateWaited] is counted by the watchdog
+  /// tick; [_gatePauseSeen] distinguishes our hold from the viewer's own
+  /// play press, which always overrides the gate.
+  BufferGatePhase _bufferGate = BufferGatePhase.none;
+  Duration _gateWaited = Duration.zero;
+  bool _gatePauseSeen = false;
+  bool _gateResumeIssued = false;
+
+  /// Last estimated media buffered ahead, from the stats sampler. Null
+  /// when the estimator cannot answer; the gate treats unknown as a
+  /// short grace, never a permanent hold.
+  Duration? _bufferedAheadDuration;
+
+  /// Rate window for the catch-up fast-forward detector: position and
+  /// attempt-age when the window opened. Null between windows.
+  Duration? _rateWindowPosition;
+  Duration _rateWindowAge = Duration.zero;
 
   /// Time the position has actually advanced on this attempt. The
   /// pre-first-picture verdict is measured in this, not wall time, so a
@@ -860,13 +884,18 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       // of the five-second default: enough to absorb network timestamp
       // wobble, small enough that a spliced or discontinuous source resyncs
       // promptly instead of drifting against the audio for seconds.
-      // --skip-frames lets the decoder skip frames it cannot show in time,
-      // the companion policy to drop-late-frames.
+      // Deliberately NO --skip-frames (removed 3.2.0): decoder frame
+      // skipping after a stall is the auto-fast-forward viewers saw -
+      // a burst of late data is shown by throwing pictures away until
+      // the clock is caught. drop-late-frames alone bounds desync; the
+      // rebuffer gate holds playback until chunks are ahead instead of
+      // racing to catch up. --clock-jitter stays at 1000, not 0: zero
+      // jitter compensation breaks A/V sync on VOD with wobbly
+      // timestamps, trading fast-forward for permanent desync.
       options: const <String>[
         '--http-reconnect',
         '--clock-synchro=1',
         '--clock-jitter=1000',
-        '--skip-frames',
       ],
     );
 
@@ -1250,6 +1279,12 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // by the last one answers for the wrong one.
     _sample = null;
     _handedToEngine = false;
+    _bufferGate = BufferGatePhase.none;
+    _gateWaited = Duration.zero;
+    _gatePauseSeen = false;
+    _gateResumeIssued = false;
+    _bufferedAheadDuration = null;
+    _rateWindowPosition = null;
     _setSawFrames(false);
     // Seeded with the start position rather than zero: the first value after
     // setMedia still carries the previous media's numbers, and treating that
@@ -2010,6 +2045,9 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// Escalation is deliberately shallow: a nudge, then the failover ladder.
   void _checkStall() {
     if (_disposed || _stage != _Stage.playing) return;
+    // A buffer hold owns the tick: position is frozen on purpose, and
+    // the stall ladder must not judge it.
+    if (_tickBufferGate()) return;
     final value = _controller.value;
 
     // A frozen position is only a stall if playback was supposed to be
@@ -2048,6 +2086,17 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
 
     _attemptAge += _kWatchdogTick;
     _stalledFor += _kWatchdogTick;
+
+    // Rebuffer hysteresis (3.2.0): a position frozen for two seconds is
+    // a stall beginning. Hold playback until the higher rebuffer
+    // threshold is ahead instead of letting it starve, drop frames and
+    // fast-forward to catch the clock when data bursts back.
+    if (_sawFrames &&
+        _stalledFor >= const Duration(seconds: 2) &&
+        _bufferGate == BufferGatePhase.none) {
+      _enterBufferGate(BufferGatePhase.rebuffer);
+      if (_bufferGate != BufferGatePhase.none) return;
+    }
 
     // The position moved since the last tick, so there is no stall to report
     // and this second belongs to the other watchdog - the one that asks
@@ -2176,25 +2225,29 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   void _updateBufferedAhead(VlcMediaStats stats) {
     if (!stats.isAvailable) {
       _bufferedFraction.value = 0;
+      _bufferedAheadDuration = null;
       return;
     }
 
     final value = _controller.value;
-    final fraction = bufferedFraction(
+    final ahead = _bufferedAhead.sample(
+      readBytes: stats.readBytes,
+      demuxReadBytes: stats.demuxReadBytes,
       position: value.position,
-      duration: value.duration,
-      ahead: _bufferedAhead.sample(
-        readBytes: stats.readBytes,
-        demuxReadBytes: stats.demuxReadBytes,
-        position: value.position,
-        at: _attemptAge,
-        // What tells the estimate a skip happened, so the bytes the skip
-        // stranded stop being counted as buffer. See [BufferedAheadEstimator].
-        seekRequests: _controller.seekRequests,
-        speed: value.playbackSpeed,
-      ),
+      at: _attemptAge,
+      // What tells the estimate a skip happened, so the bytes the skip
+      // stranded stop being counted as buffer. See [BufferedAheadEstimator].
+      seekRequests: _controller.seekRequests,
+      speed: value.playbackSpeed,
     );
-    _bufferedFraction.value = fraction ?? 0;
+    _bufferedAheadDuration = ahead;
+    _bufferedFraction.value =
+        bufferedFraction(
+          position: value.position,
+          duration: value.duration,
+          ahead: ahead,
+        ) ??
+        0;
   }
 
   /// One `getMediaStats` round trip, and what it means.
@@ -2213,6 +2266,22 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     if (_disposed || generation != _generation) return;
 
     _updateBufferedAhead(stats);
+
+    // Buffer-health step-down (3.2.0): ahead collapsing under the floor
+    // while playing is a rung the link cannot sustain - step down before
+    // the stall, not after it. Bounded by the rung floor inside
+    // _stepDownRendition and by the attempt-age guard in the policy
+    // (a reopen resets the age, so this cannot loop quickly).
+    if (_sawFrames &&
+        _bufferGate == BufferGatePhase.none &&
+        bufferHealthWantsStepDown(
+          ahead: _bufferedAheadDuration,
+          attemptAge: _attemptAge,
+          isLive: _isLive,
+        )) {
+      _stepDownRendition();
+      return;
+    }
 
     if (!_sawFrames) {
       final verdict = pictureVerdictFor(
@@ -3132,6 +3201,16 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   void _onPlaybackValue() {
     if (_disposed) return;
     final value = _controller.value;
+    // Buffer gate bookkeeping: our hold pauses first; a play after that
+    // pause was seen is the viewer's own press and always wins.
+    if (_bufferGate != BufferGatePhase.none) {
+      if (value.state == VlcPlaybackState.paused) _gatePauseSeen = true;
+      if (value.isPlaying && _gatePauseSeen && !_gateResumeIssued) {
+        _bufferGate = BufferGatePhase.none;
+        _setStatus('');
+        if (mounted) setState(() {});
+      }
+    }
     _syncPlayingState(value);
     _syncOrientation();
     // Ahead of every early return below: a subtitle the media selected for
@@ -3231,6 +3310,38 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// source that plays three seconds after every reopen would otherwise refill
   /// them forever and never let failover reach a source that works.
   void _onProgress() {
+    // Catch-up fast-forward detector (3.2.0): position advancing far
+    // faster than wall time at 1x means frames are being dropped to
+    // catch the clock after a stall. Hold for rebuffer instead of
+    // racing; the gate releases at 1x once chunks are ahead.
+    final value = _controller.value;
+    if (_controller.seekRequests != _seenSeekRequests) {
+      _rateWindowPosition = null;
+    } else if (_rateWindowPosition == null) {
+      _rateWindowPosition = value.position;
+      _rateWindowAge = _attemptAge;
+    } else if (_attemptAge - _rateWindowAge >= const Duration(seconds: 3)) {
+      final advance = value.position - _rateWindowPosition!;
+      final elapsed = _attemptAge - _rateWindowAge;
+      _rateWindowPosition = value.position;
+      _rateWindowAge = _attemptAge;
+      if (_sawFrames &&
+          isCatchUpFastForward(
+            positionAdvance: advance,
+            wallElapsed: elapsed,
+            speed: value.playbackSpeed,
+          )) {
+        talker.warning(
+          'Playback: catch-up fast-forward detected '
+          '(${advance.inSeconds}s in ${elapsed.inSeconds}s at '
+          '${value.playbackSpeed}x) - holding to rebuffer',
+        );
+        if (value.playbackSpeed != 1.0) {
+          unawaited(_controller.setPlaybackSpeed(1.0));
+        }
+        _enterBufferGate(BufferGatePhase.rebuffer);
+      }
+    }
     // Read before the clock resets it: this is the only record that the
     // watchdog said anything.
     final recovering = _lastStallAction != StallAction.none;
@@ -3257,9 +3368,119 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// The first picture is confirmed on screen. Everything that used to hang
   /// off the first position tick hangs off this instead, so none of it can
   /// fire over a black rectangle.
+  /// Whether this attempt is a network VOD stream the buffer gate applies
+  /// to. Live has no ahead to accumulate, a torrent's pieces are their own
+  /// patience, and a local file does not buffer.
+  bool get _gateApplies =>
+      !_isLive &&
+      !_attemptIsTorrent &&
+      (_lastStreamUrl?.startsWith('http') ?? false);
+
+  /// Enters a buffer hold: pause, say so honestly, let the watchdog tick
+  /// release it when enough chunks are ahead (buffering_policy.dart).
+  void _enterBufferGate(BufferGatePhase phase) {
+    if (_disposed || !_gateApplies || _bufferGate != BufferGatePhase.none) {
+      return;
+    }
+    _bufferGate = phase;
+    _gateWaited = Duration.zero;
+    _gatePauseSeen = false;
+    _gateResumeIssued = false;
+    _updateGateStatus();
+    unawaited(_controller.pause().catchError((Object _) {}));
+    if (mounted) setState(() {});
+  }
+
+  void _updateGateStatus() {
+    final percent = bufferGatePercent(
+      phase: _bufferGate,
+      ahead: _bufferedAheadDuration,
+    );
+    final ahead = _bufferedAheadDuration;
+    _setStatus(
+      percent == null
+          ? 'Buffering…'
+          : 'Buffering… $percent% · ${ahead!.inSeconds}s ahead',
+    );
+  }
+
+  /// One watchdog second inside a buffer hold: sample the buffer, then
+  /// release or keep holding. Returns true when the gate owns this tick.
+  bool _tickBufferGate() {
+    if (_bufferGate == BufferGatePhase.none) return false;
+    _gateWaited += _kWatchdogTick;
+    _attemptAge += _kWatchdogTick;
+    // A seek during the hold restarts the wait: the chunks ahead of the
+    // old position say nothing about the new one.
+    final seeks = _controller.seekRequests;
+    if (seeks != _seenSeekRequests) {
+      _seenSeekRequests = seeks;
+      _gateWaited = Duration.zero;
+    }
+    if (!_statsInFlight) {
+      _statsInFlight = true;
+      unawaited(
+        _controller
+            .getMediaStats()
+            .then((stats) {
+              _statsInFlight = false;
+              if (!_disposed) _updateBufferedAhead(stats);
+            })
+            .catchError((Object _) {
+              _statsInFlight = false;
+            }),
+      );
+    }
+    final value = _controller.value;
+    final remaining = value.duration > Duration.zero
+        ? value.duration - value.position
+        : null;
+    // A rebuffer hold that has waited out the stall-recover budget with
+    // nothing arriving is a dead source, not a buffering one: hand it to
+    // failover at the same point the stall watchdog would have.
+    if (_bufferGate == BufferGatePhase.rebuffer &&
+        _gateWaited >= kStallRecoverAfter - const Duration(seconds: 2) &&
+        (_bufferedAheadDuration ?? Duration.zero) <
+            const Duration(seconds: 2)) {
+      _bufferGate = BufferGatePhase.none;
+      _recover(
+        _l10n?.playerReasonSourceStoppedResponding ??
+            'the source stopped responding',
+      );
+      return true;
+    }
+    if (bufferGateReleases(
+      phase: _bufferGate,
+      ahead: _bufferedAheadDuration,
+      waited: _gateWaited,
+      remaining: remaining,
+    )) {
+      _bufferGate = BufferGatePhase.none;
+      _gateResumeIssued = true;
+      _resetStallClock();
+      _setStatus('');
+      unawaited(_controller.play().catchError((Object _) {}));
+      if (mounted) setState(() {});
+    } else {
+      _updateGateStatus();
+    }
+    return true;
+  }
+
   void _confirmFirstFrame() {
     if (_disposed || _sawFrames) return;
     _setSawFrames(true);
+    // Pre-buffer before play (3.2.0): first picture is proof the source
+    // works, not proof it can sustain playback. Hold until chunks are
+    // ahead, unless they already are.
+    if (_gateApplies &&
+        !bufferGateReleases(
+          phase: BufferGatePhase.initial,
+          ahead: _bufferedAheadDuration,
+          waited: Duration.zero,
+        )) {
+      _enterBufferGate(BufferGatePhase.initial);
+    }
     _firstFrameDeadline?.cancel();
     // The health window starts at the picture, not at the open.
     _videoBaseline = null;
@@ -3332,9 +3553,9 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // next episode - and a reopen can take minutes on a cold magnet; dropping
     // the wakelock there is exactly the case initState took it out for.
     unawaited(
-      value.isPlaying
+      value.isPlaying || _bufferGate != BufferGatePhase.none || !_sawFrames
           ? WakelockPlus.enable()
-          : (_sawFrames ? WakelockPlus.disable() : Future<void>.value()),
+          : WakelockPlus.disable(),
     );
   }
 
@@ -4027,6 +4248,16 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
                 Align(
                   alignment: Alignment.topCenter,
                   child: IgnorePointer(child: _statusPill(_status)),
+                ),
+              // Buffer hold: centred spinner over the held frame. The
+              // status pill above carries the honest percent/ahead; this
+              // only says "waiting on chunks", and ignores pointers so
+              // Back and the bars keep working.
+              if (_bufferGate != BufferGatePhase.none)
+                const Center(
+                  child: IgnorePointer(
+                    child: CircularProgressIndicator(color: Colors.white),
+                  ),
                 ),
             ],
             // A sibling of the controls, never a child: see the gate above.

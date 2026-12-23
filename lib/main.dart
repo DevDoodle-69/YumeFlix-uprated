@@ -123,13 +123,23 @@ class _AppRootState extends State<AppRoot> {
   Future<void> _init() async {
     _storageService = StorageService();
     try {
+      // Every init step is time-boxed (3.2.0): Undroid fresh installs hung
+      // black after the splash while the same build ran on a real phone.
+      // Nothing here is worth a permanent black window - a platform
+      // channel that never answers (display-mode on an emulator), a slow
+      // storage open or a DoH prefs read must degrade to "proceed", the
+      // same rule quietDesktopBrightness below already follows. The
+      // orientation code was audited and cannot be this: it only runs
+      // from details/player routes, which a cold start has not reached.
+      Future<void> bounded(Future<void> step, String name) =>
+          step.timeout(const Duration(seconds: 4)).catchError((Object e) {
+            if (kDebugMode) debugPrint('Startup $name skipped: $e');
+          });
       await Future.wait([
-        _storageService.init(),
-        DohService.instance.init(),
+        bounded(_storageService.init(), 'storage'),
+        bounded(DohService.instance.init(), 'doh'),
         if (Platform.isAndroid)
-          FlutterDisplayMode.setHighRefreshRate().catchError((Object e) {
-            if (kDebugMode) debugPrint("Error setting high refresh rate: $e");
-          }),
+          bounded(FlutterDisplayMode.setHighRefreshRate(), 'high refresh rate'),
       ]);
 
       if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
