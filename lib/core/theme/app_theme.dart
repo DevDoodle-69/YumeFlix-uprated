@@ -31,6 +31,9 @@ class AppTheme {
       yield LicenseEntryWithLineBreaks(const <String>[
         fontFamily,
       ], await rootBundle.loadString('assets/fonts/OFL.txt'));
+      yield LicenseEntryWithLineBreaks(const <String>[
+        'Sora',
+      ], await rootBundle.loadString('assets/fonts/Sora-OFL.txt'));
     });
   }
 
@@ -47,13 +50,15 @@ class AppTheme {
   static const Color textSecondary = YumeDesign.textSecondary;
 
   // Light Theme Colors
-  static const Color lightBackground = Color(0xFFF5F1EC); // primary surface
-  static const Color lightSurface = Color(0xFFFAF8F5); // surfaceContainerLowest
+  static const Color lightBackground = Color(
+    0xFFF1ECE3,
+  ); // warm canvas, deep enough for white cards/posters to read
+  static const Color lightSurface = Color(0xFFFFFFFF); // surfaceContainerLowest
   static const Color lightSurfaceHighlight = Color(
-    0xFFE8E2D8,
+    0xFFE3DACB,
   ); // surfaceContainerHigh
-  static const Color lightTextPrimary = Color(0xFF2C2521); // onSurface
-  static const Color lightTextSecondary = Color(0xFF5C5C5C); // onSurfaceVariant
+  static const Color lightTextPrimary = Color(0xFF1C1814); // onSurface
+  static const Color lightTextSecondary = Color(0xFF544C44); // onSurfaceVariant
   static const Color lightCoral = Color(0xFF3F6B47); // Muted sage green
 
   /// Status/navigation bar icon brightness for [brightness]: dark icons
@@ -514,15 +519,15 @@ class AppTheme {
       surface: lightBackground,
       onSurface: lightTextPrimary,
       onSurfaceVariant: lightTextSecondary,
-      outline: Color(0xFFC9BBA6), // Warm sand outline
-      outlineVariant: Color(0xFFD9C9AE), // Soft warm tan outlineVariant
+      outline: Color(0xFFB3A186), // Warm sand outline
+      outlineVariant: Color(0xFFCBBC9F), // Soft warm tan outlineVariant
       error: Color(0xFFBA1A1A),
       onError: Colors.white,
       surfaceContainerLowest: lightSurface,
-      surfaceContainerLow: Color(0xFFF7F3EE),
-      surfaceContainer: Color(0xFFEFEAE2),
+      surfaceContainerLow: Color(0xFFFAF7F1),
+      surfaceContainer: Color(0xFFECE5D8),
       surfaceContainerHigh: lightSurfaceHighlight,
-      surfaceContainerHighest: Color(0xFFE4D9C8),
+      surfaceContainerHighest: Color(0xFFDCD0BB),
     ).copyWith(primary: const Color(0xFF3F6B47), onPrimary: Colors.white);
 
     return ThemeData(

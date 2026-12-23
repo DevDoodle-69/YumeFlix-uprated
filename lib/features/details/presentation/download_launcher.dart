@@ -12,6 +12,7 @@ import '../../../core/logger/app_logger.dart';
 import '../../../core/services/download_service.dart';
 import '../../../core/router/app_router.dart';
 import '../../../shared/widgets/loading_dialog.dart';
+import '../../player/domain/stream_resolver.dart' show friendlyStreamDetail;
 import '../../../shared/widgets/custom_widgets.dart';
 import '../../../shared/widgets/loading_indicator.dart';
 import '../../../core/services/notification_service.dart';
@@ -95,7 +96,11 @@ class DownloadLauncher {
       _ref
           .read(notificationServiceProvider)
           .showError(
-            l10n.errorPrefix(e.toString()),
+            l10n.errorPrefix(
+              friendlyStreamDetail(e.toString()).isEmpty
+                  ? 'No download sources found.'
+                  : friendlyStreamDetail(e.toString()),
+            ),
             title: _downloadErrorTitle,
             icon: Icons.error_outline_rounded,
           );
@@ -383,7 +388,11 @@ class DownloadLauncher {
       _ref
           .read(notificationServiceProvider)
           .showError(
-            l10n.errorPrefix(error.toString()),
+            l10n.errorPrefix(
+              friendlyStreamDetail(error.toString()).isEmpty
+                  ? 'Download failed.'
+                  : friendlyStreamDetail(error.toString()),
+            ),
             title: _downloadErrorTitle,
             icon: Icons.error_outline_rounded,
           );

@@ -83,8 +83,9 @@ class DashboardHeaderBar extends ConsumerWidget {
               text: l10n.appTitle,
               style: const TextStyle(
                 fontSize: YumeDesign.brandSizeLarge,
+                fontFamily: YumeDesign.brandFontFamily,
                 fontWeight: FontWeight.w800,
-                letterSpacing: -0.5,
+                letterSpacing: -0.2,
                 height: 1.1,
               ),
             ),
@@ -133,8 +134,9 @@ class DashboardHeaderBar extends ConsumerWidget {
                         overflow: TextOverflow.visible,
                         style: TextStyle(
                           fontSize: YumeDesign.brandSizeLarge,
+                          fontFamily: YumeDesign.brandFontFamily,
                           fontWeight: FontWeight.w800,
-                          letterSpacing: -0.5,
+                          letterSpacing: -0.2,
                           color: wordmarkColor ?? theme.colorScheme.onSurface,
                           height: 1.1,
                           shadows: const [
@@ -184,7 +186,7 @@ class DashboardHeaderBar extends ConsumerWidget {
                           showSearch<void>(
                             context: context,
                             delegate: HomeSearchDelegate(),
-                            useRootNavigator: false,
+                            useRootNavigator: true,
                             maintainState: true,
                           ),
                         );

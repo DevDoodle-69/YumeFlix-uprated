@@ -279,7 +279,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                   : colors.surfaceContainerLow)
                               .withValues(alpha: 0),
                         ],
-                        stops: const [0.0, 0.5, 1.0],
+                        stops: const [0.0, 0.68, 1.0],
                       ),
                     ),
                   ),

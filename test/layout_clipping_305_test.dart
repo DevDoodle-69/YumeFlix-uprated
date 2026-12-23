@@ -298,7 +298,7 @@ void main() {
           (tester.widget<DecoratedBox>(fade).decoration as BoxDecoration)
                   .gradient!
               as LinearGradient;
-      expect(gradient.stops, [0.0, 0.5, 1.0]);
+      expect(gradient.stops, [0.0, 0.68, 1.0]); // 3.0.6 longer opaque plateau
       expect(gradient.colors[0].a, 1);
       expect(gradient.colors[1].a, 1);
       expect(gradient.colors[2].a, 0);
@@ -361,7 +361,7 @@ void main() {
           (tester.widget<DecoratedBox>(fade).decoration as BoxDecoration)
                   .gradient!
               as LinearGradient;
-      expect(gradient.stops, [0.0, 0.5, 1.0]);
+      expect(gradient.stops, [0.0, 0.68, 1.0]); // 3.0.6 longer opaque plateau
       expect(gradient.colors[1].a, 1);
       final appBar = tester.widget<AppBar>(find.byType(AppBar));
       expect(appBar.backgroundColor!.a, 1);
@@ -403,7 +403,7 @@ void main() {
           (tester.widget<DecoratedBox>(fade).decoration as BoxDecoration)
                   .gradient!
               as LinearGradient;
-      expect(gradient.stops, [0.0, 0.5, 1.0]);
+      expect(gradient.stops, [0.0, 0.68, 1.0]); // 3.0.6 longer opaque plateau
       expect(gradient.colors[1].a, 1);
       expect(gradient.colors.last.a, 0);
     });

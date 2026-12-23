@@ -186,6 +186,32 @@ class StreamResolutionException implements Exception {
   String toString() => message;
 }
 
+/// Strips raw exception machinery from a plugin error detail before
+/// it can reach the viewer: 'JsPluginException(NO_STREAMS)' and
+/// friends are diagnostics, not UI copy. Returns '' when nothing
+/// human-readable remains (caller then shows the plain failure).
+String friendlyStreamDetail(String? detail) {
+  var text = (detail ?? '').trim();
+  if (text.isEmpty) return '';
+  // Drop leading exception class / code wrappers.
+  text = text.replaceFirst(
+    RegExp(r'^[A-Za-z_]*(Exception|Error)(\[[^\]]*\]|\([^)]*\))?[:\s-]*'),
+    '',
+  );
+  // Bare SCREAMING_CODE tokens are plugin codes, not sentences.
+  if (RegExp(r'^[A-Z][A-Z0-9_]{2,}$').hasMatch(text)) return '';
+  text = text.replaceAll(RegExp(r'\b[A-Z][A-Z0-9]+(_[A-Z0-9]+)+\b'), '').trim();
+  text = text.replaceAll(RegExp(r'\s{2,}'), ' ');
+  return text;
+}
+
+/// Whether a plugin error really means "no streams" (shown as the
+/// friendly no-streams state, never as a raw code).
+@visibleForTesting
+bool isNoStreamsDetail(String? detail) =>
+    (detail ?? '').toUpperCase().contains('NO_STREAMS') ||
+    (detail ?? '').toUpperCase().contains('NO STREAMS');
+
 /// The viewer-facing wording for a failed resolution.
 String describeStreamFailure(
   AppLocalizations l10n,
@@ -193,9 +219,10 @@ String describeStreamFailure(
 ) => switch (failure.failure) {
   StreamResolutionFailure.noProvider => l10n.playerNoProviderSelected,
   StreamResolutionFailure.nothingToPlay => l10n.playerNothingToPlay,
-  StreamResolutionFailure.loadFailed => l10n.playerCouldNotLoadSources(
-    failure.detail ?? '',
-  ),
+  StreamResolutionFailure.loadFailed =>
+    isNoStreamsDetail(failure.detail)
+        ? l10n.playerNoStreamsFound
+        : l10n.playerCouldNotLoadSources(friendlyStreamDetail(failure.detail)),
   StreamResolutionFailure.cancelled => l10n.playerResolutionCancelled,
   StreamResolutionFailure.noStreams => l10n.playerNoStreamsFound,
 };

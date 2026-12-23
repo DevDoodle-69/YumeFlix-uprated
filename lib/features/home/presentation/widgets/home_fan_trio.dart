@@ -1,5 +1,6 @@
-
 import '../../../../shared/widgets/artwork_image.dart';
+
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -84,7 +85,7 @@ class HomeFanTrio extends StatefulWidget {
 }
 
 class _HomeFanTrioState extends State<HomeFanTrio>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   /// Continuous centre position, in item-index units. At rest it is
   /// an integer (that item is centred); during a drag it follows the
   /// finger and during the settle it springs to the target integer.
@@ -130,6 +131,23 @@ class _HomeFanTrioState extends State<HomeFanTrio>
   );
   Animation<double>? _settleAnimation;
 
+  /// One-shot staggered entrance clock (centre card first, sides
+  /// trailing). Driven from state, not per-card tweens, so a swipe
+  /// rotation remounting a slot never replays the entrance.
+  late final AnimationController _entrance = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 720),
+  );
+
+  /// Centre-card idle float: a slow ±few-dp breath. Weighted by
+  /// centrality per card, so it hands over smoothly during a swipe
+  /// and never moves a side card at rest. Transform only.
+  late final AnimationController _float = AnimationController(
+    vsync: this,
+    duration: YumeDesign.fanFloatDuration,
+  );
+  int _floatCycles = 0;
+
   /// Stable identity for each card's subtree. The card widget itself
   /// is keyed by slot (tests and focus traversal address slots), so
   /// without this a rotation would remount the poster/ink subtree
@@ -161,6 +179,26 @@ class _HomeFanTrioState extends State<HomeFanTrio>
         setState(() => _position = _position.round() % count.toDouble());
       }
     });
+    _float.addStatusListener((status) {
+      if (!mounted) return;
+      if (status == AnimationStatus.completed) {
+        _float.reverse();
+      } else if (status == AnimationStatus.dismissed && ++_floatCycles < 3) {
+        _float.forward();
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _reduceMotion) {
+        _entrance.value = 1;
+        return;
+      }
+      _entrance.forward();
+      // A few breaths, then rest: a forever-repeating controller
+      // rebuilds the fan every frame for the life of the screen
+      // (battery, and pumpAndSettle can never settle in tests).
+      _floatCycles = 0;
+      _float.forward();
+    });
   }
 
   @override
@@ -175,6 +213,8 @@ class _HomeFanTrioState extends State<HomeFanTrio>
   @override
   void dispose() {
     _settle.dispose();
+    _entrance.dispose();
+    _float.dispose();
     super.dispose();
   }
 
@@ -273,45 +313,52 @@ class _HomeFanTrioState extends State<HomeFanTrio>
         final fan = SizedBox(
           height: fanHeight,
           width: width,
-          child: Stack(
-            // Hard clip is now safe — and desirable: every card is
-            // inside the bounds by construction, and clipping stops
-            // shadow/tilt paint leaking into neighbouring sections.
-            clipBehavior: Clip.hardEdge,
-            children: [
-              for (final index in order)
-                Positioned(
-                  key: ValueKey('home-fan-pos-${_keyOf(shown[index])}'),
-                  left: centreX + slots[index] * cardWidth * _sideReach,
-                  top: drop * slots[index].abs().clamp(0.0, 1.0),
-                  width: cardWidth,
-                  height: cardHeight,
-                  child: _FanCard(
-                    key: ValueKey(
-                      'home-fan-card-${_slotName(slots[index].round())}',
+          child: AnimatedBuilder(
+            animation: Listenable.merge([_entrance, _float]),
+            builder: (context, _) => Stack(
+              // Hard clip is now safe — and desirable: every card is
+              // inside the bounds by construction, and clipping stops
+              // shadow/tilt paint leaking into neighbouring sections.
+              clipBehavior: Clip.hardEdge,
+              children: [
+                for (final index in order)
+                  Positioned(
+                    key: ValueKey('home-fan-pos-${_keyOf(shown[index])}'),
+                    left: centreX + slots[index] * cardWidth * _sideReach,
+                    top: drop * slots[index].abs().clamp(0.0, 1.0),
+                    width: cardWidth,
+                    height: cardHeight,
+                    child: _cardMotion(
+                      slot: slots[index],
+                      reduceMotion: reduceMotion,
+                      child: _FanCard(
+                        key: ValueKey(
+                          'home-fan-card-${_slotName(slots[index].round())}',
+                        ),
+                        subtreeKey: _subtreeKeyFor(shown[index]),
+                        item: shown[index],
+                        index: index,
+                        slot: slots[index].round(),
+                        angle: _angleFor(slots[index]),
+                        showTitleOnCard: widget.showTitleOnCard,
+                        focused: _focusedKey == _keyOf(shown[index]),
+                        reduceMotion: reduceMotion,
+                        posterBuilder: widget.posterBuilder,
+                        rotationInProgress: _rotating,
+                        onTap: (item) {
+                          if (_rotating) return;
+                          widget.onTap(item);
+                        },
+                        onFocusChange: (focused) {
+                          setState(() {
+                            _focusedKey = focused ? _keyOf(shown[index]) : null;
+                          });
+                        },
+                      ),
                     ),
-                    subtreeKey: _subtreeKeyFor(shown[index]),
-                    item: shown[index],
-                    index: index,
-                    slot: slots[index].round(),
-                    angle: _angleFor(slots[index]),
-                    showTitleOnCard: widget.showTitleOnCard,
-                    focused: _focusedKey == _keyOf(shown[index]),
-                    reduceMotion: reduceMotion,
-                    posterBuilder: widget.posterBuilder,
-                    rotationInProgress: _rotating,
-                    onTap: (item) {
-                      if (_rotating) return;
-                      widget.onTap(item);
-                    },
-                    onFocusChange: (focused) {
-                      setState(() {
-                        _focusedKey = focused ? _keyOf(shown[index]) : null;
-                      });
-                    },
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         );
 
@@ -370,10 +417,50 @@ class _HomeFanTrioState extends State<HomeFanTrio>
               }
               _dragDistance = 0;
             },
-            child: _FanEntrance(reduceMotion: reduceMotion, child: fan),
+            child: fan,
           ),
         );
       },
+    );
+  }
+
+  /// Entrance + idle-float + settle motion for one card, as pure
+  /// transforms around the unchanged rest geometry:
+  ///  * entrance: centre rises/fades/scales in first, side cards
+  ///    trail by slot distance (stagger), one-shot;
+  ///  * idle float: the centred card breathes ±[YumeDesign
+  ///    .fanFloatAmplitude] dp, weighted by centrality so the float
+  ///    hands over during a swipe and side cards stay put at rest;
+  ///  * settle: a whisper of scale dip mid-travel (fractional slot),
+  ///    exactly 1.0 at every rest slot.
+  /// Reduce-motion: identity transform, no float.
+  Widget _cardMotion({
+    required double slot,
+    required bool reduceMotion,
+    required Widget child,
+  }) {
+    if (reduceMotion) return child;
+    final delay = slot.abs().clamp(0.0, 1.0) * 0.22;
+    final t = YumeDesign.curveEntrance.transform(
+      ((_entrance.value - delay) / (1 - delay)).clamp(0.0, 1.0),
+    );
+    final centrality = (1 - slot.abs()).clamp(0.0, 1.0);
+    final floatDy =
+        math.sin(_float.value * math.pi) *
+        -YumeDesign.fanFloatAmplitude *
+        centrality *
+        t;
+    final frac = (slot - slot.roundToDouble()).abs();
+    final settleScale = 1 - 0.015 * math.sin(frac * math.pi);
+    return Opacity(
+      opacity: t,
+      child: Transform.translate(
+        offset: Offset(0, 18 * (1 - t) + floatDy),
+        child: Transform.scale(
+          scale: (0.96 + 0.04 * t) * settleScale,
+          child: child,
+        ),
+      ),
     );
   }
 
@@ -387,31 +474,6 @@ class _HomeFanTrioState extends State<HomeFanTrio>
   /// card's edge, as a fraction of card width. 0.72 leaves 28% of
   /// each side card tucked behind the centre card.
   static const double _sideReach = 0.72;
-}
-
-/// One-shot fade/rise for the whole fan. Transform + opacity only.
-class _FanEntrance extends StatelessWidget {
-  final bool reduceMotion;
-  final Widget child;
-  const _FanEntrance({required this.reduceMotion, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    if (reduceMotion) return child;
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: 0, end: 1),
-      duration: YumeDesign.entranceDuration,
-      curve: YumeDesign.curveEntrance,
-      builder: (context, t, child) => Opacity(
-        opacity: t,
-        child: Transform.translate(
-          offset: Offset(0, 14 * (1 - t)),
-          child: child,
-        ),
-      ),
-      child: child,
-    );
-  }
 }
 
 class _FanCard extends StatefulWidget {
@@ -465,6 +527,7 @@ class _FanCardState extends State<_FanCard> {
   /// to a different title.
   MultimediaItem? _tapDownItem;
   bool _tapDownDuringRotation = false;
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
@@ -521,7 +584,13 @@ class _FanCardState extends State<_FanCard> {
           child: Transform.rotate(
             angle: angle,
             child: AnimatedScale(
-              scale: showRing ? 1.03 : 1.0,
+              // Press dip composes over the focus lift: touch gets
+              // immediate feedback, D-pad focus keeps its lift.
+              scale: _pressed
+                  ? YumeDesign.pressScale
+                  : showRing
+                  ? 1.03
+                  : 1.0,
               duration: reduceMotion
                   ? Duration.zero
                   : const Duration(milliseconds: 420),
@@ -548,8 +617,15 @@ class _FanCardState extends State<_FanCard> {
                     onTapDown: (_) {
                       _tapDownItem = widget.item;
                       _tapDownDuringRotation = widget.rotationInProgress;
+                      if (!reduceMotion) setState(() => _pressed = true);
                     },
-                    onTapCancel: () => _tapDownItem = null,
+                    onTapUp: (_) {
+                      if (_pressed) setState(() => _pressed = false);
+                    },
+                    onTapCancel: () {
+                      _tapDownItem = null;
+                      if (_pressed) setState(() => _pressed = false);
+                    },
                     onTap: () {
                       final tapped = _tapDownItem ?? widget.item;
                       final duringRotation = _tapDownDuringRotation;

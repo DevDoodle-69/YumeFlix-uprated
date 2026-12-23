@@ -106,7 +106,7 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
           top: 0,
           left: 0,
           right: 0,
-          height: 64,
+          height: 76,
           child: ValueListenableBuilder<double>(
             valueListenable: _headerFadeOpacity,
             builder: (context, opacity, fade) =>
@@ -122,7 +122,7 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                         colors: [canvas, canvas, canvas.withValues(alpha: 0)],
-                        stops: const [0.0, 0.5, 1.0],
+                        stops: const [0.0, 0.68, 1.0],
                       ),
                     ),
                   );
@@ -616,8 +616,11 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
       addAutomaticKeepAlives: false,
       itemCount: state.repositories.length + 1,
       itemBuilder: (context, index) {
-        if (index < state.repositories.length) {
-          final repo = state.repositories[index];
+        // Add Repo is the FIRST row: at the end of a long list it
+        // started life under the dock and needed a full scroll to
+        // reach. Dock-aware bottom padding stays for the last repo.
+        if (index > 0) {
+          final repo = state.repositories[index - 1];
           final plugins = state.availablePlugins[repo.url] ?? [];
           return StaggeredEntrance(
             index: index,
@@ -632,7 +635,7 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
           );
         }
 
-        // The extra item: an add-repository row pinned below the list.
+        // First item: the add-repository row, always reachable.
         return Padding(
           padding: const EdgeInsets.symmetric(
             horizontal: LayoutConstants.spacingMd,

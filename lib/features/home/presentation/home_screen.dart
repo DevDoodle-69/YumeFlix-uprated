@@ -4,6 +4,7 @@ import '../../../shared/widgets/artwork_image.dart';
 
 import 'dart:math' as math;
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -371,7 +372,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     }
     final overHero = homeTopBarOverHero(
       currentScroll,
-      _heroHeight(MediaQuery.sizeOf(context), isLarge: false),
+      _heroHeight(
+        MediaQuery.sizeOf(context),
+        isLarge: false,
+        dpr: MediaQuery.devicePixelRatioOf(context),
+      ),
     );
     if (overHero != _topBarOverHero.value) {
       _topBarOverHero.value = overHero;
@@ -396,7 +401,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final source = (trending != null && trending.isNotEmpty)
         ? trending
         : state.data.values.first;
-    return source.take(7).toList();
+    // Skip items with no artwork at all: rotating onto one showed a
+    // blank/black hero with only title + dots.
+    return source
+        .where((i) => i.backdropImageUrl.trim().isNotEmpty)
+        .take(7)
+        .toList();
   }
 
   @override
@@ -522,11 +532,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
                             colors: [
-                              canvas.withValues(alpha: 0.94),
-                              canvas.withValues(alpha: 0.94),
+                              canvas,
+                              canvas,
                               canvas.withValues(alpha: 0),
                             ],
-                            stops: const [0.0, 0.55, 1.0],
+                            stops: const [0.0, 0.62, 1.0],
                           ),
                         ),
                       ),
@@ -617,8 +627,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               text: l10n.appTitle,
               style: const TextStyle(
                 fontSize: YumeDesign.brandSize,
+                fontFamily: YumeDesign.brandFontFamily,
                 fontWeight: FontWeight.w800,
-                letterSpacing: -0.5,
+                letterSpacing: -0.2,
                 height: 1.1,
               ),
             ),
@@ -680,8 +691,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         curve: YumeDesign.curveEmphasized,
                         style: TextStyle(
                           fontSize: YumeDesign.brandSize,
+                          fontFamily: YumeDesign.brandFontFamily,
                           fontWeight: FontWeight.w800,
-                          letterSpacing: -0.5,
+                          letterSpacing: -0.2,
                           color:
                               widget.wordmarkColor ??
                               (overHero
@@ -721,7 +733,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     showSearch<void>(
                       context: context,
                       delegate: HomeSearchDelegate(),
-                      useRootNavigator: false,
+                      useRootNavigator: true,
                       maintainState: true,
                     ),
                   );
@@ -1455,7 +1467,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   Widget _buildHeroShimmer(BuildContext context, {required bool isWidescreen}) {
     final size = MediaQuery.sizeOf(context);
-    final heroHeight = _heroHeight(size, isLarge: isWidescreen);
+    final heroHeight = _heroHeight(
+      size,
+      isLarge: isWidescreen,
+      dpr: MediaQuery.devicePixelRatioOf(context),
+    );
     final canvas = Theme.of(context).scaffoldBackgroundColor;
     final inset = isWidescreen
         ? LayoutConstants.dashboardContentPadding
@@ -1477,7 +1493,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               height: heroHeight,
               borderRadius: 0,
             ),
-            Positioned.fill(
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              bottom: -8,
               child: IgnorePointer(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
@@ -1490,9 +1510,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         canvas,
                         canvas,
                       ],
-                      // Opaque well before the edge, like the real
-                      // hero — no hairline when data lands.
-                      stops: const [0.45, 0.80, 0.94, 1.0],
+                      // Opaque well before the edge + overscan past
+                      // the clip, like the real hero — no hairline
+                      // when data lands.
+                      stops: const [0.45, 0.78, 0.90, 1.0],
                     ),
                   ),
                 ),
@@ -1566,7 +1587,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             left: 0,
             right: 0,
             bottom: -18,
-            height: 18,
+            height: 21,
             child: IgnorePointer(child: ColoredBox(color: canvas)),
           ),
         ],
@@ -1693,17 +1714,45 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 }
 
-/// Hero height per form factor. Phone portrait gets the poster's
-/// tall full-bleed art; landscape and TV keep enough of the first
-/// rail in view to invite scrolling/D-pad down.
-double _heroHeight(Size size, {required bool isLarge}) {
-  if (isLarge) return (size.height * 0.64).clamp(320.0, 600.0);
-  if (size.width > size.height) {
-    // Phone landscape: the hero is the screen, title over art.
-    return (size.height * 0.96).clamp(300.0, 440.0);
-  }
-  return (size.height * 0.64).clamp(460.0, 680.0);
+/// Snaps a logical size to whole physical pixels at [dpr].
+///
+/// The hero bottom hairline (still visible on the user's device in
+/// 3.0.5, a 1-physical-pixel lighter row exactly at the hero/canvas
+/// boundary) is fractional-pixel antialiasing: the raw hero height
+/// (64% of screen height) almost never lands on a physical pixel,
+/// so the bottom melt gradient's last row blended with the artwork
+/// layer beneath it inside the clip, and the canvas strip below
+/// blended at its own fractional top edge. Snapping the hero height
+/// makes the boundary a whole physical row at rest; the melt also
+/// overscans past the clip and the canvas strip overlaps the last
+/// rows (see _HomeHeroState.build), so fractional scroll offsets
+/// blend canvas over canvas only.
+@visibleForTesting
+double snapToPhysicalPixels(double value, double dpr) {
+  if (dpr <= 0) return value;
+  return (value * dpr).round() / dpr;
 }
+
+/// Hero height per form factor, snapped to physical pixels.
+/// Phone portrait gets the poster's tall full-bleed art; landscape
+/// and TV keep enough of the first rail in view to invite
+/// scrolling/D-pad down.
+@visibleForTesting
+double homeHeroHeight(Size size, {required bool isLarge, double dpr = 1}) {
+  final raw = isLarge
+      ? (size.height * 0.64).clamp(320.0, 600.0)
+      : size.width > size.height
+      // Phone landscape: the hero is the screen, title over art.
+      ? (size.height * 0.96).clamp(300.0, 440.0)
+      // Phone portrait, capped so on short screens the Trending
+      // header + fan peek above the dock at rest instead of the
+      // first section starting clipped underneath it.
+      : (size.height * 0.64).clamp(420.0, 680.0).clamp(0.0, size.height - 270);
+  return snapToPhysicalPixels(raw, dpr);
+}
+
+double _heroHeight(Size size, {required bool isLarge, double dpr = 1}) =>
+    homeHeroHeight(size, isLarge: isLarge, dpr: dpr);
 
 // ── Hero carousel ─────────────────────────────────────────────────────
 
@@ -1796,7 +1845,26 @@ class _HomeHeroState extends State<_HomeHero>
         setState(() => _previousIndex = null);
       }
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) => _syncAutoAdvance());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncAutoAdvance();
+      _precacheArtwork();
+    });
+  }
+
+  /// Preloads every hero slide's backdrop (headers included, same
+  /// provider the ArtworkImage primary path uses) so rotation never
+  /// lands on a blank/black backdrop while the next image loads.
+  void _precacheArtwork() {
+    if (!mounted) return;
+    for (final item in widget.items) {
+      final url = normalizeArtworkUrl(item.backdropImageUrl);
+      if (url.isEmpty) continue;
+      precacheImage(
+        CachedNetworkImageProvider(url, headers: ArtworkImage.headers),
+        context,
+        onError: (_, _) {},
+      );
+    }
   }
 
   @override
@@ -1835,6 +1903,7 @@ class _HomeHeroState extends State<_HomeHero>
     final height = _heroHeight(
       MediaQuery.sizeOf(context),
       isLarge: widget.isLarge,
+      dpr: MediaQuery.devicePixelRatioOf(context),
     );
     final visible = widget.scrollController.offset < height * 0.65;
     if (visible != _visible) {
@@ -1905,7 +1974,11 @@ class _HomeHeroState extends State<_HomeHero>
   Widget build(BuildContext context) {
     if (widget.items.isEmpty) return const SizedBox.shrink();
     final size = MediaQuery.sizeOf(context);
-    final height = _heroHeight(size, isLarge: widget.isLarge);
+    final height = _heroHeight(
+      size,
+      isLarge: widget.isLarge,
+      dpr: MediaQuery.devicePixelRatioOf(context),
+    );
     final inset = widget.isLarge
         ? LayoutConstants.dashboardContentPadding
         : YumeDesign.pageInset;
@@ -2026,9 +2099,17 @@ class _HomeHeroState extends State<_HomeHero>
             ),
             // Bottom melt: full-height multi-stop gradient into the
             // exact canvas colour the sections below sit on, fully
-            // opaque from 94% down so the seam row is canvas, never
-            // poster, even under fractional-pixel scroll offsets.
-            Positioned.fill(
+            // opaque from 90% down. It overscans 8 dp past the
+            // hero's bottom clip edge: a gradient box ending exactly
+            // at the (fractional) boundary antialiases its last row
+            // against the artwork beneath it — the 1 px lighter
+            // hairline on device. Overscanned, the clip trims solid
+            // canvas and there is no gradient edge to blend.
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              bottom: -8,
               child: IgnorePointer(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
@@ -2044,7 +2125,7 @@ class _HomeHeroState extends State<_HomeHero>
                         canvas,
                         canvas,
                       ],
-                      stops: const [0.40, 0.58, 0.74, 0.85, 0.91, 0.94, 1.0],
+                      stops: const [0.40, 0.58, 0.72, 0.82, 0.87, 0.90, 1.0],
                     ),
                   ),
                 ),
@@ -2061,8 +2142,8 @@ class _HomeHeroState extends State<_HomeHero>
             Positioned(
               left: 0,
               right: 0,
-              bottom: 0,
-              height: height * 0.52,
+              bottom: -8,
+              height: height * 0.52 + 8,
               child: const IgnorePointer(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
@@ -2261,11 +2342,17 @@ class _HomeHeroState extends State<_HomeHero>
             clipBehavior: Clip.none,
             children: [
               hero,
+              // Overlaps the hero's last 3 dp as well as the 18 dp
+              // below it: its top edge then antialiases against the
+              // melt's solid canvas (invisible), and the boundary
+              // rows are repainted opaque canvas after the hero, at
+              // any fractional scroll offset. 3 dp stays clear of
+              // the dots (visual bottom ~20 dp).
               Positioned(
                 left: 0,
                 right: 0,
                 bottom: -18,
-                height: 18,
+                height: 21,
                 child: IgnorePointer(child: ColoredBox(color: canvas)),
               ),
             ],

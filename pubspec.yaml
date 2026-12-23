@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 3.0.5+3005
+version: 3.0.6+3006
 
 environment:
   sdk: ^3.13.0
@@ -210,6 +210,14 @@ flutter:
   # from the theme's text styles, 800/900 from widget-level overrides. Flutter
   # snaps any other FontWeight to the nearest one shipped.
   fonts:
+    # Brand wordmark only (YumeFlix name): Sora ExtraBold/Bold, SIL OFL
+    # (assets/fonts/Sora-OFL.txt). UI type stays Outfit.
+    - family: Sora
+      fonts:
+        - asset: assets/fonts/Sora-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Sora-ExtraBold.ttf
+          weight: 800
     - family: Outfit
       fonts:
         - asset: assets/fonts/Outfit-Regular.ttf

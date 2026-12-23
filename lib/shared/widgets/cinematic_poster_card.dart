@@ -144,7 +144,7 @@ class CinematicPosterCard extends ConsumerWidget {
         child: SizedBox(
           width: cardWidth,
           child: titleInside
-              ? _buildInsideMode(imageWidget, metaLine, chips)
+              ? _buildInsideMode(context, imageWidget, metaLine, chips)
               : _buildBelowMode(context, imageWidget, metaLine, chips),
         ),
       ),
@@ -180,11 +180,33 @@ class CinematicPosterCard extends ConsumerWidget {
     );
   }
 
-  Widget _buildInsideMode(Widget imageWidget, String? metaLine, Widget? chips) {
+  Widget _buildInsideMode(
+    BuildContext context,
+    Widget imageWidget,
+    String? metaLine,
+    Widget? chips,
+  ) {
     return Container(
+      decoration: BoxDecoration(
+        borderRadius: YumeDesign.cardRadius,
+        boxShadow: Theme.of(context).brightness == Brightness.light
+            ? const [
+                BoxShadow(
+                  color: Color(0x1F000000),
+                  blurRadius: 14,
+                  offset: Offset(0, 5),
+                ),
+              ]
+            : null,
+      ),
       foregroundDecoration: BoxDecoration(
         borderRadius: YumeDesign.cardRadius,
-        border: Border.all(color: YumeDesign.hairline, width: 1),
+        border: Border.all(
+          color: Theme.of(context).brightness == Brightness.dark
+              ? YumeDesign.hairline
+              : Colors.black.withValues(alpha: 0.14),
+          width: 1,
+        ),
       ),
       child: Stack(
         children: [
@@ -266,9 +288,26 @@ class CinematicPosterCard extends ConsumerWidget {
       children: [
         Expanded(
           child: Container(
+            decoration: BoxDecoration(
+              borderRadius: YumeDesign.cardRadius,
+              boxShadow: Theme.of(context).brightness == Brightness.light
+                  ? const [
+                      BoxShadow(
+                        color: Color(0x1F000000),
+                        blurRadius: 14,
+                        offset: Offset(0, 5),
+                      ),
+                    ]
+                  : null,
+            ),
             foregroundDecoration: BoxDecoration(
               borderRadius: YumeDesign.cardRadius,
-              border: Border.all(color: YumeDesign.hairline, width: 1),
+              border: Border.all(
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? YumeDesign.hairline
+                    : Colors.black.withValues(alpha: 0.14),
+                width: 1,
+              ),
             ),
             child: Stack(
               children: [

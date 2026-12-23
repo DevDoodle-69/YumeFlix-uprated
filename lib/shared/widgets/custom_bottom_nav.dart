@@ -60,10 +60,10 @@ class CustomBottomNavBar extends StatelessWidget {
   /// (blur + hairline + top highlight, no glow) while making the
   /// surface effectively opaque to text. Fake glass has no blur to
   /// soften what is behind it, so it sits denser still.
-  static const double fillAlphaDark = 0.80;
-  static const double fillAlphaLight = 0.90;
-  static const double fakeFillAlphaDark = 0.93;
-  static const double fakeFillAlphaLight = 0.97;
+  static const double fillAlphaDark = 0.92;
+  static const double fillAlphaLight = 0.96;
+  static const double fakeFillAlphaDark = 0.97;
+  static const double fakeFillAlphaLight = 0.99;
 
   /// The dock's offset from the screen bottom, respecting the system
   /// gesture inset. Call this with a context *above* the shell's

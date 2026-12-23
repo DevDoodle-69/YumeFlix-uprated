@@ -45,7 +45,7 @@ class DetailsCollapsedBarFade extends StatelessWidget {
   static const double height = 48;
 
   /// Fraction of [height] that is fully opaque before dissolving.
-  static const double plateauFraction = 0.5;
+  static const double plateauFraction = 0.68;
 
   /// 0 while the hero is expanded, 1 once collapsed. See
   /// [detailsBarFadeOpacity].

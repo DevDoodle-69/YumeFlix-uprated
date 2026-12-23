@@ -120,9 +120,15 @@ class _ViewAllPill extends StatelessWidget {
           borderRadius: YumeDesign.pillRadius,
           sigma: YumeDesign.glassSigmaSmall,
           shadow: false,
-          fill: theme.colorScheme.onSurface.withValues(alpha: 0.08),
-          fakeFill: YumeDesign.fakeGlassFill,
-          borderColor: Colors.white.withValues(alpha: 0.16),
+          fill: theme.brightness == Brightness.dark
+              ? theme.colorScheme.onSurface.withValues(alpha: 0.08)
+              : Colors.white.withValues(alpha: 0.72),
+          fakeFill: theme.brightness == Brightness.dark
+              ? YumeDesign.fakeGlassFill
+              : Colors.white.withValues(alpha: 0.88),
+          borderColor: theme.brightness == Brightness.dark
+              ? Colors.white.withValues(alpha: 0.16)
+              : Colors.black.withValues(alpha: 0.14),
           // 40 dp tall pill: the old 8 dp vertical padding made a
           // ~34 dp target, under every other header control.
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
@@ -195,10 +201,13 @@ class StaggeredEntrance extends StatelessWidget {
                 .clamp(0.0, 1.0);
         final t = YumeDesign.curveEntrance.transform(raw);
         return Opacity(
-          opacity: t,
+          // Floor at 0.55: rail items recycle while scrolling and a
+          // from-zero fade replayed as ghost/washed posters,
+          // glaring on the light canvas.
+          opacity: 0.55 + 0.45 * t,
           child: Transform.translate(
-            offset: Offset(0, 14 * (1 - t)),
-            child: Transform.scale(scale: 0.97 + 0.03 * t, child: child),
+            offset: Offset(0, 8 * (1 - t)),
+            child: Transform.scale(scale: 0.985 + 0.015 * t, child: child),
           ),
         );
       },

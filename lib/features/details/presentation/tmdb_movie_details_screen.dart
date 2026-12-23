@@ -1,4 +1,3 @@
-
 import '../../../shared/widgets/artwork_image.dart';
 
 import 'package:flutter_svg/flutter_svg.dart';
@@ -405,6 +404,7 @@ class _TmdbMovieDetailsScreenState
     return Stack(
       children: [
         CustomScrollView(
+          key: const PageStorageKey('tmdb-details-scroll'),
           controller: _scrollController,
           slivers: [
             SliverAppBar(

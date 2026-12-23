@@ -312,7 +312,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
                       showSearch<void>(
                         context: context,
                         delegate: ExploreSearchDelegate(),
-                        useRootNavigator: false,
+                        useRootNavigator: true,
                         maintainState: true,
                       ),
                     );

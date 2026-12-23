@@ -137,7 +137,11 @@ class _MovieCastListState extends State<MovieCastList> {
             width: 80,
             child: Text(
               actor.name,
-              style: TextStyle(color: widget.textColor, fontSize: 12),
+              style: TextStyle(
+                color: widget.textColor,
+                fontSize: 12,
+                height: 1.2,
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
@@ -147,7 +151,11 @@ class _MovieCastListState extends State<MovieCastList> {
             width: 80,
             child: Text(
               actor.character,
-              style: TextStyle(color: widget.textSecondary, fontSize: 10),
+              style: TextStyle(
+                color: widget.textSecondary,
+                fontSize: 10,
+                height: 1.2,
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
@@ -184,7 +192,7 @@ class _MovieCastListState extends State<MovieCastList> {
             // Reserve two name lines so the character line starts at
             // the same y whether the name wraps or not.
             SizedBox(
-              height: 36,
+              height: 34,
               child: Text(
                 member.name,
                 maxLines: 2,
@@ -194,6 +202,7 @@ class _MovieCastListState extends State<MovieCastList> {
                   color: Theme.of(context).colorScheme.onSurface,
                   fontSize: 13,
                   fontWeight: FontWeight.bold,
+                  height: 1.15,
                 ),
               ),
             ),
@@ -204,8 +213,9 @@ class _MovieCastListState extends State<MovieCastList> {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: Theme.of(context).colorScheme.onSurface
-                    .withValues(alpha: 0.6),
+                    .withValues(alpha: 0.72),
                 fontSize: 11,
+                height: 1.2,
               ),
             ),
           ],

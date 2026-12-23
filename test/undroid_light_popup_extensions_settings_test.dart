@@ -390,7 +390,7 @@ void main() {
       expect(gradient.colors.last.a, 0);
       // Opaque plateau, not a bare ramp: the ramp alone left row
       // text half-visible under the title. First half fully opaque.
-      expect(gradient.stops, [0.0, 0.5, 1.0]);
+      expect(gradient.stops, [0.0, 0.68, 1.0]); // 3.0.6 longer opaque plateau
       expect(gradient.colors[1].a, 1);
       expect(
         find.ancestor(of: fade, matching: find.byType(IgnorePointer)),

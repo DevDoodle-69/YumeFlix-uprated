@@ -20,6 +20,7 @@ import '../../library/presentation/library_provider.dart';
 import '../../library/presentation/library_state.dart';
 
 import '../../player/domain/back_navigation.dart';
+import '../../player/domain/stream_resolver.dart' show friendlyStreamDetail;
 import 'details_controller.dart';
 import 'playback_launcher.dart';
 import "widgets/details_collapsed_bar_fade.dart";
@@ -208,6 +209,8 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
         body: Stack(
           children: [
             CustomScrollView(
+              // Preserve scroll across player push/pop and rebuilds.
+              key: PageStorageKey('details-${item.url}'),
               controller: _mobileScrollController,
               slivers: [
                 SliverAppBar(
@@ -762,10 +765,24 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
   /// default left it near-black on the dark canvas while details
   /// loaded (the faint "ghost title" in the loading frames).
   Widget _mobileTitle(BuildContext context, String title) {
+    // Long single words ('Wrestlepalooza') beside the poster broke
+    // mid-word at display size; shrink by length so words stay whole.
+    final longest = title
+        .split(RegExp(r'\s+'))
+        .fold(0, (a, w) => w.length > a ? w.length : a);
+    final size = longest > 13
+        ? 26.0
+        : longest > 10
+        ? 30.0
+        : title.length > 24
+        ? 32.0
+        : YumeDesign.displaySize;
     return Text(
       title,
+      maxLines: 3,
+      softWrap: true,
       style: TextStyle(
-        fontSize: YumeDesign.displaySize,
+        fontSize: size,
         fontWeight: FontWeight.w800,
         letterSpacing: -0.5,
         height: 1.08,
@@ -800,7 +817,7 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                         border: Border.all(
                           color: Theme.of(context).brightness == Brightness.dark
                               ? YumeDesign.glassBorder
-                              : Colors.transparent,
+                              : Colors.black.withValues(alpha: 0.14),
                         ),
                         boxShadow: YumeDesign.glassShadow(blur: 16, y: 8),
                       ),
@@ -849,8 +866,15 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                                   height: 50,
                                   fit: BoxFit.contain,
                                   alignment: Alignment.centerLeft,
+                                  // No title under the loading logo:
+                                  // the cross-fade doubled/ghosted
+                                  // both. Clean shimmer, then logo.
                                   placeholder: (context) =>
-                                      _mobileTitle(context, item.title),
+                                      ShimmerPlaceholder.rectangular(
+                                        width: 180,
+                                        height: 50,
+                                        borderRadius: 10,
+                                      ),
                                   errorWidget: (context) =>
                                       _mobileTitle(context, item.title),
                                 )
@@ -926,8 +950,14 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          AppLocalizations.of(context)!
-                              .errorPrefix(detailsState.error.toString()),
+                          AppLocalizations.of(context)!.errorPrefix(
+                            friendlyStreamDetail(detailsState.error.toString())
+                                    .isEmpty
+                                ? 'Could not load details.'
+                                : friendlyStreamDetail(
+                                    detailsState.error.toString(),
+                                  ),
+                          ),
                         ),
                       ),
                     ],

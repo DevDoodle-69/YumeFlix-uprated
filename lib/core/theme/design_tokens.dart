@@ -209,6 +209,12 @@ class YumeDesign {
   /// text wrap/ellipsize rather than fixing a height around it.
   static const double heroTitleSize = 42;
   static const double heroTitleSizeLarge = 60;
+
+  /// Brand wordmark typeface (the 'YumeFlix' name only): Sora, a
+  /// premium geometric sans, bundled ExtraBold/Bold under SIL OFL
+  /// (assets/fonts/Sora-OFL.txt). Distinct from the Outfit UI ramp so
+  /// the name reads as a logo, not a heading. Never use for body/UI.
+  static const String brandFontFamily = 'Sora';
   static const double brandSize = 28;
   static const double brandSizeLarge = 32;
   static const double displaySize = 40;
@@ -250,4 +256,9 @@ class YumeDesign {
   /// on focus, pointer interaction and when scrolled off screen.
   static const Duration heroHoldDuration = Duration(seconds: 6);
   static const Duration heroCrossfadeDuration = Duration(milliseconds: 550);
+
+  /// Fan centre-card idle float: one slow breath up/down. Transform
+  /// only, a few dp, paused by reduce-motion (callers gate it).
+  static const Duration fanFloatDuration = Duration(milliseconds: 2600);
+  static const double fanFloatAmplitude = 3.5;
 }
