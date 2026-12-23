@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
@@ -81,14 +83,30 @@ bool isLoadableArtworkUrl(String url) {
 List<String> artworkUrlCandidates(String? raw) {
   final url = normalizeArtworkUrl(raw);
   if (url.isEmpty || !isLoadableArtworkUrl(url)) return const [];
-  final candidates = <String>[url];
+  // https first: a plain-http poster is refused outright by cleartext
+  // policy on some networks/devices while the same host serves https
+  // fine — trying http first burned the primary attempt and, when the
+  // failure was cached, left list posters as placeholders for good
+  // even though hero backdrops (already https) loaded.
+  final candidates = <String>[];
   if (url.startsWith('http://')) {
     candidates.add('https://${url.substring('http://'.length)}');
   }
-  if (url.contains('image.tmdb.org/t/p/original/')) {
-    candidates.add(url.replaceFirst('/t/p/original/', '/t/p/w780/'));
-  } else if (url.contains('image.tmdb.org/t/p/w1280/')) {
-    candidates.add(url.replaceFirst('/t/p/w1280/', '/t/p/w780/'));
+  candidates.add(url);
+  // TMDB size ladder: a size the CDN/network refuses or that times
+  // out (original/w1280 backdrops, w500 posters on a throttled or
+  // partially-blocked host) often succeeds one rung down. Walk down
+  // to w185 before giving up — a small poster beats a placeholder.
+  const ladder = ['original', 'w1280', 'w780', 'w500', 'w342', 'w185'];
+  for (var i = 0; i < ladder.length - 1; i++) {
+    if (url.contains('image.tmdb.org/t/p/${ladder[i]}/')) {
+      for (var j = i + 1; j < ladder.length; j++) {
+        candidates.add(
+          url.replaceFirst('/t/p/${ladder[i]}/', '/t/p/${ladder[j]}/'),
+        );
+      }
+      break;
+    }
   }
   return candidates.toSet().toList();
 }
@@ -135,15 +153,88 @@ class ArtworkImage extends StatefulWidget {
   State<ArtworkImage> createState() => _ArtworkImageState();
 }
 
-class _ArtworkImageState extends State<ArtworkImage> {
+class _ArtworkImageState extends State<ArtworkImage>
+    with WidgetsBindingObserver {
   /// Index into the candidate list currently being tried via the
   /// uncached path; -1 = still on the cached primary.
   int _fallbackIndex = -1;
 
+  /// Whole-chain retry rounds. A host that is briefly unreachable
+  /// (emulator network settling, CDN hiccup, ISP block lifting)
+  /// used to leave the placeholder up for the life of the widget —
+  /// list posters stayed broken for minutes while hero art, loaded
+  /// later or from cache, was fine. The chain now retries with
+  /// backoff, and again when the app resumes, before the error
+  /// placeholder is allowed to settle.
+  int _round = 0;
+  static const int _maxRounds = 3;
+  Timer? _retryTimer;
+  bool _exhausted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    _retryTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Coming back to the app is a natural retry point: network may
+    // have changed while backgrounded.
+    if (state == AppLifecycleState.resumed && _exhausted) {
+      _restart();
+    }
+  }
+
+  void _restart() {
+    _retryTimer?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _fallbackIndex = -1;
+      _round = 0;
+      _exhausted = false;
+    });
+  }
+
+  /// One candidate failed: advance, or schedule the next round.
+  void _advance(int candidateCount) {
+    if (!mounted) return;
+    if (_fallbackIndex + 1 < candidateCount) {
+      setState(() => _fallbackIndex++);
+      return;
+    }
+    if (_round + 1 < _maxRounds) {
+      _round++;
+      // Placeholder (shimmer) while waiting, not the error tile:
+      // we have not given up yet.
+      setState(() => _exhausted = false);
+      _retryTimer?.cancel();
+      _retryTimer = Timer(Duration(seconds: 2 * _round), () {
+        if (mounted) setState(() => _fallbackIndex = -1);
+      });
+      // Park past the end so build shows the placeholder meanwhile.
+      _fallbackIndex = candidateCount;
+    } else {
+      setState(() => _exhausted = true);
+    }
+  }
+
   @override
   void didUpdateWidget(covariant ArtworkImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.imageUrl != widget.imageUrl) _fallbackIndex = -1;
+    if (oldWidget.imageUrl != widget.imageUrl) {
+      _retryTimer?.cancel();
+      _fallbackIndex = -1;
+      _round = 0;
+      _exhausted = false;
+    }
   }
 
   Widget _error(BuildContext context) =>
@@ -168,9 +259,18 @@ class _ArtworkImageState extends State<ArtworkImage> {
     if (candidates.isEmpty) return _error(context);
 
     if (_fallbackIndex >= 0) {
-      if (_fallbackIndex >= candidates.length) return _error(context);
+      if (_fallbackIndex >= candidates.length) {
+        // Between retry rounds show the loading placeholder; the
+        // error tile only once every round is exhausted.
+        return _exhausted
+            ? _error(context)
+            : (widget.placeholder?.call(context) ?? _error(context));
+      }
       return Image.network(
         candidates[_fallbackIndex],
+        // Keyed by round so a retry really re-requests instead of
+        // reusing the failed image stream.
+        key: ValueKey('artwork-$_round-$_fallbackIndex'),
         headers: ArtworkImage.headers,
         fit: widget.fit,
         width: widget.width,
@@ -178,10 +278,9 @@ class _ArtworkImageState extends State<ArtworkImage> {
         alignment: widget.alignment,
         cacheWidth: widget.memCacheWidth,
         errorBuilder: (context, _, _) {
-          // Advance to the next candidate after this frame; calling
-          // setState during build is illegal.
+          // Advance after this frame; setState during build is illegal.
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) setState(() => _fallbackIndex++);
+            _advance(candidates.length);
           });
           return widget.placeholder?.call(context) ?? _error(context);
         },
@@ -189,6 +288,7 @@ class _ArtworkImageState extends State<ArtworkImage> {
     }
 
     return CachedNetworkImage(
+      key: ValueKey('artwork-cached-$_round'),
       imageUrl: candidates.first,
       httpHeaders: ArtworkImage.headers,
       fit: widget.fit,
@@ -196,15 +296,22 @@ class _ArtworkImageState extends State<ArtworkImage> {
       height: widget.height,
       alignment: widget.alignment,
       memCacheWidth: widget.memCacheWidth,
-      fadeInDuration: const Duration(milliseconds: 180),
+      fadeInDuration: const Duration(milliseconds: 120),
       placeholder: widget.placeholder == null
           ? null
           : (context, _) => widget.placeholder!(context),
       errorWidget: (context, _, _) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _fallbackIndex < 0) {
-            setState(() => _fallbackIndex = 0);
-          }
+          if (!mounted || _fallbackIndex >= 0) return;
+          // Evict the failed entry so the retry round re-requests
+          // instead of replaying the cached failure.
+          PaintingBinding.instance.imageCache.evict(
+            CachedNetworkImageProvider(
+              candidates.first,
+              headers: ArtworkImage.headers,
+            ),
+          );
+          setState(() => _fallbackIndex = 0);
         });
         return widget.placeholder?.call(context) ?? _error(context);
       },

@@ -714,9 +714,21 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
         if (detailsState is AsyncLoading)
           const Center(child: AppLoadingIndicator())
         else if (detailsState is AsyncError)
-          Text(
-            "Error: ${detailsState.error}",
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Could not load details.',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+              TextButton(
+                onPressed: () => ref
+                    .read(detailsControllerProvider(widget.item.url).notifier)
+                    .loadDetails(widget.item, force: true),
+                child: const Text('Retry'),
+              ),
+            ],
           )
         else if (!isMovie && details?.episodes != null)
           DetailsSeasonListWrapper(itemUrl: widget.item.url),
@@ -860,7 +872,9 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                           // leaving a faint ghost title while details
                           // loaded. The real title is always readable;
                           // the logo cross-fades in over it.
-                          child: item.logoUrl != null
+                          child:
+                              (item.logoUrl != null &&
+                                  item.logoUrl!.trim().isNotEmpty)
                               ? ArtworkImage(
                                   imageUrl: item.logoUrl!,
                                   height: 50,
@@ -960,6 +974,15 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                           ),
                         ),
                       ),
+                      TextButton(
+                        onPressed: () => ref
+                            .read(
+                              detailsControllerProvider(widget.item.url)
+                                  .notifier,
+                            )
+                            .loadDetails(widget.item, force: true),
+                        child: const Text('Retry'),
+                      ),
                     ],
                   ),
                 )
@@ -986,6 +1009,18 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
               if (item.cast != null && item.cast!.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 CastCarousel(cast: item.cast!),
+              ] else if (detailsState is AsyncLoading) ...[
+                // Skeleton where cast will land — the body must
+                // never read as blank while details enrich.
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    for (var i = 0; i < 4; i++) ...[
+                      const ShimmerPlaceholder.circular(width: 56, height: 56),
+                      const SizedBox(width: 14),
+                    ],
+                  ],
+                ),
               ],
               if (item.trailers != null && item.trailers!.isNotEmpty) ...[
                 const SizedBox(height: YumeDesign.sectionGap),

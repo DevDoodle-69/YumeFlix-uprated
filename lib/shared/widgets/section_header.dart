@@ -201,10 +201,10 @@ class StaggeredEntrance extends StatelessWidget {
                 .clamp(0.0, 1.0);
         final t = YumeDesign.curveEntrance.transform(raw);
         return Opacity(
-          // Floor at 0.55: rail items recycle while scrolling and a
+          // Floor at 0.75: rail items recycle while scrolling and a
           // from-zero fade replayed as ghost/washed posters,
           // glaring on the light canvas.
-          opacity: 0.55 + 0.45 * t,
+          opacity: 0.75 + 0.25 * t,
           child: Transform.translate(
             offset: Offset(0, 8 * (1 - t)),
             child: Transform.scale(scale: 0.985 + 0.015 * t, child: child),

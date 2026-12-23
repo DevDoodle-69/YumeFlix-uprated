@@ -224,41 +224,37 @@ class SearchPartialFailureBanner extends StatelessWidget {
               'Results below are already in.'
         : '$failedProviderCount of $totalProviderCount provider '
               'sources failed — showing everything the rest found.';
+    // Secondary by design: results exist, so this is a quiet
+    // one-line note, not a card competing with them.
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerHighest.withValues(
-            alpha: 0.55,
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      child: Row(
+        children: [
+          Icon(
+            isLoading ? Icons.hourglass_top_rounded : Icons.cloud_off_rounded,
+            size: 14,
+            color: theme.colorScheme.onSurfaceVariant,
           ),
-          borderRadius: BorderRadius.circular(YumeDesign.radiusCardSmall),
-          border: Border.all(color: theme.colorScheme.outlineVariant),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              isLoading ? Icons.hourglass_top_rounded : Icons.cloud_off_rounded,
-              size: 18,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                message,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              message,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
-            if (!isLoading && onRetry != null)
-              TextButton(
-                key: const ValueKey('search-partial-failure-retry'),
-                onPressed: onRetry,
-                child: const Text('Retry'),
+          ),
+          if (!isLoading && onRetry != null)
+            TextButton(
+              key: const ValueKey('search-partial-failure-retry'),
+              onPressed: onRetry,
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
               ),
-          ],
-        ),
+              child: const Text('Retry'),
+            ),
+        ],
       ),
     );
   }

@@ -65,7 +65,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     // exactly the half-clipped row this fade exists to prevent.
     // At rest (offset 0) it is still fully off, so the first group
     // title inside the fade zone stays clear.
-    final opacity = (_scrollController.offset / 6).clamp(0.0, 1.0);
+    final opacity = (_scrollController.offset / 3).clamp(0.0, 1.0);
     if (opacity != _headerFadeOpacity.value) {
       _headerFadeOpacity.value = opacity;
     }
@@ -86,6 +86,31 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final generalSettings = ref.watch(generalSettingsProvider);
 
     final groups = <Widget>[
+      SettingsGroup(
+        title: 'Sources & Extensions',
+        description: 'Where streams come from',
+        children: [
+          SettingsTile(
+            icon: Icons.extension_rounded,
+            title: 'Extensions & Repositories',
+            subtitle: 'Install providers, add a repository (Add Repo)',
+            onTap: () => const ExtensionsRoute().go(context),
+          ),
+          SettingsTile(
+            icon: Icons.hub_rounded,
+            title: 'Nuvio Plugins',
+            subtitle: 'Manage and configure Nuvio scrapers',
+            onTap: () => const NuvioPluginsRoute().go(context),
+          ),
+          SettingsTile(
+            icon: Icons.dashboard_customize_rounded,
+            title: 'Stremio Add-ons',
+            subtitle: 'Manage and discover installed add-ons',
+            isLast: true,
+            onTap: () => const AddonsRoute().go(context),
+          ),
+        ],
+      ),
       SettingsGroup(
         title: 'Playback & Video Quality',
         description: 'Player, quality, decoding, gestures and controls',
@@ -115,31 +140,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
       _appearanceGroup(context, ref, l10n, themeMode, generalSettings),
       _cacheGroup(context, ref, l10n, generalSettings),
-      SettingsGroup(
-        title: 'Sources & Extensions',
-        description: 'Where streams come from',
-        children: [
-          SettingsTile(
-            icon: Icons.extension_rounded,
-            title: 'YumeFlix Providers',
-            subtitle: l10n.installRemoveProviders,
-            onTap: () => const ExtensionsRoute().go(context),
-          ),
-          SettingsTile(
-            icon: Icons.hub_rounded,
-            title: 'Nuvio Plugins',
-            subtitle: 'Manage and configure Nuvio scrapers',
-            onTap: () => const NuvioPluginsRoute().go(context),
-          ),
-          SettingsTile(
-            icon: Icons.dashboard_customize_rounded,
-            title: 'Stremio Add-ons',
-            subtitle: 'Manage and discover installed add-ons',
-            isLast: true,
-            onTap: () => const AddonsRoute().go(context),
-          ),
-        ],
-      ),
       _aboutGroup(context, ref, l10n),
     ];
 
@@ -253,7 +253,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               top: 0,
               left: 0,
               right: 0,
-              height: 72,
+              height: 96,
               child: ValueListenableBuilder<double>(
                 valueListenable: _headerFadeOpacity,
                 builder: (context, opacity, child) =>
@@ -279,7 +279,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                   : colors.surfaceContainerLow)
                               .withValues(alpha: 0),
                         ],
-                        stops: const [0.0, 0.68, 1.0],
+                        stops: const [0.0, 0.78, 1.0],
                       ),
                     ),
                   ),

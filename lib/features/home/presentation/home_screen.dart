@@ -195,7 +195,7 @@ double homeProviderPillMaxWidth({
   required double availableWidth,
   required double wordmarkWidth,
 }) {
-  const fixedCosts = 12 + 44 + 10;
+  const fixedCosts = 8 + 44 + 8;
   return (availableWidth - wordmarkWidth - fixedCosts).clamp(64.0, 208.0);
 }
 
@@ -928,7 +928,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         // Pill chrome: 28 padding + 17 icon + 7 gap + 4 gap + 18
         // chevron (+ debug badge). The name ellipsizes into the
         // rest of [maxWidth] — the pill shrinks, never the wordmark.
-        final nameMaxWidth = math.max(24.0, maxWidth - 74 - (isDebug ? 48 : 0));
+        final nameMaxWidth = math.max(24.0, maxWidth - 56 - (isDebug ? 48 : 0));
         return Tooltip(
           message: l10n.selectProvider,
           child: Semantics(
@@ -947,7 +947,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 fakeFill: YumeDesign.fakeGlassFillStrong,
                 borderColor: Colors.white.withValues(alpha: 0.22),
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
+                  horizontal: 10,
                   vertical: 13,
                 ),
                 child: Row(
@@ -956,9 +956,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     const Icon(
                       Icons.extension_rounded,
                       color: Colors.white,
-                      size: 17,
+                      size: 15,
                     ),
-                    const SizedBox(width: 7),
+                    const SizedBox(width: 5),
                     ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: nameMaxWidth),
                       child: Text(
@@ -994,11 +994,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         ),
                       ),
                     ],
-                    const SizedBox(width: 4),
+                    const SizedBox(width: 2),
                     const Icon(
                       Icons.keyboard_arrow_down_rounded,
                       color: Colors.white,
-                      size: 18,
+                      size: 16,
                     ),
                   ],
                 ),
@@ -2257,14 +2257,28 @@ class _HomeHeroState extends State<_HomeHero>
                       end: Alignment.bottomCenter,
                       colors: [
                         canvas.withValues(alpha: 0),
-                        canvas.withValues(alpha: 0.18),
-                        canvas.withValues(alpha: 0.52),
-                        canvas.withValues(alpha: 0.82),
-                        canvas.withValues(alpha: 0.96),
+                        canvas.withValues(alpha: 0.08),
+                        canvas.withValues(alpha: 0.22),
+                        canvas.withValues(alpha: 0.40),
+                        canvas.withValues(alpha: 0.60),
+                        canvas.withValues(alpha: 0.78),
+                        canvas.withValues(alpha: 0.90),
+                        canvas.withValues(alpha: 0.97),
                         canvas,
                         canvas,
                       ],
-                      stops: const [0.40, 0.58, 0.72, 0.82, 0.87, 0.90, 1.0],
+                      stops: const [
+                        0.36,
+                        0.50,
+                        0.62,
+                        0.72,
+                        0.80,
+                        0.86,
+                        0.90,
+                        0.94,
+                        0.97,
+                        1.0,
+                      ],
                     ),
                   ),
                 ),
@@ -2291,11 +2305,13 @@ class _HomeHeroState extends State<_HomeHero>
                       end: Alignment.bottomCenter,
                       colors: [
                         Colors.transparent,
-                        Color(0x59000000),
                         Color(0x40000000),
+                        Color(0x59000000),
+                        Color(0x33000000),
+                        Color(0x14000000),
                         Colors.transparent,
                       ],
-                      stops: [0.0, 0.55, 0.86, 1.0],
+                      stops: [0.0, 0.38, 0.58, 0.78, 0.92, 1.0],
                     ),
                   ),
                 ),

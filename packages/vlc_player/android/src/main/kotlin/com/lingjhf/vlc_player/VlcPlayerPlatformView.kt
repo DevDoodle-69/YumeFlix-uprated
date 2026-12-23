@@ -590,8 +590,9 @@ internal class VlcPlayerPlatformView(
         // ImageReader behind the surface, so libVLC has to have let go of that
         // surface first (releaseViews, above) and the player, which no longer
         // has anywhere to draw, goes last.
-        if (target is VlcRenderTarget.Texture) {
-            runCatching { target.producer.release() }
+        val textureTarget = target as? VlcRenderTarget.Texture
+        if (textureTarget != null) {
+            runCatching { textureTarget.producer.release() }
         }
         runCatching { mediaPlayer.release() }
         runCatching { libVLC.release() }

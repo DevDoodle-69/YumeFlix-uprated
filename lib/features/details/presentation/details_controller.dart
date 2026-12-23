@@ -24,6 +24,55 @@ import '../../tracking/data/simkl_service.dart';
 
 part 'details_controller.g.dart';
 
+/// How long a provider may take to answer getDetails before the page
+/// stops waiting. There was no bound: on a network that silently
+/// drops the provider's host (emulator, ISP block) the future never
+/// completed, the page sat in AsyncLoading forever and the body
+/// below the poster never filled in. The base item already on
+/// screen stays; the error state offers Retry.
+const Duration detailsFetchTimeout = Duration(seconds: 20);
+
+/// Merge a fetched details item over the item the viewer tapped.
+///
+/// Plugins return partial details all the time (empty title, no
+/// poster, no overview, no cast). Replacing the tapped item with
+/// that partial result blanked sections the list already had data
+/// for. Fetched values win only when they are actually present.
+@visibleForTesting
+MultimediaItem mergeDetailsItem(MultimediaItem base, MultimediaItem fetched) {
+  String pick(String? fetchedValue, String? baseValue) =>
+      (fetchedValue != null && fetchedValue.trim().isNotEmpty)
+      ? fetchedValue
+      : (baseValue ?? '');
+  List<T>? pickList<T>(List<T>? fetchedValue, List<T>? baseValue) =>
+      (fetchedValue != null && fetchedValue.isNotEmpty)
+      ? fetchedValue
+      : baseValue;
+  String? pickNullable(String? fetchedValue, String? baseValue) {
+    final value = pick(fetchedValue, baseValue);
+    return value.isEmpty ? null : value;
+  }
+
+  return fetched.copyWith(
+    title: pick(fetched.title, base.title),
+    posterUrl: pick(fetched.posterUrl, base.posterUrl),
+    bannerUrl: pickNullable(fetched.bannerUrl, base.bannerUrl),
+    logoUrl: pickNullable(fetched.logoUrl, base.logoUrl),
+    description: pickNullable(fetched.description, base.description),
+    year: fetched.year ?? base.year,
+    score: fetched.score ?? base.score,
+    duration: fetched.duration ?? base.duration,
+    contentRating: pickNullable(fetched.contentRating, base.contentRating),
+    tags: pickList(fetched.tags, base.tags),
+    cast: pickList(fetched.cast, base.cast),
+    trailers: pickList(fetched.trailers, base.trailers),
+    recommendations: pickList(fetched.recommendations, base.recommendations),
+    episodes: pickList(fetched.episodes, base.episodes),
+    tmdbId: fetched.tmdbId ?? base.tmdbId,
+    imdbId: fetched.imdbId ?? base.imdbId,
+  );
+}
+
 String episodeSelectionKey(Episode episode) {
   return [
     episode.season,
@@ -261,8 +310,12 @@ class DetailsController extends _$DetailsController {
     }
   }
 
-  Future<void> loadDetails(MultimediaItem item, {bool autoPlay = false}) async {
-    if (state.details is AsyncData) return;
+  Future<void> loadDetails(
+    MultimediaItem item, {
+    bool autoPlay = false,
+    bool force = false,
+  }) async {
+    if (!force && state.details is AsyncData) return;
 
     state = state.copyWith(details: const AsyncLoading());
 
@@ -305,14 +358,17 @@ class DetailsController extends _$DetailsController {
       provider ??= active;
 
       if (provider != null) {
-        final fetchedItem = await provider.getDetails(item.url);
+        final fetchedItem = await provider
+            .getDetails(item.url)
+            .timeout(detailsFetchTimeout);
         if (!ref.mounted) return;
 
-        final withProvider = fetchedItem.copyWith(
-          provider: provider.packageName,
-          tmdbId: fetchedItem.tmdbId ?? item.tmdbId,
-          imdbId: fetchedItem.imdbId ?? item.imdbId,
-        );
+        // Never let a partial plugin response blank what the list
+        // already knew (title/poster/overview/cast).
+        final withProvider = mergeDetailsItem(
+          item,
+          fetchedItem,
+        ).copyWith(provider: provider.packageName);
 
         // Immediately render the UI with raw provider details so it's not blocked
         final sortedEpisodes = _processEpisodes(

@@ -351,7 +351,7 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
           },
         ),
         title: const Text(
-          'YumeFlix Providers',
+          'Extensions',
           style: TextStyle(
             fontSize: YumeDesign.headlineSize,
             fontWeight: FontWeight.w800,
