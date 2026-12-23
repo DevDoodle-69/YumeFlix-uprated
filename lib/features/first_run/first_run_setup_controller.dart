@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart'
+    show AppLifecycleState, WidgetsBinding, WidgetsBindingObserver;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -69,7 +72,8 @@ final firstRunSetupProvider =
 /// from a post-frame callback), so nothing here can block or break the
 /// first frame. A failure anywhere degrades to a popup state with
 /// Retry/Continue, or to silence for upgrading users.
-class FirstRunSetupController extends Notifier<FirstRunSetupState> {
+class FirstRunSetupController extends Notifier<FirstRunSetupState>
+    with WidgetsBindingObserver {
   FirstRunSetupController({
     FirstRunSetupPersistence persistence = const FirstRunSetupPersistence(),
     FirstRunInstaller? installerOverride,
@@ -77,12 +81,25 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState> {
     Future<FirstRunProbe> Function()? probeOverride,
     FirstRunSetupState? initialState,
     bool skipRefresh = false,
+    List<Duration> discoveryRetryDelays = const [
+      Duration(seconds: 3),
+      Duration(seconds: 8),
+    ],
+    Future<void> Function(Duration delay)? sleeperOverride,
+    Stream<List<ConnectivityResult>>? connectivityOverride,
+    bool watchResumeTriggers = true,
+    Duration autoResumeMinInterval = const Duration(seconds: 20),
   }) : _persistence = persistence,
        _installerOverride = installerOverride,
        _discovererOverride = discovererOverride,
        _probeOverride = probeOverride,
        _initialState = initialState,
-       _skipRefresh = skipRefresh;
+       _skipRefresh = skipRefresh,
+       _discoveryRetryDelays = discoveryRetryDelays,
+       _sleeperOverride = sleeperOverride,
+       _connectivityOverride = connectivityOverride,
+       _watchResumeTriggers = watchResumeTriggers,
+       _autoResumeMinInterval = autoResumeMinInterval;
 
   final FirstRunSetupPersistence _persistence;
   final FirstRunInstaller? _installerOverride;
@@ -91,6 +108,17 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState> {
   final FirstRunSetupState? _initialState;
   final bool _skipRefresh;
 
+  /// Spacing between automatic discovery attempts (3.2.3). Length + 1 is
+  /// the attempt count: a transient repository/network failure (the
+  /// Undroid 3.2.2 run, where earlier runs reached 66/66) must not stop
+  /// hands-off setup at the first failure — it retries spaced out, and
+  /// only then shows the offline Retry/Continue dialog.
+  final List<Duration> _discoveryRetryDelays;
+  final Future<void> Function(Duration delay)? _sleeperOverride;
+  final Stream<List<ConnectivityResult>>? _connectivityOverride;
+  final bool _watchResumeTriggers;
+  final Duration _autoResumeMinInterval;
+
   Future<FirstRunDecision>? _decisionFuture;
   Future<void>? _runFuture;
   bool _dismissedThisSession = false;
@@ -98,11 +126,93 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState> {
   Set<String> _installedPackages = const {};
   Completer<FirstRunSetupState> _completion = Completer<FirstRunSetupState>();
   void Function(FirstRunSetupState state)? _onCompleted;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
+  bool? _hadConnection;
+  DateTime? _lastAutoResumeAt;
 
   @override
   FirstRunSetupState build() {
-    ref.onDispose(() => _disposed = true);
+    ref.onDispose(() {
+      _disposed = true;
+      if (_watchResumeTriggers) {
+        WidgetsBinding.instance.removeObserver(this);
+      }
+      unawaited(_connectivitySub?.cancel());
+    });
+    if (_watchResumeTriggers) {
+      // 3.2.3 resilience: an incomplete setup resumes by itself when the
+      // app returns to the foreground or connectivity comes back. This
+      // is the same-process relaunch case: checkAndStart is idempotent
+      // per session and a dismissed popup stays dismissed, so without
+      // these triggers an offline first run never retried until a full
+      // process restart — exactly what Undroid showed.
+      WidgetsBinding.instance.addObserver(this);
+      try {
+        _connectivitySub =
+            (_connectivityOverride ?? Connectivity().onConnectivityChanged)
+                .listen(_onConnectivityChanged, onError: (_) {});
+      } catch (_) {
+        // No connectivity backend (tests/desktop): foreground resume
+        // still applies.
+      }
+    }
     return _initialState ?? const FirstRunSetupState();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(resumeIncompleteSetup());
+    }
+  }
+
+  void _onConnectivityChanged(List<ConnectivityResult> results) {
+    final hasConnection = results.any((r) => r != ConnectivityResult.none);
+    final regained = hasConnection && _hadConnection != true;
+    _hadConnection = hasConnection;
+    if (regained) unawaited(resumeIncompleteSetup());
+  }
+
+  /// Automatic resume for an incomplete setup (foreground / connectivity
+  /// regain / empty-home action). No-op while busy, when setup is
+  /// complete, or inside the throttle window (connectivity flapping
+  /// against a still-unreachable repository must not loop discovery).
+  /// Resumes in the background when the user dismissed the popup this
+  /// session — home refreshes when it lands — unless [forceShow] (the
+  /// explicit empty-home "Finish setup" action).
+  Future<void> resumeIncompleteSetup({bool forceShow = false}) async {
+    try {
+      if (_disposed || state.isBusy) return;
+      final now = DateTime.now();
+      final last = _lastAutoResumeAt;
+      if (!forceShow &&
+          last != null &&
+          now.difference(last) < _autoResumeMinInterval) {
+        return;
+      }
+      final needsResume =
+          state.phase == FirstRunPhase.offline ||
+          (state.phase == FirstRunPhase.finished && state.hasFailures);
+      if (needsResume) {
+        _lastAutoResumeAt = now;
+        if (forceShow) _dismissedThisSession = false;
+        await retry(showPopup: forceShow || !_dismissedThisSession);
+        return;
+      }
+      // Check itself degraded earlier (phase complete but disk says
+      // incomplete): re-run the decision once per trigger, respecting a
+      // dismissal / "don't show again" (which persists complete, so it
+      // never reaches here).
+      if (state.phase == FirstRunPhase.complete && !_dismissedThisSession) {
+        final persisted = await _persistence.read();
+        if (persisted.incomplete && !persisted.complete && !state.isBusy) {
+          _lastAutoResumeAt = now;
+          await checkAndStart(force: true);
+        }
+      }
+    } catch (e) {
+      if (kDebugMode) debugPrint('FirstRunSetup auto-resume failed: $e');
+    }
   }
 
   /// Registers a one-shot callback fired when a run ends (finished or
@@ -210,13 +320,13 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState> {
   }
 
   /// Retry button: rediscover when offline, otherwise re-run failed items.
-  Future<void> retry() async {
+  Future<void> retry({bool showPopup = true}) async {
     try {
       if (state.phase == FirstRunPhase.offline) {
         _setState(
           state.copyWith(
             phase: FirstRunPhase.discovering,
-            shouldShow: true,
+            shouldShow: showPopup,
             clearMessage: true,
             repositoryStatus: FirstRunRepositoryStatus.unknown,
           ),
@@ -230,7 +340,7 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState> {
         _setState(
           state.copyWith(
             phase: FirstRunPhase.installing,
-            shouldShow: true,
+            shouldShow: showPopup,
             clearMessage: true,
           ),
         );
@@ -309,32 +419,56 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState> {
         repositoryStatus: FirstRunRepositoryStatus.unknown,
       ),
     );
-    final FirstRunDiscovery discovery;
-    try {
-      discovery = await (_discovererOverride?.call() ?? _discover()).timeout(
-        const Duration(seconds: 60),
-      );
-    } catch (e) {
-      if (kDebugMode) debugPrint('FirstRunSetup discovery failed: $e');
-      await _finishOffline(_offlineMessage(e));
-      return;
-    }
-
-    // Manifest reached but nothing could be listed because sub-repos /
-    // plugin lists failed: that is unreachable, not an empty repository.
-    // Finishing here would mark setup complete with only the bundled
-    // plugin — the exact "1 of 1 ready" lie this state exists to avoid.
-    if (discovery.plugins.isEmpty && discovery.partialFailures > 0) {
-      await _finishOffline(
-        _offlineMessage(
-          const RepositoryException(
+    // Automatic spaced retries before the offline dialog (3.2.3): one
+    // transient failure must not stop hands-off setup. The popup stays
+    // in its discovering state with an honest retry line; only the last
+    // attempt's failure becomes Retry/Continue.
+    final attempts = _discoveryRetryDelays.length + 1;
+    FirstRunDiscovery? discovered;
+    Object? lastError;
+    for (var attempt = 1; attempt <= attempts; attempt++) {
+      try {
+        final result = await (_discovererOverride?.call() ?? _discover())
+            .timeout(const Duration(seconds: 60));
+        // Manifest reached but nothing could be listed because sub-repos
+        // / plugin lists failed: unreachable, not an empty repository.
+        // Finishing here would mark setup complete with only the bundled
+        // plugin — the exact "1 of 1 ready" lie this state avoids. It
+        // is retryable like any other discovery failure.
+        if (result.plugins.isEmpty && result.partialFailures > 0) {
+          throw const RepositoryException(
             RepositoryErrorCategory.offline,
             'Could not reach the plugin repository.',
+          );
+        }
+        discovered = result;
+        break;
+      } catch (e) {
+        lastError = e;
+        if (kDebugMode) {
+          debugPrint('FirstRunSetup discovery attempt $attempt failed: $e');
+        }
+        if (attempt >= attempts || _disposed) break;
+        _setState(
+          state.copyWith(
+            phase: FirstRunPhase.discovering,
+            message:
+                'Connection hiccup — retrying setup '
+                '(${attempt + 1} of $attempts)…',
           ),
-        ),
-      );
+        );
+        final delay = _discoveryRetryDelays[attempt - 1];
+        try {
+          await (_sleeperOverride?.call(delay) ?? Future<void>.delayed(delay));
+        } catch (_) {}
+        if (_disposed) return;
+      }
+    }
+    if (discovered == null) {
+      await _finishOffline(_offlineMessage(lastError ?? 'offline'));
       return;
     }
+    final discovery = discovered;
 
     final bundledReady = state.items.any(
       (i) => i.packageName == bundledPluginPackageName && i.status.isReady,

@@ -23,6 +23,7 @@ import 'package:yumeflix/core/utils/layout_constants.dart';
 import 'package:yumeflix/core/utils/responsive_breakpoints.dart';
 import 'package:yumeflix/features/explore/presentation/view_all_screen.dart';
 import 'package:yumeflix/features/extensions/providers/extensions_controller.dart';
+import 'package:yumeflix/features/first_run/first_run.dart';
 import 'package:yumeflix/features/explore/presentation/widgets/media_horizontal_list.dart';
 import 'package:yumeflix/features/home/presentation/widgets/continue_watching_section.dart';
 import 'package:yumeflix/features/home/presentation/widgets/dashboard_header_bar.dart';
@@ -1420,6 +1421,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     bool isWidescreen = false,
   }) {
     final theme = Theme.of(context);
+    // Incomplete first-run setup (offline first launch) gets the
+    // prominent action (3.2.3): provider None with only Select
+    // Provider / Extensions left the user hunting after Continue.
+    // Finish setup resumes auto-setup with its live-progress popup.
+    final setup = ref.watch(firstRunSetupProvider);
+    final setupIncomplete =
+        setup.phase == FirstRunPhase.offline ||
+        (setup.phase == FirstRunPhase.finished && setup.hasFailures);
     // Centred above the floating dock (dock clearance as bottom
     // padding), so Select Provider / Set up extensions can never
     // sit under the dock and have their taps eaten by it.
@@ -1447,9 +1456,34 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             runSpacing: 12,
             alignment: WrapAlignment.center,
             children: [
+              if (setupIncomplete)
+                FilledButton.icon(
+                  key: const ValueKey('home-no-provider-finish-setup'),
+                  autofocus: isWidescreen,
+                  onPressed: () =>
+                      unawaited(resumeFirstRunSetupWithPopup(context, ref)),
+                  icon: const Icon(Icons.download_rounded, size: 18),
+                  label: const Text(
+                    'Finish setup',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                  ),
+                  style: FilledButton.styleFrom(
+                    alignment: Alignment.center,
+                    minimumSize: const Size(0, 48),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 14,
+                    ),
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: YumeDesign.pillRadius,
+                    ),
+                  ),
+                ),
               FilledButton.icon(
                 key: const ValueKey('home-no-provider-select'),
-                autofocus: isWidescreen,
+                autofocus: isWidescreen && !setupIncomplete,
                 onPressed: () => _showProviderSelector(context),
                 icon: const Icon(Icons.extension_rounded, size: 18),
                 // Button.icon already flexes the label; ellipsis

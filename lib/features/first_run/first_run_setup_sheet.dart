@@ -99,6 +99,35 @@ Future<FirstRunDecision> showFirstRunSetupIfNeeded(
     return decision;
   }
   if (!context.mounted) return decision;
+  await _showSetupDialog(context, ref, useBlur: useBlur);
+  return decision;
+}
+
+/// Explicit resume from the empty-home "Finish setup" action (3.2.3):
+/// restarts an incomplete setup and shows the live-progress popup.
+/// Never throws.
+Future<void> resumeFirstRunSetupWithPopup(
+  BuildContext context,
+  WidgetRef ref, {
+  bool useBlur = true,
+}) async {
+  final controller = ref.read(firstRunSetupProvider.notifier);
+  final running = controller.resumeIncompleteSetup(forceShow: true);
+  // Let the resume flip shouldShow before deciding to open the dialog,
+  // so it cannot open onto a not-yet-showing state and close itself.
+  await Future<void>.delayed(Duration.zero);
+  if (!context.mounted) return;
+  if (ref.read(firstRunSetupProvider).shouldShow) {
+    await _showSetupDialog(context, ref, useBlur: useBlur);
+  }
+  await running;
+}
+
+Future<void> _showSetupDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  required bool useBlur,
+}) async {
   await showDialog<void>(
     context: context,
     barrierDismissible: false,
@@ -127,7 +156,6 @@ Future<FirstRunDecision> showFirstRunSetupIfNeeded(
       },
     ),
   );
-  return decision;
 }
 
 class _FirstRunSetupSheetBody extends StatefulWidget {

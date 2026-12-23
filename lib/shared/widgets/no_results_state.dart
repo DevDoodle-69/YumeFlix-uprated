@@ -42,7 +42,8 @@ class NoResultsState extends StatelessWidget {
                   l10n.noResultsFound,
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    color: Theme.of(context).colorScheme.onSurface
+                        .withValues(alpha: 0.8),
                     fontWeight: FontWeight.w500,
                   ),
                 ),

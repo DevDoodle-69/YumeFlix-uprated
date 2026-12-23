@@ -907,6 +907,17 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             CustomBottomNavBar.contentBottomPadding(context),
           ),
           child: GlassCard(
+            // Theme-aware panel (3.2.3): the default dark fake-glass
+            // fill under light-theme brown secondary text was barely
+            // readable on Undroid. Light gets a white glass panel,
+            // dark keeps the neutral glass; subtitle below uses
+            // near-full onSurface in both themes.
+            fill: Theme.of(context).brightness == Brightness.light
+                ? Colors.white.withValues(alpha: 0.72)
+                : null,
+            fakeFill: Theme.of(context).brightness == Brightness.light
+                ? Colors.white.withValues(alpha: 0.88)
+                : null,
             borderRadius: YumeDesign.panelRadius,
             padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
             child: Column(
@@ -942,8 +953,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 Text(
                   l10n.pressSearchOrEnter,
                   textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurface
+                        .withValues(alpha: 0.8),
                   ),
                 ),
               ],

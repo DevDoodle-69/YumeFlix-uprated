@@ -230,6 +230,11 @@ class GlassCard extends StatelessWidget {
   final EdgeInsetsGeometry? padding;
   final BorderRadius? borderRadius;
   final Color? fill;
+
+  /// Fake-glass fill override (no-blur path). Theme-aware panels whose
+  /// text follows the theme must set this: the default dark canvas tint
+  /// under light-theme text is unreadable (search empty state, 3.2.3).
+  final Color? fakeFill;
   final double sigma;
   final bool showTopHighlight;
   final VoidCallback? onTap;
@@ -241,6 +246,7 @@ class GlassCard extends StatelessWidget {
     this.padding,
     this.borderRadius,
     this.fill,
+    this.fakeFill,
     this.sigma = YumeDesign.glassSigma,
     // Kept for call-site compatibility; glass is flat neutral, there
     // is no top-highlight wash.
@@ -256,6 +262,7 @@ class GlassCard extends StatelessWidget {
       padding: padding,
       borderRadius: radius,
       fill: fill,
+      fakeFill: fakeFill,
       sigma: sigma,
       quality: quality,
       child: child,
