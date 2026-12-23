@@ -66,6 +66,14 @@ class _TmdbMovieDetailsScreenState
 
   void _popOnce() {
     if (!_leaveGuard.tryLeave()) return;
+    // Self-reset (3.1.3): if the pop did not actually leave this route
+    // (wedged transition after player return), the latch must not make
+    // Back dead forever — hand the claim back while still current.
+    Future<void>.delayed(const Duration(milliseconds: 900), () {
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+        _leaveGuard.reset();
+      }
+    });
     final navigator = Navigator.of(context);
     if (navigator.canPop()) {
       navigator.pop();
@@ -422,8 +430,9 @@ class _TmdbMovieDetailsScreenState
               // details screen (the old 36 dp avatar sat off-centre in
               // the 56 dp leading slot).
               leading: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 7, 0, 7),
+                padding: const EdgeInsets.fromLTRB(10, 5, 0, 5),
                 child: GlassIconButton(
+                  size: 46,
                   onArtwork: true,
                   icon: Icons.arrow_back_rounded,
                   tooltip: MaterialLocalizations.of(context).backButtonTooltip,

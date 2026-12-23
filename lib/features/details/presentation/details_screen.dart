@@ -78,6 +78,14 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
 
   void _popOnce() {
     if (!_leaveGuard.tryLeave()) return;
+    // Self-reset (3.1.3): if the pop did not actually leave this route
+    // (wedged transition after player return), the latch must not make
+    // Back dead forever — hand the claim back while still current.
+    Future<void>.delayed(const Duration(milliseconds: 900), () {
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+        _leaveGuard.reset();
+      }
+    });
     final navigator = Navigator.of(context);
     if (navigator.canPop()) {
       navigator.pop();
@@ -375,8 +383,9 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                     child: Padding(
                       // 12 dp left, matching the bookmark's 12 dp right
                       // gap; 7+42+7 fills the 56 dp bar exactly.
-                      padding: const EdgeInsets.fromLTRB(12, 7, 0, 7),
+                      padding: const EdgeInsets.fromLTRB(10, 5, 0, 5),
                       child: GlassIconButton(
+                        size: 46,
                         onArtwork: true,
                         icon: Icons.arrow_back_rounded,
                         tooltip: MaterialLocalizations.of(context)

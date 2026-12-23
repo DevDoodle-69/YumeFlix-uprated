@@ -3342,6 +3342,9 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// rotation metadata the source provides. This also lets later playback
   /// events retry if the platform rejected a request during startup.
   void _syncOrientation() {
+    // Getting-links/resolving stays portrait (3.1.3 state machine);
+    // landscape is asserted once playing starts (build force-assert).
+    if (_stage != _Stage.playing) return;
     _orientation.onPlaybackTick();
   }
 
@@ -3864,6 +3867,18 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       });
     }
     final isTv = _form == PlayerFormFactor.tv;
+    // State machine (3.1.3): resolving/getting-links stays portrait,
+    // playing is landscape on phone/tablet, exit restores portrait.
+    // If the window is portrait while playing, something overrode the
+    // pin — force it back (throttled in the service).
+    if (_form.pinsOrientation && _stage == _Stage.playing) {
+      final size = MediaQuery.sizeOf(context);
+      if (size.height > size.width) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !_disposed) _orientation.assertLandscape();
+        });
+      }
+    }
 
     return PopScope(
       // One guarded path for Back: dismiss what the screen has open, and only

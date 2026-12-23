@@ -320,7 +320,9 @@ class PlayerPlatformService {
   /// leave a phone stuck in portrait. Requests are immediate and idempotent;
   /// repeated playback events retry if the platform channel previously failed.
   /// [restoreOrientation] releases the request when the player closes.
-  void applyLandscapeOrientation() {
+  DateTime? _lastLandscapeAssert;
+
+  void applyLandscapeOrientation({bool force = false}) {
     // Restore is terminal for this instance: the player is leaving, and a
     // tick that lands during the pop transition must not re-pin landscape
     // over the portrait request already queued. See [_released].
@@ -338,7 +340,19 @@ class PlayerPlatformService {
       }
       return;
     }
-    if (_pinnedOrientation == Orientation.landscape) return;
+    if (_pinnedOrientation == Orientation.landscape && !force) return;
+    // Force re-asserts (3.1.3): an external portrait assert from a route
+    // underneath the player used to win forever because the pin flag said
+    // landscape was already delivered. Throttled so ticks cannot spam the
+    // channel while the rotation animation is still running.
+    final now = DateTime.now();
+    if (force &&
+        _lastLandscapeAssert != null &&
+        now.difference(_lastLandscapeAssert!) <
+            const Duration(milliseconds: 800)) {
+      return;
+    }
+    _lastLandscapeAssert = now;
     _pinnedOrientation = Orientation.landscape;
     _landscapeRequested = true;
     _queueOrientation(_landscape);
@@ -539,6 +553,13 @@ class PlayerOrientationController {
   /// tick during the pop transition must not re-pin over the restore.
   void onPlaybackTick() => _platform.applyLandscapeOrientation();
 
+  /// Player is up and the window is still portrait: re-assert landscape
+  /// even though the pin flag says it was delivered (3.1.3 portrait
+  /// player — a details route underneath re-asserted portrait on every
+  /// rebuild and the idempotent pin never fought back).
+  void assertLandscape() =>
+      _platform.applyLandscapeOrientation(force: true);
+
   /// The app came back to the foreground with the player still open —
   /// Home-button backgrounding, or a tap back from the PiP window.
   ///
@@ -568,8 +589,16 @@ class PlayerOrientationController {
 /// player restore did or did not deliver, a phone-sized screen that is not
 /// the player must never sit sideways. No-op on tablet/TV/desktop widths.
 void assertPhonePortrait(BuildContext context) {
+  // Only the visible route may assert portrait (3.1.3): details stays
+  // mounted under the player and rebuilds on the rotation size change,
+  // so an ungated assert in build() fought the player's landscape pin
+  // and won — the movie played letterboxed in portrait.
+  final route = ModalRoute.of(context);
+  if (route != null && !route.isCurrent) return;
   final size = MediaQuery.sizeOf(context);
   if (size.shortestSide >= 600) return;
+  // Already portrait: nothing to assert, and no channel spam per build.
+  if (size.height >= size.width) return;
   if (defaultTargetPlatform != TargetPlatform.android &&
       defaultTargetPlatform != TargetPlatform.iOS) {
     return;
