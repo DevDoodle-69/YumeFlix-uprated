@@ -147,12 +147,12 @@ void main() {
         availableWidth: 328,
         wordmarkWidth: 140,
       );
-      expect(pill, 122);
-      expect(140 + 12 + 44 + 10 + pill, lessThanOrEqualTo(328));
+      expect(pill, 128); // 3.0.9 slimmer gaps
+      expect(140 + 8 + 44 + 8 + pill, lessThanOrEqualTo(328));
       // 320 dp phone.
       expect(
         homeProviderPillMaxWidth(availableWidth: 288, wordmarkWidth: 140),
-        82,
+        88,
       );
       // Ceiling on wide bars, floor on absurdly narrow ones.
       expect(
@@ -293,12 +293,12 @@ void main() {
       await tester.pumpAndSettle();
       final fade = find.byKey(const ValueKey('settings-header-fade'));
       expect(fade, findsOneWidget);
-      expect(tester.getSize(fade).height, 72);
+      expect(tester.getSize(fade).height, 96);
       final gradient =
           (tester.widget<DecoratedBox>(fade).decoration as BoxDecoration)
                   .gradient!
               as LinearGradient;
-      expect(gradient.stops, [0.0, 0.68, 1.0]); // 3.0.6 longer opaque plateau
+      expect(gradient.stops, [0.0, 0.78, 1.0]); // 3.0.9 longer opaque plateau
       expect(gradient.colors[0].a, 1);
       expect(gradient.colors[1].a, 1);
       expect(gradient.colors[2].a, 0);
@@ -361,7 +361,7 @@ void main() {
           (tester.widget<DecoratedBox>(fade).decoration as BoxDecoration)
                   .gradient!
               as LinearGradient;
-      expect(gradient.stops, [0.0, 0.68, 1.0]); // 3.0.6 longer opaque plateau
+      expect(gradient.stops, [0.0, 0.78, 1.0]); // 3.0.9 longer opaque plateau
       expect(gradient.colors[1].a, 1);
       final appBar = tester.widget<AppBar>(find.byType(AppBar));
       expect(appBar.backgroundColor!.a, 1);
@@ -403,7 +403,7 @@ void main() {
           (tester.widget<DecoratedBox>(fade).decoration as BoxDecoration)
                   .gradient!
               as LinearGradient;
-      expect(gradient.stops, [0.0, 0.68, 1.0]); // 3.0.6 longer opaque plateau
+      expect(gradient.stops, [0.0, 0.68, 1.0]);
       expect(gradient.colors[1].a, 1);
       expect(gradient.colors.last.a, 0);
     });

@@ -122,7 +122,7 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                         colors: [canvas, canvas, canvas.withValues(alpha: 0)],
-                        stops: const [0.0, 0.68, 1.0],
+                        stops: const [0.0, 0.78, 1.0],
                       ),
                     ),
                   );

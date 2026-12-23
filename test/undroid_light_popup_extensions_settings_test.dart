@@ -390,7 +390,7 @@ void main() {
       expect(gradient.colors.last.a, 0);
       // Opaque plateau, not a bare ramp: the ramp alone left row
       // text half-visible under the title. First half fully opaque.
-      expect(gradient.stops, [0.0, 0.68, 1.0]); // 3.0.6 longer opaque plateau
+      expect(gradient.stops, [0.0, 0.78, 1.0]); // 3.0.9 longer opaque plateau
       expect(gradient.colors[1].a, 1);
       expect(
         find.ancestor(of: fade, matching: find.byType(IgnorePointer)),
@@ -399,7 +399,7 @@ void main() {
       // It hugs the top of the body, directly under the sticky bar.
       final listTop = tester.getTopLeft(find.byType(ListView)).dy;
       expect(tester.getTopLeft(fade).dy, listTop);
-      expect(tester.getSize(fade).height, 72);
+      expect(tester.getSize(fade).height, 96);
       // The bar itself is opaque now (body-top colour), so nothing
       // scrolls readable under the Settings title.
       final appBar = tester.widget<AppBar>(find.byType(AppBar));
@@ -566,7 +566,7 @@ void main() {
       );
       expect(
         (list.padding! as EdgeInsets).bottom,
-        150 + 24, // contentBottomPadding: injected padding + breathing room
+        150 + 32, // contentBottomPadding: injected padding + breathing room
       );
       expect(CustomBottomNavBar.height, 62);
 
