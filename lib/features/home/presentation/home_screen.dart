@@ -325,6 +325,45 @@ bool homeHasVisibleContent({
   return (fontSize: fontSize, lines: lines);
 }
 
+/// Startup skeleton gate timing (3.0.7).
+///
+/// Research pattern (Nielsen response-time limits; skeleton-screen
+/// practice at Netflix/YouTube/Spotify): a skeleton that flashes for
+/// <300 ms reads as instability, and one that shimmers forever reads
+/// as broken. So: once shown, the skeleton stays at least
+/// [minDisplay]; content reveals as soon as it is ready after that,
+/// waiting a little longer only for the first hero artwork so the
+/// reveal is a finished hero, not a blank block — capped at
+/// [artworkCap] so slow artwork never holds the whole home hostage.
+/// Cached content (stale-while-revalidate) bypasses the gate
+/// entirely: returning users see their home instantly.
+@visibleForTesting
+abstract final class HomeStartupGate {
+  static const Duration minDisplay = Duration(milliseconds: 450);
+  static const Duration artworkCap = Duration(milliseconds: 1400);
+  static const Duration revealFade = Duration(milliseconds: 350);
+
+  /// Whether the skeleton may give way to [state] yet.
+  static bool canReveal({
+    required HomeState state,
+    required bool minDisplayElapsed,
+    required bool heroArtworkReady,
+    required bool artworkCapElapsed,
+    required bool hasHero,
+  }) {
+    if (!minDisplayElapsed) return false;
+    return switch (state) {
+      HomeLoading() => false,
+      // Success waits for the hero art (or the cap) so the first
+      // thing seen is the finished hero, never an error/blank flash.
+      HomeSuccess() => !hasHero || heroArtworkReady || artworkCapElapsed,
+      // Terminal states reveal as soon as the anti-flash minimum
+      // passes — honest error/empty with Retry, never Restart App.
+      _ => true,
+    };
+  }
+}
+
 class _HomeScreenState extends ConsumerState<HomeScreen>
     with AutomaticKeepAliveClientMixin {
   final ScrollController _scrollController = ScrollController();
@@ -340,6 +379,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   final FocusNode _searchFocusNode = FocusNode();
   final GlobalKey<_HomeHeroState> _heroKey = GlobalKey<_HomeHeroState>();
 
+  // Startup skeleton gate (see HomeStartupGate). [_gateBypassed] is
+  // decided on the first build: content already present then can
+  // only be cached/prefetched, and cached content shows instantly.
+  bool _gateDecided = false;
+  bool _gateBypassed = false;
+  bool _minDisplayElapsed = false;
+  bool _artworkCapElapsed = false;
+  bool _heroArtworkReady = false;
+  bool _precacheStarted = false;
+  Timer? _minDisplayTimer;
+  Timer? _artworkCapTimer;
+
   @override
   bool get wantKeepAlive => true;
 
@@ -347,9 +398,83 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    _minDisplayTimer = Timer(HomeStartupGate.minDisplay, () {
+      if (mounted) setState(() => _minDisplayElapsed = true);
+    });
+    _artworkCapTimer = Timer(HomeStartupGate.artworkCap, () {
+      if (mounted) setState(() => _artworkCapElapsed = true);
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) widget.onFirstRunSetup?.call();
     });
+  }
+
+  /// Preloads the first hero backdrop so the skeleton reveals onto
+  /// finished artwork. Failure still counts as ready — the hero
+  /// placeholder surface is a fine reveal, an error view is not.
+  void _precacheFirstHero(List<MultimediaItem> heroItems) {
+    if (_precacheStarted || heroItems.isEmpty) return;
+    _precacheStarted = true;
+    final url = artworkUrlCandidates(heroItems.first.backdropImageUrl);
+    if (url.isEmpty) {
+      _heroArtworkReady = true;
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      precacheImage(
+        CachedNetworkImageProvider(url.first, headers: ArtworkImage.headers),
+        context,
+        onError: (_, _) {
+          if (mounted && !_heroArtworkReady) {
+            setState(() => _heroArtworkReady = true);
+          }
+        },
+      ).then((_) {
+        if (mounted && !_heroArtworkReady) {
+          setState(() => _heroArtworkReady = true);
+        }
+      });
+    });
+  }
+
+  /// Skeleton until the gate opens, then a crossfade to the real
+  /// body. Skeleton geometry mirrors the real layout (hero, fan,
+  /// rails), so the reveal has no layout jump.
+  Widget _startupGate({
+    required HomeState state,
+    required List<MultimediaItem> heroItems,
+    required bool isWidescreen,
+    required Widget child,
+  }) {
+    if (!_gateDecided) {
+      _gateDecided = true;
+      _gateBypassed = state is HomeSuccess;
+    }
+    if (state is HomeSuccess) _precacheFirstHero(heroItems);
+    final revealed =
+        _gateBypassed ||
+        HomeStartupGate.canReveal(
+          state: state,
+          minDisplayElapsed: _minDisplayElapsed,
+          heroArtworkReady: _heroArtworkReady,
+          artworkCapElapsed: _artworkCapElapsed,
+          hasHero: heroItems.isNotEmpty,
+        );
+    final showSkeleton = !revealed || state is HomeLoading;
+    return AnimatedSwitcher(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : HomeStartupGate.revealFade,
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeIn,
+      child: showSkeleton
+          ? KeyedSubtree(
+              key: const ValueKey('home-startup-skeleton'),
+              child: _buildLoadingSkeleton(context, isWidescreen: isWidescreen),
+            )
+          : KeyedSubtree(key: const ValueKey('home-content'), child: child),
+    );
   }
 
   void _onScroll() {
@@ -391,6 +516,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _topBarOverHero.dispose();
     _showBottomFade.dispose();
     _searchFocusNode.dispose();
+    _minDisplayTimer?.cancel();
+    _artworkCapTimer?.cancel();
     super.dispose();
   }
 
@@ -404,7 +531,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // Skip items with no artwork at all: rotating onto one showed a
     // blank/black hero with only title + dots.
     return source
-        .where((i) => i.backdropImageUrl.trim().isNotEmpty)
+        .where((i) => artworkUrlCandidates(i.backdropImageUrl).isNotEmpty)
         .take(7)
         .toList();
   }
@@ -461,16 +588,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               ),
             ),
             Expanded(
-              child: _buildBody(
-                context,
-                homeDataAsync,
-                heroItems,
-                history,
-                generalSettings.watchHistoryEnabled,
-                syncedProgressAsync,
+              child: _startupGate(
+                state: homeDataAsync,
+                heroItems: heroItems,
                 isWidescreen: true,
-                isTv: isTv,
-                animateArtwork: glassQuality == GlassQuality.real,
+                child: _buildBody(
+                  context,
+                  homeDataAsync,
+                  heroItems,
+                  history,
+                  generalSettings.watchHistoryEnabled,
+                  syncedProgressAsync,
+                  isWidescreen: true,
+                  isTv: isTv,
+                  animateArtwork: glassQuality == GlassQuality.real,
+                ),
               ),
             ),
           ],
@@ -486,16 +618,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         backgroundColor: Colors.transparent,
         body: Stack(
           children: [
-            _buildBody(
-              context,
-              homeDataAsync,
-              heroItems,
-              history,
-              generalSettings.watchHistoryEnabled,
-              syncedProgressAsync,
+            _startupGate(
+              state: homeDataAsync,
+              heroItems: heroItems,
               isWidescreen: false,
-              isTv: false,
-              animateArtwork: glassQuality == GlassQuality.real,
+              child: _buildBody(
+                context,
+                homeDataAsync,
+                heroItems,
+                history,
+                generalSettings.watchHistoryEnabled,
+                syncedProgressAsync,
+                isWidescreen: false,
+                isTv: false,
+                animateArtwork: glassQuality == GlassQuality.real,
+              ),
             ),
             // Scrolled-only fade zone under the floating controls:
             // past the hero, rail content (fan poster, 'View All',
@@ -1441,7 +1578,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }) {
     return _withGradientEdgeHint(
       CustomScrollView(
-        controller: _scrollController,
+        // No shared controller: the reveal crossfade keeps skeleton
+        // and content alive together briefly, and one controller
+        // attached to two scroll views throws.
         physics: const NeverScrollableScrollPhysics(),
         slivers: [
           SliverToBoxAdapter(

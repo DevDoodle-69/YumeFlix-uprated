@@ -30,6 +30,20 @@ class HomeData extends _$HomeData {
   String? _prefetchedProviderId;
   Map<String, List<MultimediaItem>>? _prefetchedItems;
 
+  /// Last successful rows for the active provider, kept across
+  /// rebuilds (stale-while-revalidate): a returning user — or any
+  /// rebuild that is not a provider switch — sees the previous
+  /// content instantly while a refresh runs behind it, instead of
+  /// the skeleton tearing the home down on every open. Only a cold
+  /// start with nothing cached shows the startup skeleton.
+  String? _cachedProviderId;
+  Map<String, List<MultimediaItem>>? _cachedItems;
+
+  /// Skeleton ceiling: a provider that has not answered by then is
+  /// treated as failed, so the honest error/offline state with
+  /// Retry replaces the shimmer instead of shimmering forever.
+  static const Duration loadTimeout = Duration(seconds: 25);
+
   @override
   HomeState build() {
     _fetchToken++;
@@ -45,12 +59,22 @@ class HomeData extends _$HomeData {
         _prefetchedProviderId == activeProvider.packageName) {
       return HomeSuccess(prefetched);
     }
+    final cached = _cachedItems;
+    if (cached != null && _cachedProviderId == activeProvider.packageName) {
+      return HomeSuccess(cached);
+    }
     return const HomeLoading();
   }
 
   Future<void> fetch() async {
     final token = ++_fetchToken;
-    state = const HomeLoading();
+    // Refresh behind existing content; only a cold load (nothing
+    // cached for this provider) enters the skeleton state.
+    final activeId = ref.read(activeProviderProvider)?.packageName;
+    final hasCached = _cachedItems != null && _cachedProviderId == activeId;
+    if (!hasCached && state is! HomeSuccess) {
+      state = const HomeLoading();
+    }
 
     final activeProvider = ref.read(activeProviderProvider);
     if (activeProvider == null) {
@@ -64,6 +88,8 @@ class HomeData extends _$HomeData {
         _prefetchedProviderId == activeProvider.packageName) {
       _prefetchedItems = null;
       _prefetchedProviderId = null;
+      _cachedProviderId = activeProvider.packageName;
+      _cachedItems = prefetched;
       state = HomeSuccess(prefetched);
       return;
     }
@@ -72,7 +98,7 @@ class HomeData extends _$HomeData {
     // signal, it reports its own failure a moment later, and a hardcoded public
     // resolver is simply unreachable on networks that block one.
     try {
-      final items = await activeProvider.getHome();
+      final items = await activeProvider.getHome().timeout(loadTimeout);
       if (!_isCurrent(token)) return;
       if (shouldAutoFallbackHome(
         selectionIsAutomatic: ref
@@ -89,6 +115,8 @@ class HomeData extends _$HomeData {
         // exhausted fallback falls through to the honest empty state.
         if (switched || !_isCurrent(token)) return;
       }
+      _cachedProviderId = activeProvider.packageName;
+      _cachedItems = items;
       state = HomeSuccess(items);
     } catch (e) {
       if (!_isCurrent(token)) return;
@@ -97,9 +125,7 @@ class HomeData extends _$HomeData {
       // empty one, so first-run home recovers onto a working
       // provider instead of sticking on an error. Manual picks keep
       // their honest error + Retry (Retry re-runs this fetch).
-      if (ref
-          .read(activeProviderProvider.notifier)
-          .selectionIsAutomatic) {
+      if (ref.read(activeProviderProvider.notifier).selectionIsAutomatic) {
         final switched = await _tryFallbackProviders(
           token,
           from: activeProvider,
@@ -108,6 +134,10 @@ class HomeData extends _$HomeData {
       }
       // A dead network must still reach the localized offline page rather than
       // a raw exception string, which is all the probe used to buy us.
+      // A failed background refresh never tears down content the
+      // user is already looking at; the error states are only for
+      // a cold load with nothing to show.
+      if (hasCached) return;
       state = _looksOffline(e)
           ? const HomeOffline()
           : HomeError(_friendlyMessage(e));
@@ -198,8 +228,7 @@ class HomeData extends _$HomeData {
   /// User-facing error copy: never a raw exception string.
   static String _friendlyMessage(Object error) {
     final text = error.toString();
-    if (text.contains('TimeoutException') ||
-        text.contains('timed out')) {
+    if (text.contains('TimeoutException') || text.contains('timed out')) {
       return 'The provider took too long to answer. Try again.';
     }
     if (text.contains('403') || text.contains('401')) {

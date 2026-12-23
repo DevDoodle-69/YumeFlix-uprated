@@ -60,10 +60,27 @@ String normalizeArtworkUrl(String? raw) {
 /// Ordered fallback URLs for one artwork item: the normalised URL,
 /// its https upgrade, and a smaller TMDB size. A surface that fails
 /// on `original` (huge decode, CDN refusal) often succeeds on w780.
+/// Whether [url] is safe to hand to the image stack at all.
+///
+/// Plugin artwork fields occasionally carry values that are not URLs
+/// (a `data:` blob, a bare word, a string with illegal characters).
+/// `CachedNetworkImage` parses its URL synchronously while building,
+/// so one such value on the first hero slide threw during build and
+/// the global error view replaced the hero until auto-advance moved
+/// to the next slide (~6 s later — the "Restart App" flash on every
+/// open). Unusable values are dropped here so the surface renders
+/// its placeholder instead of an error.
 @visibleForTesting
+bool isLoadableArtworkUrl(String url) {
+  final uri = Uri.tryParse(url);
+  if (uri == null) return false;
+  if (uri.scheme != 'http' && uri.scheme != 'https') return false;
+  return uri.host.isNotEmpty;
+}
+
 List<String> artworkUrlCandidates(String? raw) {
   final url = normalizeArtworkUrl(raw);
-  if (url.isEmpty) return const [];
+  if (url.isEmpty || !isLoadableArtworkUrl(url)) return const [];
   final candidates = <String>[url];
   if (url.startsWith('http://')) {
     candidates.add('https://${url.substring('http://'.length)}');
@@ -135,6 +152,18 @@ class _ArtworkImageState extends State<ArtworkImage> {
 
   @override
   Widget build(BuildContext context) {
+    // Artwork must never throw into the tree: a bad plugin URL once
+    // turned the whole hero into the global error view on startup.
+    // Any synchronous failure in the image stack degrades to the
+    // surface's placeholder.
+    try {
+      return _build(context);
+    } catch (_) {
+      return _error(context);
+    }
+  }
+
+  Widget _build(BuildContext context) {
     final candidates = artworkUrlCandidates(widget.imageUrl);
     if (candidates.isEmpty) return _error(context);
 
