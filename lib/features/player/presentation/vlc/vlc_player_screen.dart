@@ -34,6 +34,8 @@ import '../../domain/clear_key.dart';
 import '../../domain/playback_progress.dart';
 import '../../domain/buffered_ahead.dart';
 import '../../domain/buffering_policy.dart';
+import '../../domain/chunk_engine.dart';
+import '../../data/progressive_cache.dart';
 import '../../../../core/logger/app_logger.dart';
 import '../../domain/network_buffer.dart';
 import '../../domain/smoothness.dart';
@@ -288,6 +290,29 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// when the estimator cannot answer; the gate treats unknown as a
   /// short grace, never a permanent hold.
   Duration? _bufferedAheadDuration;
+
+  /// The 3.3.0 chunk cache owning this attempt's bytes (direct files and
+  /// HLS VOD), or null when libVLC reads the origin itself (live, torrent,
+  /// local, DASH, master playlist, cache probe failed). [_chunkCacheUrl]
+  /// is the upstream it belongs to, so a same-source reopen reuses the
+  /// downloaded chunks instead of throwing them away.
+  ChunkCacheSession? _chunkCache;
+  String? _chunkCacheUrl;
+
+  /// Source-intelligence switches spent this resolve. Bounded: switching
+  /// once to a playable source is intelligence, ping-ponging is a loop.
+  int _chunkSwitches = 0;
+
+  /// Frozen-frame guard state: displayed-pictures count when it last moved,
+  /// attempt-age then, and the position then. A freeze is the count standing
+  /// still while the position runs.
+  int? _lastDisplayedPictures;
+  Duration _displayedStuckSince = Duration.zero;
+  Duration _positionWhenDisplayedMoved = Duration.zero;
+  int _freezeCount = 0;
+  bool _decodeFlipUsed = false;
+  bool _attemptHardwareDecode = false;
+  Timer? _seekDebounce;
 
   /// Rate window for the catch-up fast-forward detector: position and
   /// attempt-age when the window opened. Null between windows.
@@ -855,12 +880,13 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
           hardwareAcceleration: settings.hardwareDecoding
               ? VlcHardwareAcceleration.automatic
               : VlcHardwareAcceleration.disabled,
-          // Drop frames that arrive too late for their presentation time
-          // rather than showing everything late: with the clock driven by
-          // audio, completeness here is what turns a brief decoder lag into
-          // permanent A/V desync. This is libVLC's own default, named so a
-          // future config change cannot silently flip the policy.
-          dropLateFrames: true,
+          // No frame dropping/skipping (3.3.0): dropping late frames is
+          // what turned a stall into apparent fast-forward and a frozen
+          // picture with running audio. The frozen-frame guard pauses the
+          // clock instead, and the chunk cache keeps data ahead so the
+          // decoder is not starved in the first place. clock-synchro keeps
+          // A/V locked; completeness over racing.
+          dropLateFrames: false,
           // Weak silicon only: skipping the loop filter on non-reference
           // frames is a small, mostly invisible quality cost that buys real
           // decode headroom on a Fire Stick-class CPU when a rendition has
@@ -1082,6 +1108,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       _liveReconnects = 0;
       _revertTo = null;
       _tried.clear();
+      _chunkSwitches = 0;
       _failoverBudget.reset();
       _consecutiveRecoveries = 0;
 
@@ -1163,6 +1190,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     required Duration startAt,
     int retries = 0,
     bool softwareDecode = false,
+    bool hardwareDecode = false,
   }) async {
     // A direct open (hand pick, first open, episode advance) outranks a
     // scheduled automatic reopen still waiting out its backoff.
@@ -1174,6 +1202,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         startAt: startAt,
         retries: retries,
         softwareDecode: softwareDecode,
+        hardwareDecode: hardwareDecode,
       );
     } on Object {
       // The open chain awaits the proxy, torrent preparation and the
@@ -1209,6 +1238,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     required Duration startAt,
     int retries = 0,
     bool softwareDecode = false,
+    bool hardwareDecode = false,
   }) async {
     final resolved = _resolved;
     if (resolved == null || _disposed) return;
@@ -1283,6 +1313,9 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     _gateWaited = Duration.zero;
     _gatePauseSeen = false;
     _gateResumeIssued = false;
+    _lastDisplayedPictures = null;
+    _freezeCount = 0;
+    _decodeFlipUsed = false;
     _bufferedAheadDuration = null;
     _rateWindowPosition = null;
     _setSawFrames(false);
@@ -1368,17 +1401,73 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     }
 
     final headers = playbackHeaders(stream);
-    final mediaUri = clearKey != null
-        ? await _decryptingUri(uri, headers, clearKey)
-        : await _deliverableUri(uri, headers);
-    if (_disposed || generation != _generation) return;
-
     _lastStreamUrl = stream.url;
     _isLive = isLiveSource(widget.item, stream.url);
+
+    // The chunk engine (3.3.0): direct files and HLS VOD are downloaded by
+    // the app in parallel into a disk cache and served to libVLC from
+    // localhost, with a real playable-seconds gate before the clock runs.
+    // Live/torrent/local/DASH/ClearKey bypass; a failed cache probe falls
+    // back to handing libVLC the origin, always.
+    final label = sourceRowLabel(stream);
+    _attemptHardwareDecode =
+        !softwareDecode &&
+        (hardwareDecode ||
+            preferHardwareDecodeFor(label: label) ||
+            (_read(playerSettingsProvider).asData?.value.hardwareDecoding ??
+                true));
+    Uri mediaUri;
+    var vlcHeaders = headers;
+    final kind = classifySource(uri.toString(), isLive: _isLive);
+    ChunkCacheSession? cache;
+    if (clearKey == null && !_attemptIsTorrent && chunkEngineApplies(kind)) {
+      cache = await _chunkCacheFor(
+        uri: uri,
+        headers: headers,
+        kind: kind,
+        label: label,
+        startAt: startAt,
+        generation: generation,
+      );
+      if (_disposed || generation != _generation) return;
+      // Source intelligence: measured throughput below bitrate means this
+      // source freezes however long we buffer. Switch before the clock
+      // starts, position preserved, and say so. A hand-picked trial is the
+      // viewer's choice and is never overruled.
+      if (cache != null &&
+          _revertTo == null &&
+          _chunkSwitches < 2 &&
+          cache.playability == Playability.unsustainable) {
+        final better = _betterPlayableIndex(cache, resolved, index);
+        if (better != null) {
+          _chunkSwitches++;
+          _notify(
+            'This source is too slow for smooth playback — '
+            'switching to a faster one…',
+          );
+          await _disposeChunkCache();
+          unawaited(_openAttempt(better, startAt: startAt));
+          return;
+        }
+      }
+    }
+    if (cache != null && !cache.failed) {
+      mediaUri = cache.localUri;
+      // Localhost needs no identity; the cache forwards headers upstream.
+      vlcHeaders = const <String, String>{};
+    } else {
+      // Bypass/fallback path: any cache from a previous source stops here,
+      // it must not keep downloading behind a torrent/live/direct attempt.
+      await _disposeChunkCache();
+      mediaUri = clearKey != null
+          ? await _decryptingUri(uri, headers, clearKey)
+          : await _deliverableUri(uri, headers);
+      if (_disposed || generation != _generation) return;
+    }
     await _controller.setMedia(
       VlcMediaSource(
         uri: mediaUri,
-        httpHeaders: headers,
+        httpHeaders: vlcHeaders,
         startPosition: startAt,
         // A live input takes its latency from --live-caching. The instance
         // config carries it too; naming it per-media as well keeps the
@@ -1396,6 +1485,12 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
           // for this open only: the retry for a picture that never arrived,
           // bypassing a wedged MediaCodec/surface path.
           if (softwareDecode) ':avcodec-hw=none',
+          // HEVC/x265 at 720p+ in software is a slideshow on most phones
+          // and every stick — the frozen picture with running audio. Force
+          // the hardware path per-media for those labels (and for a frozen-
+          // guard decode flip); the guard flips back if this chipset's hw
+          // path is the broken one.
+          if (!softwareDecode && _attemptHardwareDecode) ':avcodec-hw=any',
         ],
       ),
       autoPlay: true,
@@ -2081,6 +2176,17 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       _seenSeekRequests = seeks;
       if (_lastStallAction != StallAction.none) _setStatus('');
       _resetStallClock();
+      // Seek reprioritisation, debounced 500 ms: a scrub fires many seeks,
+      // the cache window should follow where the viewer lands, not every
+      // intermediate position.
+      _seekDebounce?.cancel();
+      _seekDebounce = Timer(const Duration(milliseconds: 500), () {
+        final v = _controller.value;
+        _chunkCache?.setPlayhead(
+          v.position,
+          v.duration > Duration.zero ? v.duration : _titleDuration,
+        );
+      });
       return;
     }
 
@@ -2223,6 +2329,20 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// claiming a buffer through a stall is worse than one that admits it does
   /// not know.
   void _updateBufferedAhead(VlcMediaStats stats) {
+    final cache = _chunkCache;
+    if (cache != null) {
+      // Real contiguous downloaded media beats any byte-counter estimate.
+      final value = _controller.value;
+      _bufferedAheadDuration = cache.ahead;
+      _bufferedFraction.value =
+          bufferedFraction(
+            position: value.position,
+            duration: value.duration,
+            ahead: cache.ahead,
+          ) ??
+          0;
+      return;
+    }
     if (!stats.isAvailable) {
       _bufferedFraction.value = 0;
       _bufferedAheadDuration = null;
@@ -2320,6 +2440,13 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       }
     }
 
+    // Frozen-frame guard (3.3.0): displayed-pictures standing still while
+    // the position runs is the device-video signature — same frame for
+    // seconds, audio clock advancing. Pause first (audio must not run
+    // away), hold for real chunks, flip the decode path once (x265 hw
+    // profile mismatch freezes exactly like this), then fail over.
+    if (_checkFrozenFrame(stats)) return;
+
     final baseline = _videoBaseline;
     if (baseline == null) {
       // First reading of the window is the datum, never the verdict.
@@ -2364,6 +2491,84 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         );
       case VideoHealth.overwhelmed:
         _stepDownRendition();
+    }
+  }
+
+  /// One frozen-frame sample. Returns true when it acted and the rest of
+  /// the health sampler should stand down this tick.
+  bool _checkFrozenFrame(VlcMediaStats stats) {
+    if (!stats.isAvailable || !_sawFrames) return false;
+    final value = _controller.value;
+    final displayed = stats.displayedPictures;
+    if (_lastDisplayedPictures == null || displayed != _lastDisplayedPictures) {
+      _lastDisplayedPictures = displayed;
+      _displayedStuckSince = _attemptAge;
+      _positionWhenDisplayedMoved = value.position;
+      return false;
+    }
+    final action = frozenActionFor(
+      window: _attemptAge - _displayedStuckSince,
+      displayedDelta: 0,
+      positionAdvance: value.position - _positionWhenDisplayedMoved,
+      playbackExpected:
+          _foreground &&
+          !_inPip &&
+          value.state != VlcPlaybackState.paused &&
+          value.state != VlcPlaybackState.stopped &&
+          _bufferGate == BufferGatePhase.none,
+      hasVideoTrack: value.videoSize != null,
+      freezeCount: _freezeCount,
+      decodeFlipUsed: _decodeFlipUsed,
+    );
+    switch (action) {
+      case FrozenAction.none:
+        return false;
+      case FrozenAction.pauseAndHold:
+        _freezeCount++;
+        _lastDisplayedPictures = null;
+        talker.warning(
+          'Playback: picture frozen while clock ran - '
+          'pausing to load chunks (freeze $_freezeCount)',
+        );
+        _enterBufferGate(BufferGatePhase.rebuffer);
+        // No cache (master HLS etc.): the gate still pauses the runaway
+        // clock and releases on its ceiling; with a cache it releases on
+        // real playable seconds ahead.
+        if (_bufferGate == BufferGatePhase.none) {
+          unawaited(_controller.pause().catchError((Object _) {}));
+        }
+        return true;
+      case FrozenAction.flipDecodePath:
+        _freezeCount++;
+        _decodeFlipUsed = true;
+        _lastDisplayedPictures = null;
+        final toHardware = !_attemptHardwareDecode;
+        _setStatus(
+          toHardware
+              ? 'Picture frozen — trying hardware decoding…'
+              : 'Picture frozen — trying software decoding…',
+        );
+        talker.warning(
+          'Playback: picture frozen again - flipping decode path '
+          'to ${toHardware ? 'hardware' : 'software'}',
+        );
+        _consecutiveRecoveries++;
+        _scheduleReopen(
+          () => unawaited(
+            _openAttempt(
+              _attemptIndex,
+              startAt: _resumePosition,
+              retries: _attemptRetries,
+              softwareDecode: !toHardware,
+              hardwareDecode: toHardware,
+            ),
+          ),
+        );
+        return true;
+      case FrozenAction.failOver:
+        _lastDisplayedPictures = null;
+        _recover('the picture kept freezing on this source');
+        return true;
     }
   }
 
@@ -3117,6 +3322,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     _sample = null;
     _lastStreamUrl = null;
     _resolved = null;
+    unawaited(_disposeChunkCache());
     // Now rather than in _start(): the download lookup below can take a
     // moment, and the startup view is up through it listing whatever
     // sources it is given - which must not be the finished episode's.
@@ -3376,6 +3582,116 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       !_attemptIsTorrent &&
       (_lastStreamUrl?.startsWith('http') ?? false);
 
+  DeviceTier get _tier =>
+      _read(deviceProfileProvider).asData?.value.tier ?? DeviceTier.standard;
+
+  Duration? get _titleDuration {
+    final minutes = _currentEpisode?.runtime ?? widget.item.duration;
+    return (minutes == null || minutes <= 0)
+        ? null
+        : Duration(minutes: minutes);
+  }
+
+  /// Starts (or reuses) the chunk cache for this attempt and waits for the
+  /// prebuffer gate: real playable seconds ahead before libVLC ever sees
+  /// the media. Returns null to fall back to direct origin play.
+  Future<ChunkCacheSession?> _chunkCacheFor({
+    required Uri uri,
+    required Map<String, String> headers,
+    required SourceKind kind,
+    required String label,
+    required Duration startAt,
+    required int generation,
+  }) async {
+    final existing = _chunkCache;
+    if (existing != null &&
+        _chunkCacheUrl == uri.toString() &&
+        !existing.failed) {
+      existing.setPlayhead(startAt, _titleDuration);
+      return existing;
+    }
+    await _disposeChunkCache();
+    _setStatus('Loading chunks…');
+    final cache = await ChunkCacheSession.start(
+      upstream: uri,
+      headers: headers,
+      kind: kind,
+      tier: _tier,
+      label: label,
+      duration: _titleDuration,
+      startPosition: startAt,
+    );
+    if (cache == null) return null;
+    if (_disposed || generation != _generation) {
+      await cache.dispose();
+      return null;
+    }
+    _chunkCache = cache;
+    _chunkCacheUrl = uri.toString();
+    final target = prebufferTargetFor(_tier);
+    await cache.waitForGate(
+      target: target,
+      onTick: () {
+        if (!_disposed && generation == _generation) {
+          _bufferedAheadDuration = cache.ahead;
+          _setStatus(cache.statusLine(target: target));
+        }
+      },
+    );
+    if (_disposed || generation != _generation) return null;
+    _bufferedAheadDuration = cache.ahead;
+    _setStatus('');
+    return cache;
+  }
+
+  Future<void> _disposeChunkCache() async {
+    final cache = _chunkCache;
+    _chunkCache = null;
+    _chunkCacheUrl = null;
+    if (cache != null) await cache.dispose();
+  }
+
+  /// Source intelligence: a candidate that can actually sustain playback
+  /// when the current one measurably cannot. Same title/episode only —
+  /// candidates are this resolve's list, never a different title.
+  int? _betterPlayableIndex(
+    ChunkCacheSession cache,
+    ResolvedPlayback resolved,
+    int currentIndex,
+  ) {
+    final now = DateTime.now();
+    SourceCandidateFacts facts(int i, {double? throughputBps}) {
+      final stream = resolved.streams[i];
+      final label = sourceRowLabel(stream);
+      final probe = sharedProbeCache.get(stream.url, now: now);
+      return SourceCandidateFacts(
+        index: i,
+        kind: classifySource(
+          stream.url,
+          isLive: isLiveSource(widget.item, stream.url),
+        ),
+        bitrateBps: estimateBitrateBps(label: label, duration: _titleDuration),
+        throughputBps:
+            throughputBps ??
+            (probe?.throughputBps == null ? null : probe!.throughputBps! * 8),
+        tried: _tried.contains(i),
+      );
+    }
+
+    final current = SourceCandidateFacts(
+      index: currentIndex,
+      kind: cache.kind,
+      bitrateBps: cache.bitrateBps,
+      throughputBps: cache.throughputBps,
+    );
+    return betterPlayableSource(
+      current: current,
+      candidates: <SourceCandidateFacts>[
+        for (var i = 0; i < resolved.streams.length; i++) facts(i),
+      ],
+    );
+  }
+
   /// Enters a buffer hold: pause, say so honestly, let the watchdog tick
   /// release it when enough chunks are ahead (buffering_policy.dart).
   void _enterBufferGate(BufferGatePhase phase) {
@@ -3392,6 +3708,18 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   }
 
   void _updateGateStatus() {
+    final cache = _chunkCache;
+    if (cache != null) {
+      _bufferedAheadDuration = cache.ahead;
+      _setStatus(
+        cache.statusLine(
+          target: _bufferGate == BufferGatePhase.initial
+              ? prebufferTargetFor(_tier)
+              : rebufferTargetFor(_tier),
+        ),
+      );
+      return;
+    }
     final percent = bufferGatePercent(
       phase: _bufferGate,
       ahead: _bufferedAheadDuration,
@@ -3449,12 +3777,18 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       );
       return true;
     }
-    if (bufferGateReleases(
-      phase: _bufferGate,
-      ahead: _bufferedAheadDuration,
-      waited: _gateWaited,
-      remaining: remaining,
-    )) {
+    final cache = _chunkCache;
+    if (cache != null) _bufferedAheadDuration = cache.ahead;
+    final cacheTarget = _bufferGate == BufferGatePhase.initial
+        ? prebufferTargetFor(_tier)
+        : rebufferTargetFor(_tier);
+    if ((cache != null && (cache.ahead >= cacheTarget || cache.complete)) ||
+        bufferGateReleases(
+          phase: _bufferGate,
+          ahead: _bufferedAheadDuration,
+          waited: _gateWaited,
+          remaining: remaining,
+        )) {
       _bufferGate = BufferGatePhase.none;
       _gateResumeIssued = true;
       _resetStallClock();
@@ -3473,7 +3807,11 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // Pre-buffer before play (3.2.0): first picture is proof the source
     // works, not proof it can sustain playback. Hold until chunks are
     // ahead, unless they already are.
+    final cache = _chunkCache;
+    if (cache != null) _bufferedAheadDuration = cache.ahead;
     if (_gateApplies &&
+        !(cache != null &&
+            (cache.ahead >= prebufferTargetFor(_tier) || cache.complete)) &&
         !bufferGateReleases(
           phase: BufferGatePhase.initial,
           ahead: _bufferedAheadDuration,
@@ -3999,6 +4337,8 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     _backEcho?.cancel();
     _lockEscape?.cancel();
     _watchdog?.cancel();
+    _seekDebounce?.cancel();
+    unawaited(_disposeChunkCache());
     _firstFrameDeadline?.cancel();
     _reopenTimer?.cancel();
     // After the controls, which unmount first and stop listening; its hide

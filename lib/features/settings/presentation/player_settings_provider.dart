@@ -171,11 +171,12 @@ class PlayerSettings {
     this.subtitleBackgroundColor = 0x00000000, // Transparent
     this.subtitleBackgroundOpacity = 0.5, // Default opacity (50%)
     this.subtitleDefault = SubtitleDefault.auto,
-    // Software decoding is the conservative default across Android phones and
-    // TV boxes: OEM MediaCodec implementations vary widely and can terminate
-    // the process after a few minutes on otherwise valid streams. Hardware
-    // decoding remains available as an explicit setting.
-    this.hardwareDecoding = false,
+    // Hardware decoding is the default (3.3.0): software-decoding 1080p
+    // x265/HEVC is a frozen picture with running audio on most phones and
+    // every stick. OEM MediaCodec variance is real, so the player's
+    // frozen-frame guard flips to software once per attempt when the hw
+    // path is the broken one, and the setting remains for explicit control.
+    this.hardwareDecoding = true,
     this.preferredPlayer,
     this.wifiQuality = kDefaultWifiQuality,
     this.mobileQuality = QualityPreference.q1080,
@@ -363,9 +364,11 @@ class PlayerSettingsNotifier extends _$PlayerSettingsNotifier {
           defaultValue: true,
         ) ??
         true;
+    // Absent = never chosen = hardware (3.3.0). An explicitly stored false
+    // is still honoured.
     final hwDec =
-        storage.getPlayerSetting<bool>('player_hw_dec', defaultValue: false) ??
-        false;
+        storage.getPlayerSetting<bool>('player_hw_dec', defaultValue: true) ??
+        true;
     final wifiQ = _parseQuality(
       storage.getPlayerSetting<String>('player_wifi_quality'),
       kDefaultWifiQuality,
