@@ -115,8 +115,17 @@ SourceKind classifySource(String url, {required bool isLive}) {
 }
 
 /// Whether the chunk engine should own this source at all.
-bool chunkEngineApplies(SourceKind kind) =>
-    kind == SourceKind.directFile || kind == SourceKind.hls;
+/// 3.3.1: HLS no longer goes through the localhost proxy. Device evidence
+/// (Stranger Things S1E1, CineHD HLS, 2026-12-25): gate released with 31s
+/// ahead at 2.1 MB/s, then scenes raced and the timeline jumped
+/// 0:03 -> 0:16 -> 0:03 — segment timestamp/discontinuity chaos that the
+/// rewritten-playlist proxy introduces (byte-range segments served whole,
+/// duplicate segment URIs deduped to one file, EXT-X-MAP/BYTERANGE timing
+/// flattened) and direct libVLC HLS does not. HLS is already segmented and
+/// adaptive; libVLC owns it with headers + network-caching + the buffer
+/// gate on its own buffered-ahead. The chunk engine keeps direct files,
+/// where parallel ranged download is the proven win (3.3.0 Doraemon).
+bool chunkEngineApplies(SourceKind kind) => kind == SourceKind.directFile;
 
 // ---------------------------------------------------------------------------
 // Bitrate estimation

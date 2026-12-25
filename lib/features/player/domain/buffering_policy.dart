@@ -123,13 +123,14 @@ bool isCatchUpFastForward({
   required Duration wallElapsed,
   required double speed,
 }) {
-  if (wallElapsed < const Duration(seconds: 3)) return false;
+  if (wallElapsed < const Duration(seconds: 2)) return false;
   if (speed > 1.01) return false;
   final expectedMs = wallElapsed.inMilliseconds * (speed <= 0 ? 1.0 : speed);
   if (expectedMs <= 0) return false;
-  // 35% fast over a 3 s+ window is beyond timestamp wobble and the
-  // position-reporting granularity of any build we ship.
-  return positionAdvance.inMilliseconds > expectedMs * 1.35;
+  // 25% fast over a 2 s+ window is beyond timestamp wobble and the
+  // position-reporting granularity of any build we ship (3.3.1: the
+  // 3s/35% window let racing scenes run too long before the hold).
+  return positionAdvance.inMilliseconds > expectedMs * 1.25;
 }
 
 /// Whether buffer health alone warrants stepping the adaptive ceiling

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -63,6 +64,15 @@ class HomeData extends _$HomeData {
     if (cached != null && _cachedProviderId == activeProvider.packageName) {
       return HomeSuccess(cached);
     }
+    // Cache-first cold start (3.3.1): persisted rows paint instantly;
+    // fetch() above refreshes behind them. Skeleton only when there
+    // has never been a successful home for this provider.
+    final persisted = _readPersistedRows(activeProvider.packageName);
+    if (persisted != null) {
+      _cachedProviderId = activeProvider.packageName;
+      _cachedItems = persisted;
+      return HomeSuccess(persisted);
+    }
     return const HomeLoading();
   }
 
@@ -117,6 +127,7 @@ class HomeData extends _$HomeData {
       }
       _cachedProviderId = activeProvider.packageName;
       _cachedItems = items;
+      _persistRows(activeProvider.packageName, items);
       state = HomeSuccess(items);
     } catch (e) {
       if (!_isCurrent(token)) return;
@@ -141,6 +152,53 @@ class HomeData extends _$HomeData {
       state = _looksOffline(e)
           ? const HomeOffline()
           : HomeError(_friendlyMessage(e));
+    }
+  }
+
+  Map<String, List<MultimediaItem>>? _readPersistedRows(String providerId) {
+    try {
+      final raw = ref.read(storageServiceProvider).getHomeRowsCache(providerId);
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      final out = <String, List<MultimediaItem>>{};
+      decoded.forEach((key, value) {
+        if (value is List) {
+          out['$key'] = value
+              .whereType<Map>()
+              .map(
+                (e) => MultimediaItem.fromJson(
+                  Map<String, dynamic>.from(e),
+                ),
+              )
+              .toList();
+        }
+      });
+      return homeContentIsEmpty(out) ? null : out;
+    } on Object {
+      return null;
+    }
+  }
+
+  void _persistRows(
+    String providerId,
+    Map<String, List<MultimediaItem>> items,
+  ) {
+    try {
+      // Cap: first 8 rows x 20 items is hero+rails; more only bloats
+      // the settings box and slows the cold read it exists to speed up.
+      final capped = <String, Object?>{
+        for (final e in items.entries.take(8))
+          e.key: e.value.take(20).map((i) => i.toJson()).toList(),
+      };
+      unawaited(
+        ref
+            .read(storageServiceProvider)
+            .setHomeRowsCache(providerId, jsonEncode(capped))
+            .catchError((Object _) {}),
+      );
+    } on Object {
+      // Cache is an optimisation; never let it break home.
     }
   }
 

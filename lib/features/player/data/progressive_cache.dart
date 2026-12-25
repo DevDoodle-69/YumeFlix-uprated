@@ -821,12 +821,36 @@ class ChunkCacheSession {
       return;
     }
     final length = file.lengthSync();
-    request.response
-      ..statusCode = HttpStatus.ok
-      ..headers.contentLength = length
-      ..headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
-    if (request.method != 'HEAD') {
-      await request.response.addStream(file.openRead());
+    // Byte-range segments (EXT-X-BYTERANGE / EXT-X-MAP): libVLC asks for
+    // a slice of one big file per segment. Serving the whole file for
+    // every segment (the 3.3.0 behaviour) destroys segment timing —
+    // racing scenes, timeline jumps. Honour Range exactly.
+    final range = parseRangeHeader(
+      request.headers.value(HttpHeaders.rangeHeader),
+      length,
+    );
+    if (range != null) {
+      request.response
+        ..statusCode = HttpStatus.partialContent
+        ..headers.contentLength = range.end - range.start + 1
+        ..headers.set(HttpHeaders.acceptRangesHeader, 'bytes')
+        ..headers.set(
+          HttpHeaders.contentRangeHeader,
+          'bytes ${range.start}-${range.end}/$length',
+        );
+      if (request.method != 'HEAD') {
+        await request.response.addStream(
+          file.openRead(range.start, range.end + 1),
+        );
+      }
+    } else {
+      request.response
+        ..statusCode = HttpStatus.ok
+        ..headers.contentLength = length
+        ..headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
+      if (request.method != 'HEAD') {
+        await request.response.addStream(file.openRead());
+      }
     }
     await request.response.close();
   }

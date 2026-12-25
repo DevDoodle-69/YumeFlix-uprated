@@ -526,26 +526,10 @@ void main() {
       await session.dispose();
     });
 
-    test('HLS VOD playlist rewritten, segments prefetched + served', () async {
+    test('HLS bypasses chunk cache, libVLC direct (3.3.1)', () async {
       origin = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       origin.listen((request) async {
-        if (request.uri.path.endsWith('.m3u8')) {
-          const body =
-              '#EXTM3U\n#EXT-X-TARGETDURATION:6\n'
-              '#EXTINF:6.0,\nseg0.ts\n#EXTINF:6.0,\nseg1.ts\n'
-              '#EXTINF:6.0,\nseg2.ts\n#EXT-X-ENDLIST\n';
-          request.response
-            ..headers.contentType = ContentType(
-              'application',
-              'vnd.apple.mpegurl',
-            )
-            ..add(utf8.encode(body));
-        } else {
-          final n = int.parse(
-            RegExp(r'seg(\d)').firstMatch(request.uri.path)!.group(1)!,
-          );
-          request.response.add(List<int>.filled(10000, n));
-        }
+        request.response.add(utf8.encode('#EXTM3U\n#EXT-X-ENDLIST\n'));
         await request.response.close();
       });
       final session = await ChunkCacheSession.start(
@@ -556,21 +540,7 @@ void main() {
         label: '1080p',
         cacheRoot: tempRoot,
       );
-      expect(session, isNotNull);
-      final playlist = utf8.decode(await fetch(session!.localUri));
-      expect(playlist, contains('/seg/'));
-      expect(playlist, isNot(contains('\nseg0.ts')));
-      await session.waitForGate(
-        target: const Duration(seconds: 12),
-        ceiling: const Duration(seconds: 10),
-      );
-      expect(session.ahead, greaterThanOrEqualTo(const Duration(seconds: 12)));
-      final segLine = playlist
-          .split('\n')
-          .firstWhere((l) => l.contains('/seg/'));
-      final segBytes = await fetch(Uri.parse(segLine.trim()));
-      expect(segBytes.length, 10000);
-      await session.dispose();
+      expect(session, isNull);
     });
 
     test('master playlist refuses cache (VLC adaptive owns it)', () async {

@@ -384,6 +384,25 @@ class StorageService {
     return _settingsBox.get('home_category_filter') as String?;
   }
 
+  // --- Home rows cache (3.3.1 cache-first startup) ---
+  // Last successful home rows per provider, persisted so a cold open
+  // paints hero/rails instantly and refreshes behind them instead of
+  // ~16s of skeleton while the provider answers. Capped on write.
+
+  Future<void> setHomeRowsCache(String providerId, String json) async {
+    if (!_ready) return;
+    await _settingsBox.put('home_rows_cache_$providerId', json);
+  }
+
+  String? getHomeRowsCache(String providerId) {
+    if (!_ready) return null;
+    try {
+      return _settingsBox.get('home_rows_cache_$providerId') as String?;
+    } on Object {
+      return null;
+    }
+  }
+
   // --- Extension Persistence ---
 
   Future<void> setExtensionData(String key, String? value) async {

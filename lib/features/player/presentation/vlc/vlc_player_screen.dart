@@ -1479,6 +1479,11 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         mediaOptions: <String>[
           if (_isLive) ':live-caching=$kLiveCachingMs',
           if (_isLive) ':network-caching=$kLiveCachingMs',
+          // 3.3.1: HLS plays direct from origin (no localhost proxy);
+          // give libVLC a real read-ahead window so segment fetches
+          // never starve the clock into catch-up racing.
+          if (!_isLive && kind == SourceKind.hls)
+            ':network-caching=10000',
           if (_adaptiveMaxHeight != _deviceAdaptiveMaxHeight)
             ':adaptive-maxheight=$_adaptiveMaxHeight',
           // Per-media, so it overrides the instance's hardware preference
@@ -3526,7 +3531,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     } else if (_rateWindowPosition == null) {
       _rateWindowPosition = value.position;
       _rateWindowAge = _attemptAge;
-    } else if (_attemptAge - _rateWindowAge >= const Duration(seconds: 3)) {
+    } else if (_attemptAge - _rateWindowAge >= const Duration(seconds: 2)) {
       final advance = value.position - _rateWindowPosition!;
       final elapsed = _attemptAge - _rateWindowAge;
       _rateWindowPosition = value.position;
