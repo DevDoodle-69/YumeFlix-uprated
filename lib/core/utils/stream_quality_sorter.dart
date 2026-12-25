@@ -190,11 +190,54 @@ Future<bool> isOnMeteredNetwork() async {
   }
 }
 
+/// File size stated in a label, in bytes, or null. `7.2 GB`, `700 MB`.
+double? _labelSizeBytes(String label) {
+  final match = RegExp(
+    r'(\d+(?:[.,]\d+)?)\s*([KMGT])i?B\b',
+    caseSensitive: false,
+  ).firstMatch(label);
+  if (match == null) return null;
+  final value = double.tryParse(match.group(1)!.replaceAll(',', '.'));
+  if (value == null) return null;
+  final unit = match.group(2)!.toUpperCase();
+  final multiplier = switch (unit) {
+    'K' => 1024.0,
+    'M' => 1024.0 * 1024,
+    'G' => 1024.0 * 1024 * 1024,
+    _ => 1024.0 * 1024 * 1024 * 1024,
+  };
+  return value * multiplier;
+}
+
+/// 3.4.2 sustainability band: lower opens earlier.
+///
+/// On device the ladder kept opening 2160p direct files of 7–29 GB
+/// whose chunk gate sat at 0% and never started, while sustainable
+/// HLS sat below them. A source nobody's network can feed is not
+/// "higher quality", it is a spinner. Bands:
+///   0 — HLS at 720/1080 (adaptive, sustainable, ExoPlayer path)
+///   1 — everything ordinary
+///   2 — 2160p, or a stated size over 4 GB (only when nothing
+///       sustainable exists, or the viewer explicitly prefers 4K)
+int sustainabilityBand(StreamResult stream, {required bool prefer4k}) {
+  if (prefer4k) return 1;
+  final tier = _detectTier(stream.source);
+  final size = _labelSizeBytes(stream.source);
+  final huge = size != null && size > 4 * 1024 * 1024 * 1024;
+  if (tier == _QualityTier.q4k || huge) return 2;
+  final isHls = stream.url.toLowerCase().contains('.m3u8');
+  if (isHls && (tier == _QualityTier.q720 || tier == _QualityTier.q1080)) {
+    return 0;
+  }
+  return 1;
+}
+
 /// Sorts [streams] by quality preference without changing the original list.
 ///
-/// If [preference] is [QualityPreference.any] the list is returned unchanged.
 /// Within the same quality tier the original relative order is preserved
-/// (stable sort).
+/// (stable sort). Sustainability band (above) outranks tier: a huge
+/// 2160p direct file never opens ahead of a sustainable source unless
+/// it is the only option or 4K is the explicit preference.
 ///
 /// Sort order for a given preference P (example: 1080p):
 ///   1080p → 720p → 480p → 360p → 2K → 4K → unknown/auto
@@ -202,24 +245,30 @@ List<StreamResult> sortStreamsByQuality(
   List<StreamResult> streams,
   QualityPreference preference,
 ) {
-  if (preference == QualityPreference.any || streams.length <= 1) {
-    return streams;
-  }
+  if (streams.length <= 1) return streams;
 
   final prefRank = preference.rank;
+  final prefer4k = preference == QualityPreference.q4k;
   final indexed = streams
       .asMap()
       .entries
       .map(
-        (e) =>
-            (index: e.key, stream: e.value, tier: _detectTier(e.value.source)),
+        (e) => (
+          index: e.key,
+          stream: e.value,
+          tier: _detectTier(e.value.source),
+          band: sustainabilityBand(e.value, prefer4k: prefer4k),
+        ),
       )
       .toList();
 
   indexed.sort((a, b) {
-    final ka = _sortKey(a.tier, prefRank);
-    final kb = _sortKey(b.tier, prefRank);
-    if (ka != kb) return ka.compareTo(kb);
+    if (a.band != b.band) return a.band.compareTo(b.band);
+    if (preference != QualityPreference.any) {
+      final ka = _sortKey(a.tier, prefRank);
+      final kb = _sortKey(b.tier, prefRank);
+      if (ka != kb) return ka.compareTo(kb);
+    }
     return a.index.compareTo(b.index); // stable: preserve original order
   });
 

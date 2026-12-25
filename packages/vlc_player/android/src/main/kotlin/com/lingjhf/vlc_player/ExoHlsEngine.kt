@@ -128,7 +128,28 @@ internal class ExoHlsEngine(
                 ?: lastKnownPositionMs
             player?.stop()
             player?.clearMediaItems()
-            onError(error.message ?: "ExoPlayer playback error")
+            // 3.4.2: error.message alone is Media3's wrapper text
+            // ("Unexpected runtime error") and hides the cause — on
+            // device every CineHD HLS source failed with exactly that
+            // and nothing diagnosable. Surface code + name + cause
+            // class/message to the UI debug line and logcat in full.
+            val cause = error.cause
+            val detail = buildString {
+                append("ExoPlayer error ")
+                append(error.errorCode)
+                append(" (")
+                append(error.errorCodeName)
+                append(")")
+                if (cause != null) {
+                    append(": ")
+                    append(cause.javaClass.simpleName)
+                    cause.message?.let { append(": ").append(it) }
+                } else {
+                    error.message?.let { append(": ").append(it) }
+                }
+            }
+            android.util.Log.e("YumeFlixExo", detail, error)
+            onError(detail)
             onSnapshot()
         }
 
@@ -294,17 +315,39 @@ internal class ExoHlsEngine(
         headers: Map<String, String>,
         subtitles: List<Uri>,
     ): MediaSource {
-        val userAgent = headers.entries
+        // 3.4.2: plugin headers are untrusted input. HttpURLConnection
+        // throws IllegalArgumentException for restricted names (Host,
+        // Content-Length, Connection, Accept-Encoding, Range…) and
+        // for CR/LF or non-ASCII values — inside ExoPlayer's loader
+        // that surfaces as the opaque "Unexpected runtime error" on
+        // every source from that provider, which is exactly what
+        // CineHD did on device. Drop anything the transport would
+        // reject; Cookie/Referer/Origin/custom identity headers —
+        // the ones CDNs actually check — all pass through.
+        val safeHeaders = headers.filter { (name, value) ->
+            name.isNotBlank() &&
+                value.isNotBlank() &&
+                name.lowercase() !in RESTRICTED_HEADERS &&
+                name.none { it.code < 33 || it.code > 126 || it == ':' } &&
+                value.none { it == '\r' || it == '\n' || it.code > 255 }
+        }
+        val userAgent = safeHeaders.entries
             .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
-        // Every header reaches the network here — Cookie, Referer,
-        // Origin, custom — unlike libVLC, which can send only two.
+        // Every safe header reaches the network here — Cookie,
+        // Referer, Origin, custom — unlike libVLC, which sends two.
         val httpFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000)
             .apply {
                 if (!userAgent.isNullOrBlank()) setUserAgent(userAgent)
-                if (headers.isNotEmpty()) setDefaultRequestProperties(headers)
+                // User-Agent rides setUserAgent only: also naming it
+                // in default properties makes DefaultHttpDataSource
+                // set it twice on some Media3 lines.
+                val rest = safeHeaders.filterKeys {
+                    !it.equals("User-Agent", ignoreCase = true)
+                }
+                if (rest.isNotEmpty()) setDefaultRequestProperties(rest)
             }
         val itemBuilder = MediaItem.Builder().setUri(uri)
         if (subtitles.isNotEmpty()) {
@@ -321,10 +364,28 @@ internal class ExoHlsEngine(
         // CacheDataSource + persistent SimpleCache (768 MB LRU):
         // segments already loaded play instantly on seek-back /
         // episode re-open; cache errors fall through to network.
-        val cacheFactory = CacheDataSource.Factory()
-            .setCache(sharedCache(context))
-            .setUpstreamDataSourceFactory(httpFactory)
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        // 3.4.2: cache init itself must never kill playback — a
+        // locked/corrupt cache directory (or its SQLite database)
+        // degrades to plain HTTP, it does not fail the source.
+        val cache = runCatching { sharedCache(context) }
+            .onFailure {
+                android.util.Log.e(
+                    "YumeFlixExo",
+                    "SimpleCache init failed, playing uncached",
+                    it,
+                )
+            }
+            .getOrNull()
+        val upstream: androidx.media3.datasource.DataSource.Factory =
+            if (cache == null) {
+                httpFactory
+            } else {
+                CacheDataSource.Factory()
+                    .setCache(cache)
+                    .setUpstreamDataSourceFactory(httpFactory)
+                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            }
+        val cacheFactory = upstream
         val lower = uri.lowercase()
         return if (lower.contains(".m3u8") || lower.contains(".m3u")) {
             HlsMediaSource.Factory(cacheFactory)
@@ -593,6 +654,26 @@ internal class ExoHlsEngine(
     }
 
     private companion object {
+        // Header names HttpURLConnection reserves or the HLS stack
+        // sets itself; a plugin supplying one must not reach the
+        // transport (see buildSource).
+        val RESTRICTED_HEADERS = setOf(
+            "host",
+            "content-length",
+            "content-type",
+            "connection",
+            "accept-encoding",
+            "range",
+            "transfer-encoding",
+            "expect",
+            "keep-alive",
+            "te",
+            "trailer",
+            "upgrade",
+            "via",
+            "warning",
+        )
+
         const val TICK_MS = 500L
         const val CACHE_BYTES = 768L * 1024 * 1024
 

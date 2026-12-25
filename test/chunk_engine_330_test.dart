@@ -293,13 +293,16 @@ void main() {
     });
 
     test('tier caps and targets', () {
+      // 3.4.2: gate releases earlier (30 s); rebuffer hysteresis
+      // target stays above it so a stall does not restart into the
+      // next stall.
       expect(
         prebufferTargetFor(DeviceTier.standard),
-        const Duration(seconds: 60),
+        const Duration(seconds: 30),
       );
       expect(
         rebufferTargetFor(DeviceTier.standard),
-        lessThan(prebufferTargetFor(DeviceTier.standard)),
+        greaterThan(prebufferTargetFor(DeviceTier.standard)),
       );
       expect(
         cacheCapBytesFor(DeviceTier.low),

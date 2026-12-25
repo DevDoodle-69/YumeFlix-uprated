@@ -194,6 +194,16 @@ class StreamResolutionException implements Exception {
 String friendlyStreamDetail(String? detail) {
   var text = (detail ?? '').trim();
   if (text.isEmpty) return '';
+  // 3.4.2: a deadline is not a crash report. "Future not completed"
+  // (TimeoutException's toString) reached the viewer verbatim when
+  // CineFreak's links took over the old 8 s deadline.
+  final lower = text.toLowerCase();
+  if (lower.contains('future not completed') ||
+      lower.contains('timeoutexception') ||
+      lower.contains('timed out')) {
+    return 'the provider took too long to answer — try again, '
+        'or pick another source';
+  }
   // Drop leading exception class / code wrappers.
   text = text.replaceFirst(
     RegExp(r'^[A-Za-z_]*(Exception|Error)(\[[^\]]*\]|\([^)]*\))?[:\s-]*'),
@@ -234,8 +244,11 @@ String describeStreamFailure(
 /// answers, because the probes run as a parallel race.
 enum ProbeOutcome { trying, healthy, unhealthy }
 
-/// Primary plugin link-fetch deadline (3.3.3).
-const Duration kPrimaryLinksTimeout = Duration(seconds: 8);
+/// Primary plugin link-fetch deadline. 8 s (3.3.3) killed healthy
+/// providers whose JS chain legitimately needs longer (CineFreak on
+/// device); 20 s with the aggregate race below means a slow primary
+/// no longer blocks playback when another provider answers first.
+const Duration kPrimaryLinksTimeout = Duration(seconds: 20);
 
 /// Grace for aggregated extras after primary links arrive (3.3.3).
 const Duration kAggregatePostPrimaryGrace = Duration(milliseconds: 900);
@@ -373,14 +386,31 @@ Future<ResolvedPlayback> resolvePlayback({
     raw = cachedPrimary;
   } else {
     try {
-      // Deadline (3.3.3): a plugin taking 16s to return links held the
-      // whole startup hostage. 8s, then aggregated sources / failover.
-      raw = await provider!.loadStreams(videoUrl).timeout(
-        kPrimaryLinksTimeout,
+      // Progressive (3.4.2): primary and cross-provider aggregate
+      // race — whichever produces links first starts playback, the
+      // other keeps running in the background (primary still fills
+      // the session cache when it lands). One slow/dead provider
+      // must never hold the whole title hostage.
+      final primaryFuture = provider!
+          .loadStreams(videoUrl)
+          .timeout(kPrimaryLinksTimeout)
+          .then((streams) {
+            if (cacheKey != null && streams.isNotEmpty) {
+              _primaryStreamCache.put(
+                cacheKey,
+                List.of(streams),
+                now: DateTime.now(),
+              );
+            }
+            return streams;
+          });
+      // An aggregate that answers empty must not win the race.
+      final aggregateWin = aggregateFuture.then(
+        (extra) => extra.isEmpty
+            ? Completer<List<StreamResult>>().future
+            : Future<List<StreamResult>>.value(extra),
       );
-      if (cacheKey != null && raw.isNotEmpty) {
-        _primaryStreamCache.put(cacheKey, List.of(raw), now: DateTime.now());
-      }
+      raw = await Future.any([primaryFuture, aggregateWin]);
     } catch (e) {
       // Primary failed: aggregated sources may still save playback.
       final extra = await aggregateFuture;
@@ -875,9 +905,7 @@ Future<ProbeSample?> probeSource(
     }
     bodyWatch.stop();
     final seconds = bodyWatch.elapsedMicroseconds / 1e6;
-    final throughput = seconds > 0 && bytes >= 16384
-        ? bytes / seconds
-        : null;
+    final throughput = seconds > 0 && bytes >= 16384 ? bytes / seconds : null;
     return sample(true, throughputBps: throughput);
   } catch (_) {
     return sample(false);

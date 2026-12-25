@@ -852,6 +852,10 @@ class JsEngineService {
     String functionName, [
     List<dynamic>? args,
     CancelToken? externalCancelToken,
+    // 3.4.2: caller-bounded. The 90 s default let one hung plugin
+    // hold its provider's serialized queue (and its HTTP scope) for
+    // a minute and a half after every caller had given up.
+    Duration timeout = const Duration(seconds: 90),
   ]) async {
     await _workerReady.future;
 
@@ -893,7 +897,7 @@ class JsEngineService {
     dynamic result;
     try {
       result = await invokeCompleter.future.timeout(
-        const Duration(seconds: 90),
+        timeout,
         onTimeout: () {
           _pendingInvokes.remove(id);
           _retireInvoke(id, cancelReason: 'invokeAsync timeout: $functionName');

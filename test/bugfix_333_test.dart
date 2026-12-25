@@ -8,10 +8,14 @@ import 'package:yumeflix/features/first_run/first_run_setup_sheet.dart';
 void main() {
   group('3.3.3 source probing bounds', () {
     test('first-frame 8s with alternatives, 15s sole', () {
-      expect(firstFrameDeadlineFor(isTorrent: false, hasAlternatives: true),
-          const Duration(seconds: 8));
-      expect(firstFrameDeadlineFor(isTorrent: false, hasAlternatives: false),
-          const Duration(seconds: 15));
+      expect(
+        firstFrameDeadlineFor(isTorrent: false, hasAlternatives: true),
+        const Duration(seconds: 8),
+      );
+      expect(
+        firstFrameDeadlineFor(isTorrent: false, hasAlternatives: false),
+        const Duration(seconds: 15),
+      );
     });
     test('probe budget/timeout short', () {
       expect(kProbeBudget, const Duration(seconds: 4));
@@ -27,9 +31,8 @@ void main() {
   });
   group('3.3.3 link fetching bounds', () {
     test('primary deadline + post-primary grace', () {
-      expect(kPrimaryLinksTimeout, const Duration(seconds: 8));
-      expect(kAggregatePostPrimaryGrace,
-          const Duration(milliseconds: 900));
+      expect(kPrimaryLinksTimeout, const Duration(seconds: 20));
+      expect(kAggregatePostPrimaryGrace, const Duration(milliseconds: 900));
       expect(kAggregateProviderTimeout, const Duration(seconds: 8));
     });
     test('primary cache ttl', () {

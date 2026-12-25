@@ -320,6 +320,14 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// step-down — all libVLC workarounds — stand down: no buffering
   /// popup mid-playback, no pause-hold, no reopen racing.
   bool _attemptUsesExo = false;
+
+  /// 3.4.2: source indices ExoPlayer already failed on before a
+  /// first frame this session. Such a source is retried once on
+  /// libVLC (direct, network-caching) before it may be marked
+  /// unplayable — an engine failure is not a dead source. On device
+  /// 3.4.1 every CineHD HLS source died in ExoPlayer and the ladder
+  /// burned all of them without ever trying the other engine.
+  final Set<int> _exoFailedIndexes = <int>{};
   Timer? _seekDebounce;
 
   /// Rate window for the catch-up fast-forward detector: position and
@@ -1123,6 +1131,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       _liveReconnects = 0;
       _revertTo = null;
       _tried.clear();
+      _exoFailedIndexes.clear();
       _chunkSwitches = 0;
       _failoverBudget.reset();
       _consecutiveRecoveries = 0;
@@ -1206,6 +1215,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     int retries = 0,
     bool softwareDecode = false,
     bool hardwareDecode = false,
+    bool forceVlc = false,
   }) async {
     // A direct open (hand pick, first open, episode advance) outranks a
     // scheduled automatic reopen still waiting out its backoff.
@@ -1218,6 +1228,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         retries: retries,
         softwareDecode: softwareDecode,
         hardwareDecode: hardwareDecode,
+        forceVlc: forceVlc,
       );
     } on Object {
       // The open chain awaits the proxy, torrent preparation and the
@@ -1254,6 +1265,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     int retries = 0,
     bool softwareDecode = false,
     bool hardwareDecode = false,
+    bool forceVlc = false,
   }) async {
     final resolved = _resolved;
     if (resolved == null || _disposed) return;
@@ -1438,13 +1450,16 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     ChunkCacheSession? cache;
     // HLS (live or VOD) goes to ExoPlayer origin-direct: no chunk
     // proxy, no localhost playlist rewrite, headers passed through.
-    _attemptUsesExo = exoEngineApplies(
-      kind: kind,
-      uri: uri,
-      isTorrent: _attemptIsTorrent,
-      hasClearKey: clearKey != null,
-    );
+    _attemptUsesExo =
+        !forceVlc &&
+        exoEngineApplies(
+          kind: kind,
+          uri: uri,
+          isTorrent: _attemptIsTorrent,
+          hasClearKey: clearKey != null,
+        );
     if (!_attemptUsesExo &&
+        !forceVlc &&
         clearKey == null &&
         !_attemptIsTorrent &&
         chunkEngineApplies(kind)) {
@@ -1490,7 +1505,14 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       // Bypass/fallback path: any cache from a previous source stops here,
       // it must not keep downloading behind a torrent/live/direct attempt.
       await _disposeChunkCache();
-      mediaUri = clearKey != null
+      // 3.4.2: ExoPlayer sends every header itself, so it must get
+      // the origin URL — routing it through the localhost header
+      // proxy (a libVLC workaround) handed it a rewritten playlist
+      // whose segment URLs it could not follow, a prime suspect in
+      // every CineHD source dying with "Unexpected runtime error".
+      mediaUri = _attemptUsesExo
+          ? uri
+          : clearKey != null
           ? await _decryptingUri(uri, headers, clearKey)
           : await _deliverableUri(uri, headers);
       if (_disposed || generation != _generation) return;
@@ -1509,8 +1531,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         // the seeded value, which is already on the instance config.
         mediaOptions: <String>[
           if (_attemptUsesExo) kExoEngineOption,
-          if (_attemptUsesExo)
-            ':yumeflix-max-height=$_adaptiveMaxHeight',
+          if (_attemptUsesExo) ':yumeflix-max-height=$_adaptiveMaxHeight',
           if (_isLive) ':live-caching=$kLiveCachingMs',
           if (_isLive) ':network-caching=$kLiveCachingMs',
           // HLS fallback (cache refused: live/external-audio/parse
@@ -1986,6 +2007,31 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     }
 
     final startAt = _controller.value.isLive ? Duration.zero : _resumePosition;
+
+    // 3.4.2: ExoPlayer failed before a first frame — that is an
+    // engine failure, not proof the source is dead. Retry the SAME
+    // source once on libVLC before marking it unplayable, burning
+    // failover budget, or reverting a hand pick. The detailed Exo
+    // error (code + cause) stays on the debug line either way.
+    if (_attemptUsesExo &&
+        !_sawFrames &&
+        !_exoFailedIndexes.contains(_attemptIndex)) {
+      _exoFailedIndexes.add(_attemptIndex);
+      _consecutiveRecoveries--;
+      debugPrint(
+        '[YumeFlix] ExoPlayer failed pre-frame on source '
+        '$_attemptIndex ($reason); retrying same source on libVLC',
+      );
+      _setFailReason(
+        '${sourceRowLabel(resolved.streams[_attemptIndex])} · $reason',
+      );
+      _scheduleReopen(
+        () => unawaited(
+          _openAttempt(_attemptIndex, startAt: startAt, forceVlc: true),
+        ),
+      );
+      return;
+    }
 
     // A hand-picked source is on trial: the session it interrupted was fine,
     // so going back to it beats burning the failover budget on a URL nobody
@@ -3152,6 +3198,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       // A hand-picked source deserves the full ladder rather than the leftovers
       // of the walk that already failed.
       _tried.clear();
+      _exoFailedIndexes.clear();
       _failoverBudget.reset();
       _attemptRetries = 0;
       _consecutiveRecoveries = 0;
@@ -3212,6 +3259,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     });
     // A deliberate switch, not a failure: the walk that led here is over.
     _tried.clear();
+    _exoFailedIndexes.clear();
     _revertTo = null;
     await _openAttempt(_attemptIndex, startAt: Duration.zero);
   }
@@ -3322,6 +3370,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   void _startOver() {
     if (_disposed) return;
     _tried.clear();
+    _exoFailedIndexes.clear();
     _revertTo = null;
     _attemptRetries = 0;
     _liveReconnects = 0;
@@ -4814,6 +4863,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   void _retry() {
     if (_disposed) return;
     _tried.clear();
+    _exoFailedIndexes.clear();
     _revertTo = null;
     _attemptRetries = 0;
     _liveReconnects = 0;

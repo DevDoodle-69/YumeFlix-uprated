@@ -59,6 +59,13 @@ const int _kMaxResultListLength = 5000;
 /// Hard ceiling on stream URLs a single loadStreams call may yield.
 const int _kMaxStreamsPerCall = 200;
 
+/// 3.4.2: hard bound on one plugin export call. Callers deadline at
+/// 8–20 s; the JS invoke behind them used to run to 90 s, holding
+/// this provider's serialized queue so the NEXT call (details,
+/// links) queued behind a corpse. 30 s frees the queue and cancels
+/// the namespace's HTTP.
+const Duration _kInvokeTimeout = Duration(seconds: 30);
+
 /// Processes [items] in chunks of [concurrency] in parallel, preserving
 /// input order. Each chunk awaits before the next starts.
 Future<List<R>> _processInChunks<T, R>(
@@ -640,7 +647,12 @@ class JsBasedProvider extends NovaFlixProvider {
     if (_error != null) throw JsPluginException("INIT_ERROR", _error!);
     return _serializedInvoke(() async {
       try {
-        final result = await _jsEngine.invokeAsync(_fn('getHome'));
+        final result = await _jsEngine.invokeAsync(
+          _fn('getHome'),
+          null,
+          null,
+          _kInvokeTimeout,
+        );
         if (result is Map) {
           // Bound the per-section list size before crossing the isolate
           // boundary: compute() has to serialise everything that crosses it.
@@ -678,9 +690,12 @@ class JsBasedProvider extends NovaFlixProvider {
     if (_error != null) throw JsPluginException("INIT_ERROR", _error!);
     return _serializedInvoke(() async {
       try {
-        final result = await _jsEngine.invokeAsync(_fn('search'), [
-          query,
-        ], cancelToken);
+        final result = await _jsEngine.invokeAsync(
+          _fn('search'),
+          [query],
+          cancelToken,
+          _kInvokeTimeout,
+        );
         if (result is List) {
           // Cap before compute() so a malicious plugin cannot force the
           // isolate boundary to serialise an unbounded payload.
@@ -715,7 +730,12 @@ class JsBasedProvider extends NovaFlixProvider {
     // hang up on the other's sockets.
     return _serializedInvoke(() async {
       try {
-        final result = await _jsEngine.invokeAsync(_fn('load'), [url]);
+        final result = await _jsEngine.invokeAsync(
+          _fn('load'),
+          [url],
+          null,
+          _kInvokeTimeout,
+        );
         if (result is Map) {
           final map = Map<String, dynamic>.from(result);
           if (map['url'] == null || map['url'].toString().isEmpty) {
@@ -744,7 +764,12 @@ class JsBasedProvider extends NovaFlixProvider {
 
     return _serializedInvoke(() async {
       try {
-        final result = await _jsEngine.invokeAsync(_fn('loadStreams'), [url]);
+        final result = await _jsEngine.invokeAsync(
+          _fn('loadStreams'),
+          [url],
+          null,
+          _kInvokeTimeout,
+        );
         if (result is List) {
           // Cap the per-call result list: a misbehaving plugin could
           // otherwise push tens of thousands of entries through the fanout

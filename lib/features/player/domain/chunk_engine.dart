@@ -483,9 +483,12 @@ int behindWindowBytesFor(DeviceTier tier) => switch (tier) {
 /// window is ~60 s continuously; low tier starts a little earlier because
 /// its disk/CPU also has to keep up, high tier can afford the full window.
 Duration prebufferTargetFor(DeviceTier tier) => switch (tier) {
-  DeviceTier.low => const Duration(seconds: 45),
-  DeviceTier.standard => const Duration(seconds: 60),
-  DeviceTier.high => const Duration(seconds: 60),
+  // 3.4.2: release earlier. 45–60 s of gate on a huge direct file
+  // read as "0%, never started" on device; background fill keeps
+  // loading ahead after first frame either way.
+  DeviceTier.low => const Duration(seconds: 20),
+  DeviceTier.standard => const Duration(seconds: 30),
+  DeviceTier.high => const Duration(seconds: 30),
 };
 
 /// Rebuffer hold target: higher than a thimbleful, hysteresis so a stall
@@ -499,7 +502,7 @@ Duration rebufferTargetFor(DeviceTier tier) => switch (tier) {
 /// Longest the initial chunk gate may hold before playing anyway (or
 /// switching source when intelligence says unsustainable). A slow source
 /// must not spinner forever; past this, honest playback + failover judge it.
-const Duration kChunkGateCeiling = Duration(seconds: 30);
+const Duration kChunkGateCeiling = Duration(seconds: 15);
 
 /// The next chunks to download, in priority order, deduplicated against
 /// [have] and [inFlight].
