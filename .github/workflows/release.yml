@@ -1,6 +1,12 @@
 name: Build & Release
 
 on:
+  # Push trigger limited to this file: lets a Contents-only token start an
+  # Android release build by pushing a workflow change, without every code
+  # push auto-releasing. workflow_dispatch remains the normal route.
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release.yml']
   workflow_dispatch:
     inputs:
       build_android:
@@ -72,7 +78,7 @@ jobs:
   android:
     name: Android Build
     needs: [version, create_release]
-    if: ${{ github.event.inputs.build_android == 'true' }}
+    if: ${{ github.event_name == 'push' || github.event.inputs.build_android == 'true' }}
     runs-on: ubuntu-latest
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
