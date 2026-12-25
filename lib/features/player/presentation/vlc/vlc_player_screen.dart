@@ -319,6 +319,13 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   Duration? _rateWindowPosition;
   Duration _rateWindowAge = Duration.zero;
 
+  /// Last position handed to the chunk cache. The cache window must
+  /// follow playback continuously (3.3.2): without this the read-ahead
+  /// window stayed anchored at the start position, so background refill
+  /// never moved with the film. Updated every ~5 s of progress; seeks
+  /// reprioritise immediately through the debounce path.
+  Duration _lastCachePlayhead = Duration.zero;
+
   /// Time the position has actually advanced on this attempt. The
   /// pre-first-picture verdict is measured in this, not wall time, so a
   /// source still buffering is not convicted for a picture it has not had
@@ -1404,11 +1411,12 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     _lastStreamUrl = stream.url;
     _isLive = isLiveSource(widget.item, stream.url);
 
-    // The chunk engine (3.3.0): direct files and HLS VOD are downloaded by
-    // the app in parallel into a disk cache and served to libVLC from
-    // localhost, with a real playable-seconds gate before the clock runs.
-    // Live/torrent/local/DASH/ClearKey bypass; a failed cache probe falls
-    // back to handing libVLC the origin, always.
+    // The hybrid chunk engine (3.3.2): direct files download in parallel
+    // ranged chunks; HLS VOD picks a variant by measured throughput and
+    // prefetches exact segments in-order, 60-120 s read-ahead refilled
+    // continuously in the background. Both serve libVLC from localhost
+    // behind a real playable-seconds gate. Live/torrent/local/DASH/
+    // ClearKey bypass; any cache failure falls back to the origin.
     final label = sourceRowLabel(stream);
     _attemptHardwareDecode =
         !softwareDecode &&
@@ -1421,6 +1429,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     final kind = classifySource(uri.toString(), isLive: _isLive);
     ChunkCacheSession? cache;
     if (clearKey == null && !_attemptIsTorrent && chunkEngineApplies(kind)) {
+      final probe = sharedProbeCache.get(stream.url, now: DateTime.now());
       cache = await _chunkCacheFor(
         uri: uri,
         headers: headers,
@@ -1428,6 +1437,9 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         label: label,
         startAt: startAt,
         generation: generation,
+        throughputHintBps: probe?.throughputBps == null
+            ? null
+            : probe!.throughputBps! * 8,
       );
       if (_disposed || generation != _generation) return;
       // Source intelligence: measured throughput below bitrate means this
@@ -1479,10 +1491,12 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         mediaOptions: <String>[
           if (_isLive) ':live-caching=$kLiveCachingMs',
           if (_isLive) ':network-caching=$kLiveCachingMs',
-          // 3.3.1: HLS plays direct from origin (no localhost proxy);
-          // give libVLC a real read-ahead window so segment fetches
-          // never starve the clock into catch-up racing.
-          if (!_isLive && kind == SourceKind.hls)
+          // HLS fallback (cache refused: live/external-audio/parse
+          // failure) plays direct from origin; give libVLC a real
+          // read-ahead window so segment fetches never starve the
+          // clock into catch-up racing. Cached HLS reads localhost
+          // at disk speed and needs no such latency.
+          if (!_isLive && kind == SourceKind.hls && cache == null)
             ':network-caching=10000',
           if (_adaptiveMaxHeight != _deviceAdaptiveMaxHeight)
             ':adaptive-maxheight=$_adaptiveMaxHeight',
@@ -3521,6 +3535,19 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// source that plays three seconds after every reopen would otherwise refill
   /// them forever and never let failover reach a source that works.
   void _onProgress() {
+    // Keep the cache read-ahead window moving with playback (3.3.2):
+    // every ~5 s of progress, refill/evict around the real playhead.
+    final progressValue = _controller.value;
+    if ((progressValue.position - _lastCachePlayhead).abs() >=
+        const Duration(seconds: 5)) {
+      _lastCachePlayhead = progressValue.position;
+      _chunkCache?.setPlayhead(
+        progressValue.position,
+        progressValue.duration > Duration.zero
+            ? progressValue.duration
+            : _titleDuration,
+      );
+    }
     // Catch-up fast-forward detector (3.2.0): position advancing far
     // faster than wall time at 1x means frames are being dropped to
     // catch the clock after a stall. Hold for rebuffer instead of
@@ -3607,6 +3634,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     required String label,
     required Duration startAt,
     required int generation,
+    double? throughputHintBps,
   }) async {
     final existing = _chunkCache;
     if (existing != null &&
@@ -3625,6 +3653,8 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       label: label,
       duration: _titleDuration,
       startPosition: startAt,
+      throughputHintBps: throughputHintBps,
+      maxHeight: _adaptiveMaxHeight,
     );
     if (cache == null) return null;
     if (_disposed || generation != _generation) {

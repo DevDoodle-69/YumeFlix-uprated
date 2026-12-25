@@ -3,11 +3,13 @@ import 'package:yumeflix/features/player/domain/buffering_policy.dart';
 import 'package:yumeflix/features/player/domain/chunk_engine.dart';
 
 void main() {
-  group('3.3.1 HLS direct, direct-file chunked', () {
-    test('chunk engine applies to direct files only', () {
+  group('3.3.2 hybrid: direct-file chunks + correct HLS read-ahead', () {
+    test('chunk engine applies to direct files and HLS VOD', () {
       expect(chunkEngineApplies(SourceKind.directFile), isTrue);
-      // Device 2026-12-25: proxied HLS raced + timeline jumped.
-      expect(chunkEngineApplies(SourceKind.hls), isFalse);
+      // 3.3.1 bypassed HLS after racing; 3.3.2 fixes the proxy causes
+      // (byte-range whole-file serving, duplicate-URI collapse) and
+      // restores background preloading.
+      expect(chunkEngineApplies(SourceKind.hls), isTrue);
       expect(chunkEngineApplies(SourceKind.live), isFalse);
       expect(chunkEngineApplies(SourceKind.dash), isFalse);
     });

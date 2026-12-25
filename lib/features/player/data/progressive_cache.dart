@@ -11,11 +11,19 @@
 ///    A localhost range server serves libVLC at local speed, waiting briefly
 ///    for a chunk that is still in flight rather than erroring. Buffer-ahead
 ///    is real contiguous downloaded bytes converted to playable seconds.
-///  * HLS VOD media playlists: segments are prefetched in parallel ahead of
-///    the playhead segment and the playlist is rewritten to localhost, so
-///    segment fetches hit disk instead of the CDN. Master playlists stay
-///    with libVLC's adaptive logic (rewriting a ladder means choosing rungs
-///    ourselves, badly); live playlists are never touched.
+///  * HLS VOD (3.3.2 hybrid): a master playlist's variant is chosen by
+///    measured throughput (highest rung under 75% of it, so refill outruns
+///    playback), then its media playlist segments are prefetched in-order
+///    ahead of the playhead — 60-120 s read-ahead by tier, continuously
+///    refilled as playback advances, max 3 parallel. Every segment is
+///    downloaded as its exact bytes (EXT-X-BYTERANGE/MAP slices fetched
+///    with Range and stored as the segment; duplicate URIs keyed by
+///    playlist index, never collapsed), keys/maps proxied, timing tags
+///    preserved verbatim, byte-range tags stripped from the rewritten
+///    playlist because the cached file already is the slice. Only
+///    complete segments are served (wait, never partial). Live playlists
+///    and external-audio masters stay with libVLC; any parse/proxy
+///    failure falls back to direct origin play.
 ///  * Servers that ignore Range get a single sequential download written
 ///    into the same chunk store. Servers that refuse everything fail the
 ///    session and the caller falls back to handing libVLC the origin URL —
@@ -91,15 +99,21 @@ class ChunkCacheSession {
   int _activeWorkers = 0;
   int _recentErrors = 0;
 
-  /// HLS state: every upstream URI the rewritten playlist references, by
-  /// index; segment indices in playlist order.
-  final List<Uri> _hlsUpstreams = <Uri>[];
-  final List<int> _hlsSegmentOrder = <int>[];
+  /// HLS state: parsed segments/resources keyed by playlist index.
+  List<HlsSegment> _hlsSegments = const <HlsSegment>[];
+  List<HlsResource> _hlsResources = const <HlsResource>[];
   List<Duration> _hlsDurations = const <Duration>[];
   String _hlsPlaylist = '';
   int _playheadSegment = 0;
+  Duration _playheadPosition = Duration.zero;
+  int _hlsVariantBitrateBps = 0;
   final Set<int> _hlsHave = <int>{};
   final Set<int> _hlsInFlight = <int>{};
+  final Set<int> _hlsResHave = <int>{};
+  final Set<int> _hlsResInFlight = <int>{};
+  final Map<int, int> _hlsAttempts = <int, int>{};
+  final Map<int, int> _hlsSegmentBytes = <int, int>{};
+  final Map<int, int> _hlsResourceBytes = <int, int>{};
 
   /// Throughput EMA, bits/second, and its sampling state.
   double? _throughputBps;
@@ -119,17 +133,16 @@ class ChunkCacheSession {
   /// Estimated source bitrate, bits/second. Refined by real size once the
   /// probe knows it; HLS refines from downloaded segment bytes/durations.
   double get bitrateBps {
-    if (isHls && _hlsHave.isNotEmpty && _hlsDurations.isNotEmpty) {
+    if (isHls && _hlsVariantBitrateBps > 0) {
+      return _hlsVariantBitrateBps.toDouble();
+    }
+    if (isHls && _hlsHave.isNotEmpty) {
       var bytes = 0;
       var seconds = 0.0;
-      for (var i = 0; i < _hlsSegmentOrder.length; i++) {
-        if (!_hlsHave.contains(_hlsSegmentOrder[i])) continue;
-        if (i >= _hlsDurations.length) break;
-        final f = _segmentFile(_hlsSegmentOrder[i]);
-        if (f.existsSync()) {
-          bytes += f.lengthSync();
-          seconds += _hlsDurations[i].inMilliseconds / 1000;
-        }
+      for (final i in _hlsHave) {
+        if (i >= _hlsDurations.length) continue;
+        bytes += _hlsSegmentBytes[i] ?? 0;
+        seconds += _hlsDurations[i].inMilliseconds / 1000;
       }
       if (bytes > 0 && seconds > 0) return bytes * 8 / seconds;
     }
@@ -147,12 +160,11 @@ class ChunkCacheSession {
   /// not a byte-counter estimate.
   Duration get ahead {
     if (isHls) {
-      var total = Duration.zero;
-      for (var i = _playheadSegment; i < _hlsSegmentOrder.length; i++) {
-        if (!_hlsHave.contains(_hlsSegmentOrder[i])) break;
-        if (i < _hlsDurations.length) total += _hlsDurations[i];
-      }
-      return total;
+      return hlsAheadDuration(
+        durations: _hlsDurations,
+        position: _playheadPosition,
+        have: _hlsHave,
+      );
     }
     return playableAhead(
       contiguousBytes: contiguousBytesFrom(
@@ -167,8 +179,7 @@ class ChunkCacheSession {
   /// Whether everything is downloaded (gate releases regardless of target).
   bool get complete {
     if (isHls) {
-      return _hlsSegmentOrder.isNotEmpty &&
-          _hlsSegmentOrder.every(_hlsHave.contains);
+      return _hlsSegments.isNotEmpty && _hlsHave.length >= _hlsSegments.length;
     }
     return _totalBytes > 0 && _have.length >= chunkCountFor(_totalBytes);
   }
@@ -196,6 +207,8 @@ class ChunkCacheSession {
     required String label,
     Duration? duration,
     Duration startPosition = Duration.zero,
+    double? throughputHintBps,
+    int? maxHeight,
     Directory? cacheRoot,
     HttpClient Function()? clientFactory,
   }) async {
@@ -216,9 +229,16 @@ class ChunkCacheSession {
         clientFactory: clientFactory ?? HttpClient.new,
       );
       session._upstream = upstream;
-      session._desiredConnections = baseConnectionsFor(tier);
+      session._desiredConnections = kind == SourceKind.hls
+          ? kHlsMaxConnections
+          : baseConnectionsFor(tier);
       final ok = kind == SourceKind.hls
-          ? await session._startHls(upstream, startPosition)
+          ? await session._startHls(
+              upstream,
+              startPosition,
+              throughputHintBps: throughputHintBps,
+              maxHeight: maxHeight,
+            )
           : await session._startDirect(upstream, startPosition);
       if (!ok) {
         await session.dispose();
@@ -552,44 +572,65 @@ class ChunkCacheSession {
   // HLS
   // -------------------------------------------------------------------------
 
-  Future<bool> _startHls(Uri upstream, Duration startPosition) async {
+  Future<bool> _startHls(
+    Uri upstream,
+    Duration startPosition, {
+    double? throughputHintBps,
+    int? maxHeight,
+  }) async {
     final client = _newClient();
     try {
-      final result = await _get(
-        client,
-        upstream,
-      ).timeout(const Duration(seconds: 15));
-      final response = result.response;
-      if (response.statusCode >= 400) {
-        await response.drain<void>().catchError((Object _) {});
-        return false;
+      var url = upstream;
+      // Master -> chosen variant -> media playlist (one nested master
+      // tolerated). Anything unparseable/live/external-audio refuses the
+      // session and the caller plays the origin directly with libVLC
+      // adaptive — fallback always exists.
+      for (var hop = 0; hop < 3; hop++) {
+        final result = await _get(
+          client,
+          url,
+        ).timeout(const Duration(seconds: 15));
+        final response = result.response;
+        if (response.statusCode >= 400) {
+          await response.drain<void>().catchError((Object _) {});
+          return false;
+        }
+        final body = await response
+            .transform(utf8.decoder)
+            .join()
+            .timeout(const Duration(seconds: 15));
+        final playlistUrl = result.finalUrl;
+        if (isMasterPlaylist(body)) {
+          final master = parseHlsMasterPlaylist(body, playlistUrl);
+          if (master == null || master.hasExternalAudio) return false;
+          final variant = selectHlsVariant(
+            master.variants,
+            throughputBps: throughputHintBps,
+            maxHeight: maxHeight,
+            labelHeight: heightFromLabel(label),
+          );
+          _hlsVariantBitrateBps = variant.bandwidthBps;
+          url = variant.uri;
+          continue;
+        }
+        final parsed = parseHlsMediaPlaylist(body, playlistUrl);
+        // Live edge moves; never cache/rewrite it.
+        if (parsed == null || !parsed.isVod) return false;
+        _hlsSegments = parsed.segments;
+        _hlsResources = parsed.resources;
+        _hlsDurations = parsed.durations;
+        _hlsPlaylist = rewriteHlsMediaPlaylist(
+          content: body,
+          playlistUrl: playlistUrl,
+          parsed: parsed,
+          localSegmentUrl: (i) => 'http://127.0.0.1:__PORT__/$_token/seg/$i',
+          localResourceUrl: (i) => 'http://127.0.0.1:__PORT__/$_token/res/$i',
+        );
+        _playheadPosition = startPosition;
+        _playheadSegment = hlsSegmentIndexAt(_hlsDurations, startPosition);
+        return true;
       }
-      final body = await response
-          .transform(utf8.decoder)
-          .join()
-          .timeout(const Duration(seconds: 15));
-      // Master ladder or live edge: libVLC adaptive owns it. Rewriting a
-      // master means picking rungs ourselves; a live playlist moves.
-      if (isMasterPlaylist(body) || !isVodPlaylist(body)) return false;
-      _hlsDurations = hlsSegmentDurations(body);
-      if (_hlsDurations.isEmpty) return false;
-      final playlistUrl = result.finalUrl;
-      // Segment order = bare lines in order; tag URIs (keys/maps) are
-      // registered too but are not segments.
-      for (final line in body.split('\n')) {
-        final t = line.trim();
-        if (t.isEmpty || t.startsWith('#')) continue;
-        _hlsSegmentOrder.add(_registerHlsUpstream(playlistUrl.resolve(t)));
-      }
-      if (_hlsSegmentOrder.isEmpty) return false;
-      _hlsPlaylist = rewriteHlsPlaylist(
-        content: body,
-        playlistUrl: playlistUrl,
-        localUrlFor: (uri) =>
-            'http://127.0.0.1:__PORT__/$_token/seg/${_registerHlsUpstream(uri)}',
-      );
-      _playheadSegment = hlsSegmentIndexAt(_hlsDurations, startPosition);
-      return true;
+      return false;
     } on Object {
       return false;
     } finally {
@@ -597,31 +638,31 @@ class ChunkCacheSession {
     }
   }
 
-  int _registerHlsUpstream(Uri uri) {
-    final existing = _hlsUpstreams.indexOf(uri);
-    if (existing >= 0) return existing;
-    _hlsUpstreams.add(uri);
-    return _hlsUpstreams.length - 1;
-  }
+  int get _hlsCachedBytes =>
+      _hlsSegmentBytes.values.fold(0, (a, b) => a + b) +
+      _hlsResourceBytes.values.fold(0, (a, b) => a + b);
 
-  int? _nextHlsSegment() {
-    // Prefetch window: ahead of the playhead, bounded so a long film does
-    // not download itself whole onto a stick. Backpressure via the cap.
-    final capSegments = math.max(
-      12,
-      cacheCapBytesFor(tier) ~/ (2 * 1024 * 1024),
-    );
-    for (
-      var i = _playheadSegment;
-      i < _hlsSegmentOrder.length && i < _playheadSegment + capSegments;
-      i++
-    ) {
-      final index = _hlsSegmentOrder[i];
-      if (!_hlsHave.contains(index) && !_hlsInFlight.contains(index)) {
-        return index;
+  File _resourceFile(int index) => File('${_dir.path}/res_$index.bin');
+
+  /// Next unit of HLS work: a missing key/map first (nothing decodes
+  /// without it), then the next in-order segment inside the read-ahead
+  /// window. Returns ('res'|'seg', index) or null when the window is full.
+  (String, int)? _nextHlsWork() {
+    for (var i = 0; i < _hlsResources.length; i++) {
+      if (!_hlsResHave.contains(i) && !_hlsResInFlight.contains(i)) {
+        return ('res', i);
       }
     }
-    return null;
+    final segment = nextHlsPrefetchSegment(
+      durations: _hlsDurations,
+      playheadSegment: _playheadSegment,
+      have: _hlsHave,
+      inFlight: _hlsInFlight,
+      targetAhead: readAheadTargetFor(tier),
+      cachedBytes: _hlsCachedBytes,
+      capBytes: cacheCapBytesFor(tier),
+    );
+    return segment == null ? null : ('seg', segment);
   }
 
   Future<void> _hlsWorker() async {
@@ -629,27 +670,50 @@ class ChunkCacheSession {
     try {
       while (!_disposed && !_failed) {
         if (_activeWorkers > _desiredConnections) return;
-        final index = _nextHlsSegment();
-        if (index == null) {
+        final work = _nextHlsWork();
+        if (work == null) {
           if (complete) return;
           await _waitForChange(const Duration(seconds: 2));
           continue;
         }
-        _hlsInFlight.add(index);
+        final (kind, index) = work;
+        final inFlight = kind == 'res' ? _hlsResInFlight : _hlsInFlight;
+        inFlight.add(index);
         try {
-          await _downloadHlsSegment(client, index);
+          if (kind == 'res') {
+            await _downloadHlsResource(client, index);
+          } else {
+            await _downloadHlsSegment(client, index);
+          }
+          _hlsAttempts.remove(kind == 'res' ? -1 - index : index);
           if (_recentErrors > 0) _recentErrors--;
+          // Healthy again: climb back toward the parallel limit.
+          if (_recentErrors == 0 && _desiredConnections < kHlsMaxConnections) {
+            _desiredConnections++;
+            _spawnWorkers();
+          }
         } on Object {
           _recentErrors++;
-          _desiredConnections = adaptConnections(
-            current: _desiredConnections,
-            throughputBeforeBps: null,
-            throughputAfterBps: null,
-            recentErrors: _recentErrors,
-          );
-          await Future<void>.delayed(const Duration(milliseconds: 600));
+          if (_desiredConnections > 1) _desiredConnections--;
+          final key = kind == 'res' ? -1 - index : index;
+          final attempts = (_hlsAttempts[key] ?? 0) + 1;
+          _hlsAttempts[key] = attempts;
+          if (attempts >= 4) {
+            // A key/map or the playhead segment refusing repeatedly is a
+            // dead source, not a slow one: fail the session so the
+            // player's failover/source-intelligence ladder judges it.
+            // A far-ahead segment just stays missing; serving it waits
+            // then 503s into the same ladder.
+            if (kind == 'res' || index <= _playheadSegment) {
+              _failed = true;
+              _notifyWaiters();
+              return;
+            }
+            _hlsAttempts.remove(key);
+          }
+          await Future<void>.delayed(Duration(milliseconds: 400 * attempts));
         } finally {
-          _hlsInFlight.remove(index);
+          inFlight.remove(index);
           _notifyWaiters();
         }
       }
@@ -659,45 +723,138 @@ class ChunkCacheSession {
     }
   }
 
-  Future<void> _downloadHlsSegment(HttpClient client, int index) async {
+  /// Downloads [uri] (exact [range] slice when given) to [file] via a
+  /// .part rename, so a served file is always complete. A server that
+  /// ignores Range and returns the whole resource is sliced while
+  /// streaming. Returns the stored byte count; throws on HTTP error,
+  /// short read, or empty body.
+  Future<int> _downloadExact(
+    HttpClient client,
+    Uri uri,
+    HlsByteRange? range,
+    File file,
+  ) async {
     final result = await _get(
       client,
-      _hlsUpstreams[index],
+      uri,
+      extraHeaders: range == null
+          ? const <String, String>{}
+          : <String, String>{
+              'Range': 'bytes=${range.offset}-${range.endExclusive - 1}',
+            },
     ).timeout(const Duration(seconds: 20));
     final response = result.response;
     if (response.statusCode >= 400) {
       await response.drain<void>().catchError((Object _) {});
-      throw HttpException('segment $index: HTTP ${response.statusCode}');
+      throw HttpException('HLS fetch HTTP ${response.statusCode}');
     }
-    final tmp = File('${_dir.path}/seg_$index.part');
+    var skip = 0;
+    int? take;
+    if (range != null) {
+      if (response.statusCode == 206) {
+        final contentRange = parseContentRange(
+          response.headers.value(HttpHeaders.contentRangeHeader),
+        );
+        if (contentRange != null &&
+            (contentRange.start != range.offset ||
+                contentRange.end != range.endExclusive - 1)) {
+          await response.drain<void>().catchError((Object _) {});
+          throw const HttpException('HLS range mismatch');
+        }
+        take = range.length;
+      } else {
+        // Range ignored: whole resource streaming in; slice it ourselves.
+        skip = range.offset;
+        take = range.length;
+      }
+    } else if (response.contentLength > 0) {
+      take = response.contentLength;
+    }
+    final tmp = File('${file.path}.part');
     final sink = tmp.openWrite();
+    var written = 0;
     try {
       await for (final data in response.timeout(const Duration(seconds: 30))) {
         if (_disposed) throw const HttpException('disposed');
-        sink.add(data);
         _noteBytes(data.length);
-        _downloadedBytes += data.length;
+        var chunk = data;
+        if (skip > 0) {
+          if (chunk.length <= skip) {
+            skip -= chunk.length;
+            continue;
+          }
+          chunk = chunk.sublist(skip);
+          skip = 0;
+        }
+        if (take != null && written + chunk.length > take) {
+          chunk = chunk.sublist(0, take - written);
+        }
+        if (chunk.isNotEmpty) {
+          sink.add(chunk);
+          written += chunk.length;
+        }
+        if (take != null && written >= take) break;
       }
       await sink.flush();
     } finally {
       await sink.close();
     }
-    await tmp.rename(_segmentFile(index).path);
+    if (written == 0 || (take != null && written < take)) {
+      await tmp.delete().catchError((Object _) => tmp);
+      throw HttpException('HLS short read $written/${take ?? -1}');
+    }
+    await tmp.rename(file.path);
+    _downloadedBytes += written;
+    return written;
+  }
+
+  Future<void> _downloadHlsSegment(HttpClient client, int index) async {
+    final segment = _hlsSegments[index];
+    final bytes = await _downloadExact(
+      client,
+      segment.uri,
+      segment.byteRange,
+      _segmentFile(index),
+    );
     _hlsHave.add(index);
+    _hlsSegmentBytes[index] = bytes;
     _evictHls();
     _notifyWaiters();
   }
 
+  Future<void> _downloadHlsResource(HttpClient client, int index) async {
+    final resource = _hlsResources[index];
+    final bytes = await _downloadExact(
+      client,
+      resource.uri,
+      resource.byteRange,
+      _resourceFile(index),
+    );
+    _hlsResHave.add(index);
+    _hlsResourceBytes[index] = bytes;
+    _notifyWaiters();
+  }
+
   void _evictHls() {
-    // Keep a few segments behind for back-seek; delete the rest.
-    final keepFrom = math.max(0, _playheadSegment - 4);
-    for (var i = 0; i < keepFrom && i < _hlsSegmentOrder.length; i++) {
-      final index = _hlsSegmentOrder[i];
-      if (_hlsHave.remove(index)) {
+    // Keep ~30 s behind the playhead for back-seek; evict older, and
+    // keep evicting oldest-behind while over the tier cap. Resources
+    // (keys/maps) are tiny and pinned for the session.
+    var segmentStart = Duration.zero;
+    final starts = <Duration>[];
+    for (final d in _hlsDurations) {
+      starts.add(segmentStart);
+      segmentStart += d;
+    }
+    final keepFromTime = _playheadPosition - const Duration(seconds: 30);
+    final candidates = _hlsHave.where((i) => i < _playheadSegment).toList()
+      ..sort();
+    for (final i in candidates) {
+      final end = starts[i] + _hlsDurations[i];
+      if (end <= keepFromTime || _hlsCachedBytes > cacheCapBytesFor(tier)) {
+        _hlsHave.remove(i);
+        _hlsSegmentBytes.remove(i);
         unawaited(
-          _segmentFile(index)
-              .delete()
-              .catchError((Object _) => _segmentFile(index)),
+          _segmentFile(i).delete().catchError((Object _) => _segmentFile(i)),
         );
       }
     }
@@ -764,14 +921,19 @@ class ChunkCacheSession {
         await request.response.close();
         return;
       }
-      if (isHls && parts[1] == 'seg' && parts.length >= 3) {
+      if (isHls &&
+          (parts[1] == 'seg' || parts[1] == 'res') &&
+          parts.length >= 3) {
         final index = int.tryParse(parts[2]);
-        if (index == null || index < 0 || index >= _hlsUpstreams.length) {
+        final limit = parts[1] == 'seg'
+            ? _hlsSegments.length
+            : _hlsResources.length;
+        if (index == null || index < 0 || index >= limit) {
           request.response.statusCode = HttpStatus.notFound;
           await request.response.close();
           return;
         }
-        await _serveHlsSegment(request, index);
+        await _serveHls(request, parts[1], index);
         return;
       }
       if (!isHls) {
@@ -790,41 +952,45 @@ class ChunkCacheSession {
     }
   }
 
-  Future<void> _serveHlsSegment(HttpRequest request, int index) async {
-    if (!_hlsHave.contains(index)) {
-      // On-demand: fetch it now (a seek landed here) rather than 404ing.
-      if (!_hlsInFlight.contains(index)) {
-        _hlsInFlight.add(index);
+  /// Serves a segment/resource only when complete on disk. A seek into
+  /// un-downloaded territory fetches on demand and waits (bounded);
+  /// partial bytes are never served — a truncated segment is exactly
+  /// the timestamp chaos that made scenes race. Range is honoured
+  /// within the stored exact slice.
+  Future<void> _serveHls(HttpRequest request, String kind, int index) async {
+    final have = kind == 'seg' ? _hlsHave : _hlsResHave;
+    final inFlight = kind == 'seg' ? _hlsInFlight : _hlsResInFlight;
+    final file = kind == 'seg' ? _segmentFile(index) : _resourceFile(index);
+    if (!have.contains(index)) {
+      if (!inFlight.contains(index)) {
+        inFlight.add(index);
         final client = _newClient();
         unawaited(
-          _downloadHlsSegment(
-            client,
-            index,
-          ).catchError((Object _) {}).whenComplete(() {
-            _hlsInFlight.remove(index);
-            client.close(force: true);
-            _notifyWaiters();
-          }),
+          (kind == 'seg'
+                  ? _downloadHlsSegment(client, index)
+                  : _downloadHlsResource(client, index))
+              .catchError((Object _) {})
+              .whenComplete(() {
+                inFlight.remove(index);
+                client.close(force: true);
+                _notifyWaiters();
+              }),
         );
       }
       final deadline = DateTime.now().add(kChunkServeWait);
-      while (!_hlsHave.contains(index) &&
+      while (!have.contains(index) &&
           !_disposed &&
+          !_failed &&
           DateTime.now().isBefore(deadline)) {
         await _waitForChange(const Duration(milliseconds: 250));
       }
     }
-    final file = _segmentFile(index);
-    if (!_hlsHave.contains(index) || !file.existsSync()) {
+    if (!have.contains(index) || !file.existsSync()) {
       request.response.statusCode = HttpStatus.serviceUnavailable;
       await request.response.close();
       return;
     }
     final length = file.lengthSync();
-    // Byte-range segments (EXT-X-BYTERANGE / EXT-X-MAP): libVLC asks for
-    // a slice of one big file per segment. Serving the whole file for
-    // every segment (the 3.3.0 behaviour) destroys segment timing —
-    // racing scenes, timeline jumps. Honour Range exactly.
     final range = parseRangeHeader(
       request.headers.value(HttpHeaders.rangeHeader),
       length,
@@ -947,6 +1113,7 @@ class ChunkCacheSession {
   /// the caller; here it simply moves the window and wakes the workers.
   void setPlayhead(Duration position, Duration? mediaDuration) {
     if (isHls) {
+      _playheadPosition = position;
       _playheadSegment = hlsSegmentIndexAt(_hlsDurations, position);
       _evictHls();
     } else if (mediaDuration != null && mediaDuration > Duration.zero) {

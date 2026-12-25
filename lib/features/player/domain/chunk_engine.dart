@@ -115,17 +115,36 @@ SourceKind classifySource(String url, {required bool isLive}) {
 }
 
 /// Whether the chunk engine should own this source at all.
-/// 3.3.1: HLS no longer goes through the localhost proxy. Device evidence
-/// (Stranger Things S1E1, CineHD HLS, 2026-12-25): gate released with 31s
-/// ahead at 2.1 MB/s, then scenes raced and the timeline jumped
-/// 0:03 -> 0:16 -> 0:03 — segment timestamp/discontinuity chaos that the
-/// rewritten-playlist proxy introduces (byte-range segments served whole,
-/// duplicate segment URIs deduped to one file, EXT-X-MAP/BYTERANGE timing
-/// flattened) and direct libVLC HLS does not. HLS is already segmented and
-/// adaptive; libVLC owns it with headers + network-caching + the buffer
-/// gate on its own buffered-ahead. The chunk engine keeps direct files,
-/// where parallel ranged download is the proven win (3.3.0 Doraemon).
-bool chunkEngineApplies(SourceKind kind) => kind == SourceKind.directFile;
+/// 3.3.2 hybrid: direct files (parallel ranged chunks, proven 3.3.0) AND
+/// HLS VOD (correct segment read-ahead, below). 3.3.1 bypassed HLS after
+/// device racing, but that threw away background preloading entirely —
+/// mid-film buffering is exactly what the viewer then reported. The 3.3.0
+/// HLS proxy raced for two concrete reasons, both fixed in the parser/
+/// rewriter below: byte-range segments were served the whole underlying
+/// file, and duplicate segment URIs collapsed to one cached file. Now
+/// every segment is downloaded as its exact bytes (Range slice when
+/// EXT-X-BYTERANGE/MAP says so), keyed by playlist index, the byte-range
+/// tags are stripped from the rewritten playlist (the slice IS the
+/// segment), and every timing tag — EXTINF, DISCONTINUITY,
+/// PROGRAM-DATE-TIME, TARGETDURATION, MEDIA-SEQUENCE — is preserved
+/// verbatim. Live/DASH/torrent/local still bypass; any HLS parse/proxy
+/// failure falls back to direct libVLC play.
+bool chunkEngineApplies(SourceKind kind) =>
+    kind == SourceKind.directFile || kind == SourceKind.hls;
+
+/// Continuous read-ahead the background loader keeps filled while playing:
+/// next moments are always already on disk before the clock reaches them.
+/// Larger than the start gate — the gate decides when playback may begin,
+/// this decides how much shock absorber exists once it has.
+Duration readAheadTargetFor(DeviceTier tier) => switch (tier) {
+  DeviceTier.low => const Duration(seconds: 60),
+  DeviceTier.standard => const Duration(seconds: 90),
+  DeviceTier.high => const Duration(seconds: 120),
+};
+
+/// HLS segment downloads in parallel. Segments are already CDN-sized;
+/// more than three mostly fights the playhead segment for bandwidth.
+const int kHlsMaxConnections = 3;
 
 // ---------------------------------------------------------------------------
 // Bitrate estimation
@@ -795,4 +814,433 @@ String rewriteHlsPlaylist({
     out.add(localUrlFor(playlistUrl.resolve(trimmed)));
   }
   return out.join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// HLS read-ahead (3.3.2): parse exactly, download exact bytes, rewrite safely
+// ---------------------------------------------------------------------------
+
+/// An EXT-X-BYTERANGE / EXT-X-MAP byte range: [length] bytes at [offset].
+class HlsByteRange {
+  const HlsByteRange({required this.length, required this.offset});
+  final int length;
+  final int offset;
+  int get endExclusive => offset + length;
+  @override
+  bool operator ==(Object other) =>
+      other is HlsByteRange && other.length == length && other.offset == offset;
+  @override
+  int get hashCode => Object.hash(length, offset);
+}
+
+/// One media segment, keyed by playlist [index] — never by URI. Duplicate
+/// URIs (byte-range playlists reuse one file; some CDNs reuse names) are
+/// different segments with different bytes/timing and must not collapse.
+class HlsSegment {
+  const HlsSegment({
+    required this.index,
+    required this.uri,
+    required this.duration,
+    this.byteRange,
+  });
+  final int index;
+  final Uri uri;
+  final Duration duration;
+
+  /// Exact slice to download, when EXT-X-BYTERANGE declared one.
+  final HlsByteRange? byteRange;
+}
+
+/// A non-segment resource the playlist references: decryption key or
+/// EXT-X-MAP initialisation segment. Proxied like segments so headers and
+/// byte ranges are honoured; deduplicated by kind+URI+range (the same key
+/// or init segment really is the same bytes every time it is named).
+class HlsResource {
+  const HlsResource({required this.kind, required this.uri, this.byteRange});
+  final String kind; // 'key' | 'map'
+  final Uri uri;
+  final HlsByteRange? byteRange;
+}
+
+class HlsMediaPlaylist {
+  const HlsMediaPlaylist({
+    required this.segments,
+    required this.resources,
+    required this.isVod,
+  });
+  final List<HlsSegment> segments;
+  final List<HlsResource> resources;
+  final bool isVod;
+  List<Duration> get durations => <Duration>[
+    for (final s in segments) s.duration,
+  ];
+  Duration get totalDuration => durations.fold(Duration.zero, (a, b) => a + b);
+}
+
+Map<String, String> _hlsAttributes(String text) {
+  final out = <String, String>{};
+  final re = RegExp(r'([A-Z0-9-]+)=("[^"]*"|[^,]*)');
+  for (final m in re.allMatches(text)) {
+    var value = m.group(2)!;
+    if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
+      value = value.substring(1, value.length - 1);
+    }
+    out[m.group(1)!] = value;
+  }
+  return out;
+}
+
+HlsByteRange? _parseByteRange(String text, {required int defaultOffset}) {
+  final parts = text.trim().split('@');
+  final length = int.tryParse(parts.first.trim());
+  if (length == null || length <= 0) return null;
+  final offset = parts.length > 1
+      ? int.tryParse(parts[1].trim())
+      : defaultOffset;
+  // defaultOffset -1 is the caller's "omitted, resolve later" sentinel.
+  if (offset == null || offset < -1) return null;
+  return HlsByteRange(length: length, offset: offset);
+}
+
+/// Parses a media playlist into segments + resources, or null when it is
+/// not safely cacheable (no segments, a segment without EXTINF, non-http
+/// segment URI) — the caller then falls back to direct libVLC play.
+HlsMediaPlaylist? parseHlsMediaPlaylist(String content, Uri playlistUrl) {
+  if (!content.contains('#EXTM3U')) return null;
+  final segments = <HlsSegment>[];
+  final resources = <HlsResource>[];
+  int resourceIndex(HlsResource r) {
+    for (var i = 0; i < resources.length; i++) {
+      final e = resources[i];
+      if (e.kind == r.kind && e.uri == r.uri && e.byteRange == r.byteRange) {
+        return i;
+      }
+    }
+    resources.add(r);
+    return resources.length - 1;
+  }
+
+  Duration? pendingDuration;
+  HlsByteRange? pendingRange;
+  var pendingRangeNeedsOffset = false;
+  Uri? previousSegmentUri;
+  var previousRangeEnd = 0;
+  for (final raw in content.split('\n')) {
+    final line = raw.trim();
+    if (line.isEmpty) continue;
+    if (line.startsWith('#EXTINF:')) {
+      final seconds = double.tryParse(line.substring(8).split(',').first);
+      if (seconds == null || seconds <= 0) return null;
+      pendingDuration = Duration(milliseconds: (seconds * 1000).round());
+    } else if (line.startsWith('#EXT-X-BYTERANGE:')) {
+      final text = line.substring('#EXT-X-BYTERANGE:'.length);
+      // Offset may be omitted: it then continues where the previous
+      // segment's range ended (RFC 8216 §4.3.2.2). Resolved against the
+      // segment URI below, since the continuation is per-resource.
+      pendingRange = _parseByteRange(text, defaultOffset: -1);
+      if (pendingRange == null) return null;
+      pendingRangeNeedsOffset = pendingRange.offset < 0;
+    } else if (line.startsWith('#EXT-X-MAP:')) {
+      final attrs = _hlsAttributes(line.substring('#EXT-X-MAP:'.length));
+      final uriText = attrs['URI'];
+      if (uriText == null) return null;
+      final uri = playlistUrl.resolve(uriText);
+      if (!uri.isScheme('http') && !uri.isScheme('https')) return null;
+      HlsByteRange? range;
+      final rangeText = attrs['BYTERANGE'];
+      if (rangeText != null) {
+        range = _parseByteRange(rangeText, defaultOffset: 0);
+        if (range == null) return null;
+      }
+      resourceIndex(HlsResource(kind: 'map', uri: uri, byteRange: range));
+    } else if (line.startsWith('#EXT-X-KEY:')) {
+      final attrs = _hlsAttributes(line.substring('#EXT-X-KEY:'.length));
+      if ((attrs['METHOD'] ?? 'NONE') != 'NONE') {
+        final uriText = attrs['URI'];
+        if (uriText == null) return null;
+        final uri = playlistUrl.resolve(uriText);
+        if (!uri.isScheme('http') && !uri.isScheme('https')) return null;
+        resourceIndex(HlsResource(kind: 'key', uri: uri));
+      }
+    } else if (line.startsWith('#')) {
+      continue; // Timing/discontinuity/etc: preserved by the rewriter.
+    } else {
+      if (pendingDuration == null) return null;
+      final uri = playlistUrl.resolve(line);
+      if (!uri.isScheme('http') && !uri.isScheme('https')) return null;
+      var range = pendingRange;
+      if (range != null && pendingRangeNeedsOffset) {
+        range = HlsByteRange(
+          length: range.length,
+          offset: uri == previousSegmentUri ? previousRangeEnd : 0,
+        );
+      }
+      segments.add(
+        HlsSegment(
+          index: segments.length,
+          uri: uri,
+          duration: pendingDuration,
+          byteRange: range,
+        ),
+      );
+      previousSegmentUri = uri;
+      if (range != null) previousRangeEnd = range.endExclusive;
+      pendingDuration = null;
+      pendingRange = null;
+      pendingRangeNeedsOffset = false;
+    }
+  }
+  if (segments.isEmpty) return null;
+  return HlsMediaPlaylist(
+    segments: segments,
+    resources: resources,
+    isVod: isVodPlaylist(content),
+  );
+}
+
+/// One variant (rendition) from a master playlist.
+class HlsVariant {
+  const HlsVariant({
+    required this.uri,
+    required this.bandwidthBps,
+    this.height,
+  });
+  final Uri uri;
+
+  /// BANDWIDTH (or AVERAGE-BANDWIDTH), bits/second; 0 when undeclared.
+  final int bandwidthBps;
+  final int? height;
+}
+
+class HlsMasterPlaylist {
+  const HlsMasterPlaylist({
+    required this.variants,
+    required this.hasExternalAudio,
+  });
+  final List<HlsVariant> variants;
+
+  /// A separate audio rendition playlist exists. Picking one variant and
+  /// rewriting it would silently drop that audio, so the caller falls
+  /// back to direct libVLC adaptive play instead.
+  final bool hasExternalAudio;
+}
+
+HlsMasterPlaylist? parseHlsMasterPlaylist(String content, Uri playlistUrl) {
+  if (!isMasterPlaylist(content)) return null;
+  final variants = <HlsVariant>[];
+  var externalAudio = false;
+  Map<String, String>? pending;
+  for (final raw in content.split('\n')) {
+    final line = raw.trim();
+    if (line.startsWith('#EXT-X-MEDIA:')) {
+      final attrs = _hlsAttributes(line.substring('#EXT-X-MEDIA:'.length));
+      if (attrs['TYPE'] == 'AUDIO' && attrs['URI'] != null) {
+        externalAudio = true;
+      }
+    } else if (line.startsWith('#EXT-X-STREAM-INF:')) {
+      pending = _hlsAttributes(line.substring('#EXT-X-STREAM-INF:'.length));
+    } else if (line.isNotEmpty && !line.startsWith('#') && pending != null) {
+      final uri = playlistUrl.resolve(line);
+      if (uri.isScheme('http') || uri.isScheme('https')) {
+        final bandwidth =
+            int.tryParse(pending['BANDWIDTH'] ?? '') ??
+            int.tryParse(pending['AVERAGE-BANDWIDTH'] ?? '') ??
+            0;
+        int? height;
+        final resolution = pending['RESOLUTION'];
+        if (resolution != null) {
+          final parts = resolution.toLowerCase().split('x');
+          if (parts.length == 2) height = int.tryParse(parts[1].trim());
+        }
+        variants.add(
+          HlsVariant(uri: uri, bandwidthBps: bandwidth, height: height),
+        );
+      }
+      pending = null;
+    }
+  }
+  if (variants.isEmpty) return null;
+  return HlsMasterPlaylist(variants: variants, hasExternalAudio: externalAudio);
+}
+
+/// Picks the variant the read-ahead loader will own.
+///
+/// With measured throughput: the highest rung at or under 75% of it, so
+/// downloading runs faster than playback and the ahead-window actually
+/// fills (a rung at 100% of throughput never builds buffer; the first
+/// dip stalls). Above every rung, the top rung; below every rung, the
+/// lowest — buffering cannot save it, source intelligence judges it.
+/// Without a measurement: the highest rung at or under the label's
+/// height, else the median rung — a conservative start that plays
+/// smoothly beats a maximal one that races and stalls.
+HlsVariant selectHlsVariant(
+  List<HlsVariant> variants, {
+  double? throughputBps,
+  int? maxHeight,
+  int? labelHeight,
+}) {
+  var pool = variants;
+  if (maxHeight != null && maxHeight > 0) {
+    final capped = pool
+        .where((v) => v.height == null || v.height! <= maxHeight)
+        .toList();
+    if (capped.isNotEmpty) pool = capped;
+  }
+  final sorted = List<HlsVariant>.of(pool)
+    ..sort((a, b) => a.bandwidthBps.compareTo(b.bandwidthBps));
+  if (throughputBps != null && throughputBps > 0) {
+    final budget = throughputBps * 0.75;
+    HlsVariant? best;
+    for (final v in sorted) {
+      if (v.bandwidthBps > 0 && v.bandwidthBps <= budget) best = v;
+    }
+    return best ?? sorted.first;
+  }
+  if (labelHeight != null) {
+    HlsVariant? best;
+    for (final v in sorted) {
+      if (v.height != null && v.height! <= labelHeight) best = v;
+    }
+    if (best != null) return best;
+  }
+  return sorted[sorted.length ~/ 2];
+}
+
+/// Rewrites a parsed media playlist to localhost segment/resource URLs.
+///
+/// Only three things change: segment lines become per-index local URLs,
+/// KEY/MAP URIs become local resource URLs, and byte-range declarations
+/// are removed (EXT-X-BYTERANGE lines dropped, MAP BYTERANGE attribute
+/// stripped) because the cached file already IS that exact slice —
+/// leaving the tag would make libVLC slice the slice and destroy timing,
+/// the 3.3.0 racing bug. Every other line — EXTINF, DISCONTINUITY,
+/// PROGRAM-DATE-TIME, TARGETDURATION, MEDIA-SEQUENCE, KEY IV, ENDLIST —
+/// is preserved verbatim.
+String rewriteHlsMediaPlaylist({
+  required String content,
+  required Uri playlistUrl,
+  required HlsMediaPlaylist parsed,
+  required String Function(int segmentIndex) localSegmentUrl,
+  required String Function(int resourceIndex) localResourceUrl,
+}) {
+  int resourceIndexFor(String kind, Uri uri, HlsByteRange? range) {
+    for (var i = 0; i < parsed.resources.length; i++) {
+      final r = parsed.resources[i];
+      if (r.kind == kind && r.uri == uri && r.byteRange == range) return i;
+    }
+    return -1;
+  }
+
+  final out = <String>[];
+  var segment = 0;
+  for (final raw in content.split('\n')) {
+    final line = raw.trim();
+    if (line.startsWith('#EXT-X-BYTERANGE:')) {
+      continue; // Slice already applied at download; see doc above.
+    }
+    if (line.startsWith('#EXT-X-MAP:')) {
+      final attrs = _hlsAttributes(line.substring('#EXT-X-MAP:'.length));
+      final uri = playlistUrl.resolve(attrs['URI'] ?? '');
+      final range = attrs['BYTERANGE'] == null
+          ? null
+          : _parseByteRange(attrs['BYTERANGE']!, defaultOffset: 0);
+      final index = resourceIndexFor('map', uri, range);
+      if (index < 0) {
+        out.add(raw);
+        continue;
+      }
+      var rewritten = line.replaceAllMapped(
+        RegExp(r'URI="[^"]*"'),
+        (_) => 'URI="${localResourceUrl(index)}"',
+      );
+      rewritten = rewritten.replaceAll(RegExp(r',?BYTERANGE="[^"]*"'), '');
+      out.add(rewritten);
+      continue;
+    }
+    if (line.startsWith('#EXT-X-KEY:')) {
+      final attrs = _hlsAttributes(line.substring('#EXT-X-KEY:'.length));
+      if ((attrs['METHOD'] ?? 'NONE') == 'NONE' || attrs['URI'] == null) {
+        out.add(raw);
+        continue;
+      }
+      final uri = playlistUrl.resolve(attrs['URI']!);
+      final index = resourceIndexFor('key', uri, null);
+      if (index < 0) {
+        out.add(raw);
+        continue;
+      }
+      out.add(
+        line.replaceAllMapped(
+          RegExp(r'URI="[^"]*"'),
+          (_) => 'URI="${localResourceUrl(index)}"',
+        ),
+      );
+      continue;
+    }
+    if (line.isEmpty || line.startsWith('#')) {
+      out.add(raw);
+      continue;
+    }
+    out.add(localSegmentUrl(segment));
+    segment++;
+  }
+  return out.join('\n');
+}
+
+/// Playable time ahead of [position]: contiguous downloaded segments from
+/// the playhead segment, minus the part of it already played. A hole at
+/// the playhead is zero however much sits beyond it.
+Duration hlsAheadDuration({
+  required List<Duration> durations,
+  required Duration position,
+  required Set<int> have,
+}) {
+  if (durations.isEmpty) return Duration.zero;
+  final playhead = hlsSegmentIndexAt(durations, position);
+  var start = Duration.zero;
+  for (var i = 0; i < playhead; i++) {
+    start += durations[i];
+  }
+  var end = start;
+  for (var i = playhead; i < durations.length; i++) {
+    if (!have.contains(i)) break;
+    end += durations[i];
+  }
+  final ahead = end - position;
+  return ahead < Duration.zero ? Duration.zero : ahead;
+}
+
+/// Next segment to prefetch, in-order from the playhead, or null when the
+/// read-ahead window is full / the cache cap is reached.
+///
+/// Projected ahead counts downloaded + in-flight contiguous segments:
+/// workers fill the window to [targetAhead] and then idle, refilling as
+/// the playhead advances — continuous background loading of the next
+/// moments, bounded so a long film does not download itself whole onto
+/// a stick. The playhead segment itself is always fetched (seek landing),
+/// cap or not.
+int? nextHlsPrefetchSegment({
+  required List<Duration> durations,
+  required int playheadSegment,
+  required Set<int> have,
+  required Set<int> inFlight,
+  required Duration targetAhead,
+  required int cachedBytes,
+  required int capBytes,
+}) {
+  if (durations.isEmpty) return null;
+  final playhead = playheadSegment.clamp(0, durations.length - 1);
+  if (!have.contains(playhead) && !inFlight.contains(playhead)) {
+    return playhead;
+  }
+  var projected = Duration.zero;
+  for (var i = playhead; i < durations.length; i++) {
+    if (!have.contains(i) && !inFlight.contains(i)) {
+      if (projected >= targetAhead) return null;
+      if (cachedBytes >= capBytes) return null;
+      return i;
+    }
+    projected += durations[i];
+  }
+  return null;
 }

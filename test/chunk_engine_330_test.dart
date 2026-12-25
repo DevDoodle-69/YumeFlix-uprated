@@ -526,35 +526,19 @@ void main() {
       await session.dispose();
     });
 
-    test('HLS bypasses chunk cache, libVLC direct (3.3.1)', () async {
-      origin = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      origin.listen((request) async {
-        request.response.add(utf8.encode('#EXTM3U\n#EXT-X-ENDLIST\n'));
-        await request.response.close();
-      });
-      final session = await ChunkCacheSession.start(
-        upstream: Uri.parse('http://127.0.0.1:${origin.port}/v/index.m3u8'),
-        headers: const {},
-        kind: SourceKind.hls,
-        tier: DeviceTier.standard,
-        label: '1080p',
-        cacheRoot: tempRoot,
-      );
-      expect(session, isNull);
-    });
-
-    test('master playlist refuses cache (VLC adaptive owns it)', () async {
+    test('live HLS refuses cache, libVLC direct', () async {
       origin = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       origin.listen((request) async {
         request.response.add(
           utf8.encode(
-            '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000\n720/index.m3u8\n',
+            '#EXTM3U\n#EXT-X-TARGETDURATION:6\n'
+            '#EXTINF:6.0,\nseg0.ts\n',
           ),
         );
         await request.response.close();
       });
       final session = await ChunkCacheSession.start(
-        upstream: Uri.parse('http://127.0.0.1:${origin.port}/master.m3u8'),
+        upstream: Uri.parse('http://127.0.0.1:${origin.port}/v/index.m3u8'),
         headers: const {},
         kind: SourceKind.hls,
         tier: DeviceTier.standard,
