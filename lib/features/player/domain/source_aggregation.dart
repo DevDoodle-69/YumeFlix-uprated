@@ -29,7 +29,7 @@ const int kAggregateConcurrency = 4;
 const int kAggregateMaxProviders = 12;
 
 /// One provider's whole search->details->streams chain ceiling.
-const Duration kAggregateProviderTimeout = Duration(seconds: 12);
+const Duration kAggregateProviderTimeout = Duration(seconds: 8);
 
 /// How long aggregation may hold resolution after the primary provider has
 /// answered. Sources arriving later still land in the session cache for the

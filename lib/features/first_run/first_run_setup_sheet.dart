@@ -28,13 +28,13 @@ class FirstRunSetupSheet extends ConsumerWidget {
   /// through the blur and collided with the popup's own text on the
   /// Undroid pass. Near-opaque now — the blur + hairline border still
   /// read as glass, but nothing behind it is legible. No glow.
-  static const double surfaceAlphaDark = 0.92;
-  static const double surfaceAlphaLight = 0.94;
+  static const double surfaceAlphaDark = 1.0;
+  static const double surfaceAlphaLight = 1.0;
 
   /// Fake-glass (no blur) fill: a touch more opaque again, since there
   /// is no blur to soften what is behind it.
-  static const double fakeSurfaceAlphaDark = 0.97;
-  static const double fakeSurfaceAlphaLight = 0.98;
+  static const double fakeSurfaceAlphaDark = 1.0;
+  static const double fakeSurfaceAlphaLight = 1.0;
 
   /// Dim behind the popup (overlay + dialog barrier). Was 55% black;
   /// 70% so the home screen recedes instead of competing.
@@ -393,28 +393,23 @@ class _FirstRunSetupSheetBodyState extends State<_FirstRunSetupSheetBody> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          !showCounts || state.totalCount == 0
-                              ? preparingLine
-                              : '${state.readyCount} of ${state.totalCount} '
-                                    'plugins ready'
-                                    '${state.hasFailures ? ' · ${state.failedCount} failed' : ''}',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                      if (showCounts && !indeterminate)
-                        Text(
-                          '${state.progressPercent}%',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                    ],
+                  // One single line for count + percent (3.3.3): two
+                  // separate Texts in a Row garbled/overlapped on device
+                  // at large text scale. Tabular figures stop jitter.
+                  Text(
+                    !showCounts || state.totalCount == 0
+                        ? preparingLine
+                        : '${state.readyCount} of ${state.totalCount} '
+                              'plugins ready'
+                              '${state.hasFailures ? ' · ${state.failedCount} failed' : ''}'
+                              '${indeterminate ? '' : ' · ${state.progressPercent}%'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ],
               ),

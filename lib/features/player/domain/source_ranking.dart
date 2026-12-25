@@ -222,7 +222,7 @@ final ProbeCache sharedProbeCache = ProbeCache();
 /// of spinner. Two alternates after the first choice, then the error state
 /// with the source list, where the viewer can pick deliberately. Reset by
 /// healthy playback, so a network drop an hour in gets a fresh budget.
-const int kMaxAutomaticFailovers = 2;
+const int kMaxAutomaticFailovers = 3;
 
 /// Counts automatic next-source failovers for one incident.
 class FailoverBudget {

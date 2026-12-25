@@ -48,6 +48,16 @@ class _SearchResultSectionState extends ConsumerState<SearchResultSection> {
   @override
   Widget build(BuildContext context) {
     if (widget.results.isEmpty) return const SizedBox.shrink();
+    // Dedupe duplicate cards from a provider (3.3.3 ghost-card fix):
+    // same URL, or same title+year with no URL, renders once.
+    final seenKeys = <String>{};
+    final results = <MultimediaItem>[
+      for (final r in widget.results)
+        if (seenKeys.add(
+          r.url.isNotEmpty ? r.url : '${r.title.toLowerCase()}|${r.year}',
+        ))
+          r,
+    ];
 
     final isLarge = context.isTabletOrLarger;
     // Matching MediaHorizontalList/ContinueWatchingSection dimensions
@@ -118,11 +128,11 @@ class _SearchResultSectionState extends ConsumerState<SearchResultSection> {
                   controller: _scrollController,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   scrollDirection: Axis.horizontal,
-                  itemCount: widget.results.length,
+                  itemCount: results.length,
                   itemExtent: cardWidth + spacing,
-                  clipBehavior: Clip.none,
+                  clipBehavior: Clip.hardEdge,
                   itemBuilder: (context, rIndex) {
-                    final item = widget.results[rIndex];
+                    final item = results[rIndex];
                     final uniqueTag =
                         'search_${widget.providerId}_${item.url}_$rIndex';
 
@@ -130,6 +140,8 @@ class _SearchResultSectionState extends ConsumerState<SearchResultSection> {
                       padding: EdgeInsets.only(right: spacing),
                       child: BouncyEntryAnimation(
                         delay: Duration(milliseconds: rIndex * 50),
+                        animateScale: false,
+                        slideOffset: 12.0,
                         child: MultimediaCard(
                           key: ValueKey(item.url),
                           imageUrl: AppImageFallbacks.poster(

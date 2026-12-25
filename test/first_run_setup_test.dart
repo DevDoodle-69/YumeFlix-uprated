@@ -573,7 +573,7 @@ void main() {
 
       expect(find.text('Alpha'), findsOneWidget);
       expect(find.text('Beta'), findsOneWidget);
-      expect(find.text('100%'), findsOneWidget);
+      expect(find.textContaining('100%'), findsOneWidget);
       expect(find.text('Retry'), findsOneWidget);
       expect(find.text('Continue'), findsOneWidget);
       expect(find.text("Don't show again"), findsOneWidget);

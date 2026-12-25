@@ -2078,7 +2078,13 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       failed: _failedRows,
       except: index,
     );
-    if (_revertTo == null && target == null) return;
+    // Skip dead fast (3.3.3): probe says unreachable and untried
+    // alternatives exist — move on now instead of sitting out the
+    // first-frame deadline on Source n of m.
+    final hasUntried = resolved.streams.asMap().keys.any(
+      (i) => i != index && !_tried.contains(i),
+    );
+    if (_revertTo == null && target == null && !hasUntried) return;
     _failAttempt(
       _l10n?.playerReasonNoAnswer ?? 'no answer from the link',
       allowSameSourceRetry: false,
@@ -4065,7 +4071,9 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     if (_leaveGuard.isLeaving) return;
     if (_locked.value && _lockedBack()) return;
     if (_dismissOverlay()) return;
-    if (!fromChrome && _hideChromeForBack()) return;
+    // Startup (no picture yet): Back/cancel always leaves on first
+    // press (3.3.3) — never swallowed hiding chrome over a spinner.
+    if (!fromChrome && _sawFrames && _hideChromeForBack()) return;
     if (!_leaveGuard.tryLeave()) return;
     unawaited(_leave());
   }

@@ -43,9 +43,9 @@ class FakeProvider extends NovaFlixProvider {
 
 void main() {
   group('3.1.0 stall ladder is faster', () {
-    test('nudge at 6s, recover at 12s', () {
+    test('nudge at 6s, recover at 10s (3.3.3)', () {
       expect(kStallNudgeAfter, const Duration(seconds: 6));
-      expect(kStallRecoverAfter, const Duration(seconds: 12));
+      expect(kStallRecoverAfter, const Duration(seconds: 10));
       expect(
         stallActionFor(
           stalledFor: const Duration(seconds: 6),
@@ -56,7 +56,7 @@ void main() {
       );
       expect(
         stallActionFor(
-          stalledFor: const Duration(seconds: 12),
+          stalledFor: const Duration(seconds: 10),
           hadFrames: true,
           lastAction: StallAction.nudge,
         ),

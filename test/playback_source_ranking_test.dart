@@ -154,8 +154,9 @@ void main() {
   });
 
   group('FailoverBudget', () {
-    test('allows two automatic failovers, then refuses', () {
+    test('allows three automatic failovers, then refuses', () {
       final budget = FailoverBudget();
+      expect(budget.recordFailover(), isTrue);
       expect(budget.recordFailover(), isTrue);
       expect(budget.recordFailover(), isTrue);
       expect(budget.canFailOver, isFalse);
@@ -195,7 +196,7 @@ void main() {
     test('shorter when an alternate is waiting', () {
       expect(
         firstFrameDeadlineFor(isTorrent: false, hasAlternatives: true),
-        const Duration(seconds: 15),
+        const Duration(seconds: 8),
       );
       expect(
         firstFrameDeadlineFor(isTorrent: false, hasAlternatives: false),

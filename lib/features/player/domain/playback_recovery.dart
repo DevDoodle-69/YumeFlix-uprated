@@ -61,7 +61,7 @@ Duration reopenBackoffFor(int consecutiveRecoveries) {
 const Duration kStallNudgeAfter = Duration(seconds: 6);
 
 /// How long any source may make no progress at all before it is abandoned.
-const Duration kStallRecoverAfter = Duration(seconds: 12);
+const Duration kStallRecoverAfter = Duration(seconds: 10);
 
 /// How long a source may take, from the moment it starts opening, to show its
 /// first picture before it is given up on.
@@ -70,7 +70,7 @@ const Duration kStallRecoverAfter = Duration(seconds: 12);
 /// watchdog stands down while the engine reports paused, stopped or ended, and
 /// before the screen reaches its playing stage, and a source stuck in any of
 /// those said "Opening…" for minutes.
-const Duration kFirstFrameDeadline = Duration(seconds: 30);
+const Duration kFirstFrameDeadline = Duration(seconds: 15);
 
 /// A torrent's first frame waits on pieces arriving, not on a socket, and on a
 /// cold magnet that is measured in minutes. The ordinary deadline would
@@ -92,7 +92,7 @@ Duration firstFrameDeadlineFor({
   required bool hasAlternatives,
 }) {
   if (isTorrent) return kTorrentStallRecoverAfter;
-  return hasAlternatives ? const Duration(seconds: 15) : kFirstFrameDeadline;
+  return hasAlternatives ? const Duration(seconds: 8) : kFirstFrameDeadline;
 }
 
 /// Whether a stall of [stalledFor] warrants doing something about it yet.

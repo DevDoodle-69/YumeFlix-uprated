@@ -234,6 +234,39 @@ String describeStreamFailure(
 /// answers, because the probes run as a parallel race.
 enum ProbeOutcome { trying, healthy, unhealthy }
 
+/// Primary plugin link-fetch deadline (3.3.3).
+const Duration kPrimaryLinksTimeout = Duration(seconds: 8);
+
+/// Grace for aggregated extras after primary links arrive (3.3.3).
+const Duration kAggregatePostPrimaryGrace = Duration(milliseconds: 900);
+
+/// Session cache of primary plugin links (3.3.3): reopening the same
+/// title/episode within minutes skips the plugin round trip entirely.
+/// Signed URLs age out, so TTL is short.
+class PrimaryStreamCache {
+  PrimaryStreamCache({this.ttl = const Duration(minutes: 5)});
+  final Duration ttl;
+  final Map<String, ({DateTime at, List<StreamResult> streams})> _e = {};
+  List<StreamResult>? get(String key, {required DateTime now}) {
+    final e = _e[key];
+    if (e == null) return null;
+    if (now.difference(e.at) > ttl) {
+      _e.remove(key);
+      return null;
+    }
+    return e.streams;
+  }
+
+  void put(String key, List<StreamResult> streams, {required DateTime now}) {
+    if (_e.length >= 24) _e.remove(_e.keys.first);
+    _e[key] = (at: now, streams: streams);
+  }
+
+  void clear() => _e.clear();
+}
+
+final PrimaryStreamCache _primaryStreamCache = PrimaryStreamCache();
+
 /// Resolves [videoUrl] for [item] into playable streams.
 ///
 /// [preloadedStreams] short-circuits the plugin call, for callers that have
@@ -272,7 +305,7 @@ Future<ResolvedPlayback> resolvePlayback({
   Episode? episode,
   List<StreamResult>? preloadedStreams,
   List<StreamResult>? preResolvedStreams,
-  int probeCandidates = 3,
+  int probeCandidates = 5,
   Duration probeBudget = kProbeBudget,
   bool Function()? isCancelled,
   void Function(List<StreamResult> streams)? onCandidates,
@@ -326,13 +359,28 @@ Future<ResolvedPlayback> resolvePlayback({
         );
 
   List<StreamResult> raw;
+  final cacheKey = provider == null
+      ? null
+      : '${provider.packageName}|$videoUrl';
+  final cachedPrimary = cacheKey == null
+      ? null
+      : _primaryStreamCache.get(cacheKey, now: DateTime.now());
   if (handPicked) {
     raw = preloaded;
   } else if (preResolved.isNotEmpty) {
     raw = preResolved;
+  } else if (cachedPrimary != null && cachedPrimary.isNotEmpty) {
+    raw = cachedPrimary;
   } else {
     try {
-      raw = await provider!.loadStreams(videoUrl);
+      // Deadline (3.3.3): a plugin taking 16s to return links held the
+      // whole startup hostage. 8s, then aggregated sources / failover.
+      raw = await provider!.loadStreams(videoUrl).timeout(
+        kPrimaryLinksTimeout,
+      );
+      if (cacheKey != null && raw.isNotEmpty) {
+        _primaryStreamCache.put(cacheKey, List.of(raw), now: DateTime.now());
+      }
     } catch (e) {
       // Primary failed: aggregated sources may still save playback.
       final extra = await aggregateFuture;
@@ -345,7 +393,19 @@ Future<ResolvedPlayback> resolvePlayback({
       raw = extra;
     }
   }
-  if (!handPicked) {
+  if (!handPicked && raw.isNotEmpty) {
+    // First playable early (3.3.3): primary links are in hand, so only
+    // a short grace for aggregated extras — never the full aggregate
+    // wait. Late extras still land in the aggregate session cache.
+    final extra = await Future.any([
+      aggregateFuture,
+      Future<List<StreamResult>>.delayed(
+        kAggregatePostPrimaryGrace,
+        () => const <StreamResult>[],
+      ),
+    ]);
+    if (extra.isNotEmpty) raw = mergeSources(raw, extra);
+  } else if (!handPicked) {
     final extra = await aggregateFuture;
     if (extra.isNotEmpty) raw = mergeSources(raw, extra);
   }
@@ -517,7 +577,7 @@ int _savedStreamIndex(
 /// candidates fit inside the budget, and anything still unanswered after
 /// that is a host playback should not wait on. Fresh samples from the
 /// pre-warm usually settle the race with no network at all.
-const Duration kProbeBudget = Duration(seconds: 6);
+const Duration kProbeBudget = Duration(seconds: 4);
 
 /// How long one probe waits for its ranged request to answer.
 ///
@@ -525,7 +585,7 @@ const Duration kProbeBudget = Duration(seconds: 6);
 /// a dead host costs less than the first-frame deadline it is protecting
 /// the viewer from. The pre-warm probes with a shorter timeout still,
 /// because nobody is waiting on those.
-const Duration kProbeTimeout = Duration(milliseconds: 2500);
+const Duration kProbeTimeout = Duration(milliseconds: 2000);
 
 /// Checks candidates in priority order, [limit] at a time, and resolves to
 /// the best healthy one by ranked score (see source_ranking.dart): quality
