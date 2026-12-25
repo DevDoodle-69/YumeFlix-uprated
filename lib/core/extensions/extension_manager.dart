@@ -848,6 +848,7 @@ class ActiveProvider extends _$ActiveProvider {
     await storage.setActiveProviderId(
       provider?.packageName,
       isAutomatic: automatic,
+      name: provider?.name,
     );
   }
 }

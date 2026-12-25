@@ -10,16 +10,24 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.VideoSize
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.database.StandaloneDatabaseProvider
+import java.io.File
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.ui.SubtitleView
 
@@ -38,7 +46,7 @@ import androidx.media3.ui.SubtitleView
  *
  * Buffering UX (the user's spec): load a few seconds, start, then
  * keep downloading the next moments silently in the background.
- * DefaultLoadControl with a 50 s floor / 180 s ceiling, time
+ * DefaultLoadControl with a 30 s floor / 120 s ceiling, time
  * prioritised over bytes: on a good network the ahead-window fills
  * to minutes; on a poor one the adaptive track selector drops to a
  * sustainable variant instead of stalling, and the window refills
@@ -85,6 +93,7 @@ internal class ExoHlsEngine(
     // a small step backwards. The seek bar must never jump back on
     // its own — that was half the reported bug. Real seeks reset it.
     private var lastReportedPosition = 0L
+    private var lastKnownPositionMs = 0L
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -112,6 +121,13 @@ internal class ExoHlsEngine(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            // Genuine failure/EOF-before-duration: remember the exact
+            // resume point, then clear the item cleanly so Dart's
+            // fallback source opens on a fresh player state.
+            lastKnownPositionMs = player?.currentPosition?.coerceAtLeast(0L)
+                ?: lastKnownPositionMs
+            player?.stop()
+            player?.clearMediaItems()
             onError(error.message ?: "ExoPlayer playback error")
             onSnapshot()
         }
@@ -147,34 +163,38 @@ internal class ExoHlsEngine(
 
     private fun ensurePlayer(): ExoPlayer {
         player?.let { return it }
-        val selector = DefaultTrackSelector(context).apply {
+        // AdaptiveTrackSelection + DefaultBandwidthMeter (below):
+        // resolution follows live measured bandwidth, stepping down
+        // smoothly on slow links instead of stalling. (3.4.1: the
+        // setViewportSizeToPhysicalDisplaySize(context, ...) call was
+        // the CI Kotlin error at this line — removed; max-height cap
+        // below is the ceiling that matters.)
+        val selector = DefaultTrackSelector(context, AdaptiveTrackSelection.Factory()).apply {
             setParameters(
                 buildUponParameters()
-                    // Adaptive by measured bandwidth (DefaultBandwidthMeter
-                    // below): good network climbs to the top rung, poor
-                    // network settles on a sustainable one instead of
-                    // buffering. The height ceiling is the device's.
                     .setMaxVideoSize(Int.MAX_VALUE, if (maxHeight > 0) maxHeight else Int.MAX_VALUE)
-                    .setViewportSizeToPhysicalDisplaySize(context, true)
                     .build(),
             )
         }
         trackSelector = selector
         val loadControl = DefaultLoadControl.Builder()
-            // min 50 s / max 180 s ahead, start after 2.5 s, resume
-            // after 5 s of rebuffer. Time over bytes: the window is
-            // measured in moments of film, exactly what the viewer
-            // feels, and the byte cap keeps a 4K rung on a stick from
-            // eating the heap.
-            .setBufferDurationsMs(50_000, 180_000, 2_500, 5_000)
+            // User spec 3.4.1: 30 s floor / 120 s ceiling downloaded
+            // ahead in the background, start after 4 s, resume after
+            // 8 s of rebuffer, time prioritised over bytes so audio
+            // and video stay locked together.
+            .setBufferDurationsMs(30_000, 120_000, 4_000, 8_000)
             .setPrioritizeTimeOverSizeThresholds(true)
-            .setTargetBufferBytes(192 * 1024 * 1024)
             .build()
         val exo = ExoPlayer.Builder(context)
             .setTrackSelector(selector)
             .setLoadControl(loadControl)
-            .setBandwidthMeter(DefaultBandwidthMeter.Builder(context).build())
+            .setBandwidthMeter(
+                DefaultBandwidthMeter.Builder(context)
+                    .setResetOnNetworkTypeChange(true)
+                    .build(),
+            )
             .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         exo.addListener(listener)
         exo.setVideoFrameMetadataListener { _, _, _, _ ->
@@ -186,7 +206,7 @@ internal class ExoHlsEngine(
         }
         // Speed is the viewer's, never the engine's: no catch-up
         // racing exists in this stack, and 1.0 is pinned at open.
-        exo.setPlaybackSpeed(1.0f)
+        exo.playbackParameters = PlaybackParameters(1.0f)
         player = exo
         return exo
     }
@@ -236,6 +256,19 @@ internal class ExoHlsEngine(
                     .build(),
             )
         }
+        // No repeated prepare(): re-opening the same stream at the
+        // same position (rebuilds, progress timers) is a no-op.
+        // seekTo() is called only from explicit user scrub / resume.
+        if (currentUri == uri && currentHeaders == headers &&
+            (exo.playbackState == Player.STATE_READY ||
+                exo.playbackState == Player.STATE_BUFFERING) &&
+            kotlin.math.abs(exo.currentPosition - startPositionMs) < 1_000L
+        ) {
+            exo.playWhenReady = autoPlay
+            isActive = true
+            onSnapshot()
+            return
+        }
         currentUri = uri
         currentHeaders = headers
         externalSubtitles.clear()
@@ -244,7 +277,9 @@ internal class ExoHlsEngine(
         lastReportedPosition = startPositionMs.coerceAtLeast(0L)
         if (surfaceView != null) exo.setVideoSurfaceView(surfaceView)
         if (surface != null) exo.setVideoSurface(surface)
-        exo.setPlaybackSpeed(1.0f)
+        // Speed locked 1.0 on every open/source switch; only the
+        // viewer's explicit speed-menu choice (setSpeed) changes it.
+        exo.playbackParameters = PlaybackParameters(1.0f)
         exo.setMediaSource(buildSource(uri, headers, emptyList()), startPositionMs.coerceAtLeast(0L))
         exo.prepare()
         exo.playWhenReady = autoPlay
@@ -266,7 +301,7 @@ internal class ExoHlsEngine(
         val httpFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(30_000)
+            .setReadTimeoutMs(20_000)
             .apply {
                 if (!userAgent.isNullOrBlank()) setUserAgent(userAgent)
                 if (headers.isNotEmpty()) setDefaultRequestProperties(headers)
@@ -283,16 +318,28 @@ internal class ExoHlsEngine(
             )
         }
         val item = itemBuilder.build()
+        // CacheDataSource + persistent SimpleCache (768 MB LRU):
+        // segments already loaded play instantly on seek-back /
+        // episode re-open; cache errors fall through to network.
+        val cacheFactory = CacheDataSource.Factory()
+            .setCache(sharedCache(context))
+            .setUpstreamDataSourceFactory(httpFactory)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         val lower = uri.lowercase()
         return if (lower.contains(".m3u8") || lower.contains(".m3u")) {
-            HlsMediaSource.Factory(httpFactory)
+            HlsMediaSource.Factory(cacheFactory)
                 // Chunkless preparation: start on the variant playlist
                 // without waiting for segment discovery — first frame
                 // sooner, background fill does the rest.
                 .setAllowChunklessPreparation(true)
+                // Transient segment drops retry in-engine (6) instead
+                // of erroring / jumping to the end of the episode.
+                .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
                 .createMediaSource(item)
         } else {
-            ProgressiveMediaSource.Factory(httpFactory).createMediaSource(item)
+            ProgressiveMediaSource.Factory(cacheFactory)
+                .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
+                .createMediaSource(item)
         }
     }
 
@@ -428,7 +475,12 @@ internal class ExoHlsEngine(
 
     val positionMs: Long
         get() {
-            val raw = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            val exo = player
+            if (exo == null || exo.playbackState == Player.STATE_IDLE) {
+                return lastKnownPositionMs
+            }
+            val raw = exo.currentPosition.coerceAtLeast(0L)
+            lastKnownPositionMs = raw
             // Small backwards steps are discontinuity re-anchors, not
             // seeks: hold the reported position until playback passes
             // it again. A real seek resets lastReportedPosition.
@@ -523,8 +575,12 @@ internal class ExoHlsEngine(
     fun deactivate() {
         isActive = false
         mainHandler.removeCallbacks(ticker)
+        lastKnownPositionMs = player?.currentPosition?.coerceAtLeast(0L)
+            ?: lastKnownPositionMs
         player?.pause()
         player?.stop()
+        player?.clearMediaItems()
+        currentUri = null
         player?.clearVideoSurface()
         subtitleView?.setCues(emptyList())
     }
@@ -538,5 +594,18 @@ internal class ExoHlsEngine(
 
     private companion object {
         const val TICK_MS = 500L
+        const val CACHE_BYTES = 768L * 1024 * 1024
+
+        @Volatile private var cache: SimpleCache? = null
+
+        /** One process-wide cache; SimpleCache locks its directory. */
+        fun sharedCache(context: Context): SimpleCache =
+            cache ?: synchronized(this) {
+                cache ?: SimpleCache(
+                    File(context.cacheDir, "exo_hls_cache"),
+                    LeastRecentlyUsedCacheEvictor(CACHE_BYTES),
+                    StandaloneDatabaseProvider(context),
+                ).also { cache = it }
+            }
     }
 }

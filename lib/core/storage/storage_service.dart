@@ -355,9 +355,20 @@ class StorageService {
   Future<void> setActiveProviderId(
     String? id, {
     bool isAutomatic = false,
+    String? name,
   }) async {
     await _settingsBox.put('active_provider_id', id ?? '__NONE__');
     await _settingsBox.put('active_provider_is_auto', isAutomatic);
+    // 3.4.1: cache the display name so cold launch paints the last
+    // selected provider (e.g. All-in-one) instead of flashing None
+    // while plugins resolve.
+    await _settingsBox.put('active_provider_name', id == null ? null : name);
+  }
+
+  String? get cachedActiveProviderName {
+    if (!_ready || getActiveProviderId() == null) return null;
+    final name = _settingsBox.get('active_provider_name') as String?;
+    return (name == null || name.isEmpty) ? null : name;
   }
 
   bool get activeProviderSelectionIsAutomatic =>

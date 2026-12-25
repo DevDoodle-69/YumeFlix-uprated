@@ -18,7 +18,7 @@ class ChromeVisibilityController extends ValueNotifier<bool> {
   /// the bars stay up through resolution and buffering.
   ChromeVisibilityController({
     required bool Function() isPlaying,
-    this.hideAfter = const Duration(seconds: 3),
+    this.hideAfter = const Duration(milliseconds: 3500),
   }) : _isPlaying = isPlaying,
        super(true) {
     _restart();

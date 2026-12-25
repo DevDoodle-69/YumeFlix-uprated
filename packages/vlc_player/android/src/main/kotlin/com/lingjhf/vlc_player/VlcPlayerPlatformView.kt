@@ -136,7 +136,8 @@ internal class VlcPlayerPlatformView(
         }
     }
 
-    private val audioFocusListener = object : VlcAudioFocusManager.Listener {
+    private val audioFocusListener: VlcAudioFocusManager.Listener =
+        object : VlcAudioFocusManager.Listener {
         override fun onAudioFocusPause(transient: Boolean) {
             interruptPlayback(
                 if (transient) INTERRUPTION_FOCUS_LOST_TRANSIENT else INTERRUPTION_FOCUS_LOST,
@@ -144,7 +145,7 @@ internal class VlcPlayerPlatformView(
         }
 
         override fun onAudioFocusDuck() {
-            if (disposed || !(if (exoActive) exo.isPlaying else mediaPlayer.isPlaying)) {
+            if (disposed || !(if (exoActive) exo.isPlaying else mediaPlayer.isPlaying())) {
                 return
             }
             // Ducking beats pausing for a navigation prompt: the film keeps
@@ -174,7 +175,8 @@ internal class VlcPlayerPlatformView(
             interruptPlayback(INTERRUPTION_BECAME_NOISY)
         }
     }
-    private val audioFocus = VlcAudioFocusManager(context, audioFocusListener)
+    private val audioFocus: VlcAudioFocusManager =
+        VlcAudioFocusManager(context, audioFocusListener)
 
     // YumeFlix 3.4.0: HLS plays on native Media3 ExoPlayer (see
     // ExoHlsEngine); everything else stays on libVLC. One platform
@@ -182,7 +184,7 @@ internal class VlcPlayerPlatformView(
     private var exoActive = false
     private var exoSurfaceView: SurfaceView? = null
     private var exoSubtitleView: androidx.media3.ui.SubtitleView? = null
-    private val exo = ExoHlsEngine(
+    private val exo: ExoHlsEngine = ExoHlsEngine(
         context,
         onSnapshot = { if (exoActive && !disposed) sendSnapshot() },
         onEnded = {

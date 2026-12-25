@@ -656,9 +656,12 @@ class DetailsController extends _$DetailsController {
     }
 
     if (state.isMovie) {
+      final url = (details.episodes?.isNotEmpty ?? false)
+          ? details.episodes!.first.url
+          : details.url;
       await ref
           .read(playbackLauncherProvider)
-          .play(context, details.episodes!.first.url, baseItem: details);
+          .play(context, url, baseItem: details);
       return;
     }
 
@@ -676,7 +679,13 @@ class DetailsController extends _$DetailsController {
         await ref
             .read(playbackLauncherProvider)
             .play(context, ep.url, baseItem: details);
+        return;
       }
     }
+    // Details still loading: start from the cached item URL rather
+    // than leaving Resume dead.
+    await ref
+        .read(playbackLauncherProvider)
+        .play(context, details.url, baseItem: details);
   }
 }

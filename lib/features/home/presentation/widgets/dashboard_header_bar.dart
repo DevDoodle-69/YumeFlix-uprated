@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yumeflix/core/extensions/extension_manager.dart';
+import 'package:yumeflix/core/storage/settings_repository.dart';
 import 'package:yumeflix/core/theme/design_tokens.dart';
 import 'package:yumeflix/core/utils/layout_constants.dart';
 import 'package:yumeflix/features/home/presentation/delegates/home_search_delegate.dart';
@@ -251,7 +252,7 @@ class DashboardHeaderBar extends ConsumerWidget {
                 child: Semantics(
                   button: true,
                   label:
-                      '${l10n.selectProvider}: ${activeProvider?.name ?? l10n.none}',
+                      '${l10n.selectProvider}: ${activeProvider?.name ?? ref.read(settingsRepositoryProvider).cachedActiveProviderName ?? l10n.none}',
                   child: CardsWrapper(
                     scaleFactor: 1.02,
                     onTap: onShowProviderSelector,
@@ -281,7 +282,11 @@ class DashboardHeaderBar extends ConsumerWidget {
                               maxWidth: providerNameMaxWidth,
                             ),
                             child: Text(
-                              activeProvider?.name ?? l10n.none,
+                              activeProvider?.name ??
+                                  ref
+                                      .read(settingsRepositoryProvider)
+                                      .cachedActiveProviderName ??
+                                  l10n.none,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(

@@ -11,6 +11,8 @@
 /// where the remote's focus lands.
 library;
 
+import 'dart:ui' as ui;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -147,12 +149,9 @@ class _PlayerStartupViewState extends State<PlayerStartupView> {
     final l10n = AppLocalizations.of(context)!;
     final size = MediaQuery.sizeOf(context);
     final backdrop = widget.backdropUrl;
-    // As before the libVLC move: a phone's short side cannot give a backdrop
-    // and a centred column room to both be read.
-    final showBackdrop =
-        backdrop != null &&
-        backdrop.isNotEmpty &&
-        (widget.isTv || size.shortestSide >= 600);
+    // 3.4.1: calm dark backdrop with the blurred poster on every
+    // size — never a raw black rotated loading screen.
+    final showBackdrop = backdrop != null && backdrop.isNotEmpty;
 
     return Stack(
       fit: StackFit.expand,
@@ -161,23 +160,29 @@ class _PlayerStartupViewState extends State<PlayerStartupView> {
         // leaves black, not the video surface underneath.
         const ColoredBox(color: Colors.black),
         if (showBackdrop)
-          CachedNetworkImage(
-            imageUrl: backdrop,
-            fit: BoxFit.cover,
-            alignment: Alignment.topCenter,
-            memCacheWidth: ImageUtils.coverDecodeWidth(
-              context,
-              width: size.width,
-              height: size.height,
-              sourceAspectRatio: ImageUtils.backdropAspectRatio,
+          Transform.scale(
+            scale: 1.15,
+            child: ImageFiltered(
+              imageFilter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              child: CachedNetworkImage(
+                imageUrl: backdrop,
+                fit: BoxFit.cover,
+                alignment: Alignment.center,
+                memCacheWidth: ImageUtils.coverDecodeWidth(
+                  context,
+                  width: size.width,
+                  height: size.height,
+                  sourceAspectRatio: ImageUtils.backdropAspectRatio,
+                ),
+                placeholder: (_, _) => const SizedBox.shrink(),
+                errorWidget: (_, _, _) => const SizedBox.shrink(),
+              ),
             ),
-            placeholder: (_, _) => const SizedBox.shrink(),
-            errorWidget: (_, _, _) => const SizedBox.shrink(),
           ),
         // A paint, not a layer. No blur either: this sits over a platform
         // view on Android, and a window-sized filter layer there is the cost
         // the opening overlay was written to avoid.
-        if (showBackdrop) const ColoredBox(color: Color(0x80000000)),
+        if (showBackdrop) const ColoredBox(color: Color(0xB3000000)),
         // Beneath everything that takes a click, never above it: a
         // double-tap recogniser holds the gesture arena after the first
         // click, so as an ancestor it would delay every row and button by the
@@ -318,8 +323,12 @@ class _PlayerStartupViewState extends State<PlayerStartupView> {
                   style: const TextStyle(color: Colors.white38, fontSize: 13),
                 ),
               ],
-              if (attempt != null) ...[
+              if (!widget.failed) ...[
                 const SizedBox(height: 12),
+                const _Pill(text: 'Connecting to stream…'),
+              ],
+              if (attempt != null) ...[
+                const SizedBox(height: 8),
                 _Pill(text: l10n.sourceAttempt(attempt.index, attempt.total)),
               ],
             ],

@@ -178,21 +178,20 @@ class DetailsActionButtons extends HookConsumerWidget {
       isPrimary: true,
       focusNode: playFocusNode,
       autofocus: true,
-      onPressed:
-          (details != null &&
-              details!.episodes != null &&
-              details!.episodes!.isNotEmpty)
-          ? () async {
-              await ref
-                  .read(detailsControllerProvider(item.url).notifier)
-                  .handlePlayPress(context, details!);
+      // 3.4.1: Resume/Play never sits disabled while details load —
+      // the cached item handed in from home/search already carries
+      // enough (url/episodes) to start; details refine it when they
+      // arrive. Synopsis shimmer is cosmetic, not a gate.
+      onPressed: () async {
+        await ref
+            .read(detailsControllerProvider(item.url).notifier)
+            .handlePlayPress(context, details ?? item);
 
-              // Phase 10 Fix: TV Focus restoration on return from player
-              if (context.mounted && isTv) {
-                playFocusNode.requestFocus();
-              }
-            }
-          : null,
+        // Phase 10 Fix: TV Focus restoration on return from player
+        if (context.mounted && isTv) {
+          playFocusNode.requestFocus();
+        }
+      },
       child: Padding(
         padding: btnPadding,
         child: Row(

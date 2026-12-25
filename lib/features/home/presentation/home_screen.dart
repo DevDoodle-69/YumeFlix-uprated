@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yumeflix/core/domain/entity/multimedia_item.dart';
 import 'package:yumeflix/core/extensions/base_provider.dart';
 import 'package:yumeflix/core/extensions/extension_manager.dart';
+import 'package:yumeflix/core/storage/settings_repository.dart';
 import 'package:yumeflix/core/extensions/models/extension_plugin.dart';
 import 'package:yumeflix/core/providers/device_info_provider.dart';
 import 'package:yumeflix/core/router/app_router.dart';
@@ -936,7 +937,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           child: Semantics(
             button: true,
             label:
-                '${l10n.selectProvider}: ${activeProvider?.name ?? l10n.none}',
+                '${l10n.selectProvider}: ${activeProvider?.name ?? ref.read(settingsRepositoryProvider).cachedActiveProviderName ?? l10n.none}',
             child: CardsWrapper(
               scaleFactor: 1.02,
               onTap: () => _showProviderSelector(context),
@@ -964,7 +965,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: nameMaxWidth),
                       child: Text(
-                        activeProvider?.name ?? l10n.none,
+                        activeProvider?.name ??
+                            ref
+                                .read(settingsRepositoryProvider)
+                                .cachedActiveProviderName ??
+                            l10n.none,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(

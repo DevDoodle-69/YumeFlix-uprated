@@ -86,8 +86,18 @@ class SettingsRepository {
     return _storageService.getDevLoadAssets();
   }
 
-  Future<void> setActiveProviderId(String? id, {bool isAutomatic = false}) =>
-      _storageService.setActiveProviderId(id, isAutomatic: isAutomatic);
+  Future<void> setActiveProviderId(
+    String? id, {
+    bool isAutomatic = false,
+    String? name,
+  }) => _storageService.setActiveProviderId(
+    id,
+    isAutomatic: isAutomatic,
+    name: name,
+  );
+
+  String? get cachedActiveProviderName =>
+      _storageService.cachedActiveProviderName;
 
   bool get activeProviderSelectionIsAutomatic =>
       _storageService.activeProviderSelectionIsAutomatic;

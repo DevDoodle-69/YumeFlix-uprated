@@ -646,7 +646,9 @@ class _PlayerSeekBarState extends State<PlayerSeekBar> {
                 _hoverX.value,
                 visualIntervals,
               );
-              final double trackHeight = widget.isTv ? 10.0 : 8.0;
+              // 3.4.1: slim 4dp track (dim / buffered / progress layers);
+              // TV keeps 6dp for ten-foot legibility.
+              final double trackHeight = widget.isTv ? 6.0 : 4.0;
               final List<double> intervalHeights = [];
               for (int i = 0; i < visualIntervals.length; i++) {
                 final bool isIntervalHovered =
@@ -666,9 +668,10 @@ class _PlayerSeekBarState extends State<PlayerSeekBar> {
               final double thumbOpacity;
 
               if (isMorphed) {
-                thumbWidth = 3.0;
-                thumbHeight = 18.0;
-                thumbRadius = 2.0; // rounded-sm ≈ 2px
+                // Circular thumb, gently expanded while scrubbing.
+                thumbWidth = widget.isTv ? 22.0 : 16.0;
+                thumbHeight = thumbWidth;
+                thumbRadius = thumbWidth / 2;
                 thumbOpacity = 1.0;
               } else if (_isFocused) {
                 // The focused thumb is the D-pad's cursor, so it is the one
