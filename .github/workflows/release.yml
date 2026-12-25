@@ -1,7 +1,7 @@
 name: Build & Release
 
 on:
-  # Release trigger: v3.4.0 Media3 HLS build.
+  # Release trigger: v3.4.1 Media3 HLS spec-exact build.
   # Push trigger limited to this file: lets a Contents-only token start an
   # Android release build by pushing a workflow change, without every code
   # push auto-releasing. workflow_dispatch remains the normal route.
