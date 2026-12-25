@@ -11,6 +11,8 @@ import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
 import android.view.Surface
+import android.view.SurfaceView
+import android.widget.FrameLayout
 import android.view.View
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
@@ -90,6 +92,9 @@ internal class VlcPlayerPlatformView(
             // The engine has rebuilt the ImageReader behind the texture, so the
             // surface libVLC last drew into is gone for good; getSurface() now
             // hands out the replacement.
+            if (exoActive) {
+                exo.setSurface((target as? VlcRenderTarget.Texture)?.producer?.surface)
+            }
             attachViewsIfNeeded()
         }
 
@@ -139,7 +144,7 @@ internal class VlcPlayerPlatformView(
         }
 
         override fun onAudioFocusDuck() {
-            if (disposed || !mediaPlayer.isPlaying) {
+            if (disposed || !(if (exoActive) exo.isPlaying else mediaPlayer.isPlaying)) {
                 return
             }
             // Ducking beats pausing for a navigation prompt: the film keeps
@@ -170,6 +175,30 @@ internal class VlcPlayerPlatformView(
         }
     }
     private val audioFocus = VlcAudioFocusManager(context, audioFocusListener)
+
+    // YumeFlix 3.4.0: HLS plays on native Media3 ExoPlayer (see
+    // ExoHlsEngine); everything else stays on libVLC. One platform
+    // view, one event contract, two engines underneath.
+    private var exoActive = false
+    private var exoSurfaceView: SurfaceView? = null
+    private var exoSubtitleView: androidx.media3.ui.SubtitleView? = null
+    private val exo = ExoHlsEngine(
+        context,
+        onSnapshot = { if (exoActive && !disposed) sendSnapshot() },
+        onEnded = {
+            if (exoActive && !disposed) {
+                audioFocus.abandon()
+                updateState(STATE_ENDED)
+            }
+        },
+        onError = { message ->
+            if (exoActive && !disposed) {
+                errorCode = ERROR_PLAYBACK
+                errorDescription = message
+                updateState(STATE_ERROR)
+            }
+        },
+    )
 
     private var state = STATE_IDLE
     private var volume = 100
@@ -236,6 +265,48 @@ internal class VlcPlayerPlatformView(
         }
 
         stopToken++
+        // HLS -> ExoPlayer. Dart marks it explicitly; the extension
+        // check is the belt to that brace for any other caller.
+        val wantsExo = mediaOptions.any { it == ":yumeflix-engine=exoplayer" } ||
+            uri.lowercase().substringBefore('?').endsWith(".m3u8")
+        if (wantsExo) {
+            val mayPlayExo = !autoPlay || requestAudioFocusToPlay()
+            errorCode = null
+            errorDescription = null
+            lastSentEvent = null
+            clearInterruption()
+            runCatching { mediaPlayer.pause() }
+            exoActive = true
+            updateState(STATE_OPENING)
+            val maxHeight = mediaOptions.firstOrNull {
+                it.startsWith(":yumeflix-max-height=")
+            }?.substringAfter('=')?.toIntOrNull() ?: 0
+            try {
+                exo.open(
+                    uri = uri,
+                    headers = httpHeaders,
+                    maxHeight = maxHeight,
+                    startPositionMs = startPosition,
+                    autoPlay = autoPlay && mayPlayExo,
+                    surfaceView = exoSurfaceViewForTarget(),
+                    surface = (target as? VlcRenderTarget.Texture)?.producer?.surface,
+                )
+                result.success(null)
+            } catch (error: RuntimeException) {
+                exoActive = false
+                errorCode = ERROR_SET_SOURCE_FAILED
+                errorDescription = error.message
+                updateState(STATE_ERROR)
+                result.error(ERROR_SET_SOURCE_FAILED, error.message, null)
+            }
+            return
+        }
+        if (exoActive) {
+            exoActive = false
+            exo.deactivate()
+            exoSurfaceView?.visibility = android.view.View.GONE
+            exoSubtitleView?.visibility = android.view.View.GONE
+        }
         // Buffering-crash fix (3.1.1): replacing the media stops the
         // outgoing input, which joins its thread - exactly the call that
         // blocked/crashed on main during exit before 3.1.0 moved release
@@ -301,12 +372,50 @@ internal class VlcPlayerPlatformView(
             !value.contains('\n')
     }
 
+    private fun exoSurfaceViewForTarget(): SurfaceView? {
+        val layout = videoLayout ?: return null
+        var surface = exoSurfaceView
+        if (surface == null) {
+            surface = SurfaceView(context)
+            layout.addView(
+                surface,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                ),
+            )
+            exoSurfaceView = surface
+        }
+        if (exoSubtitleView == null) {
+            val subs = androidx.media3.ui.SubtitleView(context)
+            layout.addView(
+                subs,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                ),
+            )
+            exoSubtitleView = subs
+            exo.attachSubtitleView(subs)
+        }
+        surface.visibility = android.view.View.VISIBLE
+        surface.bringToFront()
+        exoSubtitleView?.visibility = android.view.View.VISIBLE
+        exoSubtitleView?.bringToFront()
+        return surface
+    }
+
     fun play(result: MethodChannel.Result) {
         if (!ensureActive(result)) {
             return
         }
         stopToken++
         clearInterruption()
+        if (exoActive) {
+            if (requestAudioFocusToPlay()) exo.play()
+            result.success(null)
+            return
+        }
         if (requestAudioFocusToPlay()) {
             mediaPlayer.play()
         }
@@ -321,7 +430,7 @@ internal class VlcPlayerPlatformView(
         // moment expects the next press of play to be instant, and handing
         // audio back only to snatch it again interrupts whatever took it.
         clearInterruption()
-        mediaPlayer.pause()
+        if (exoActive) exo.pause() else mediaPlayer.pause()
         result.success(null)
     }
 
@@ -336,6 +445,12 @@ internal class VlcPlayerPlatformView(
         // thread during exit. VLC's own Android player releases on an IO
         // dispatcher for the same reason. The token lets a play()/setSource()
         // that lands first cancel the queued stop.
+        if (exoActive) {
+            exo.stop()
+            updateState(STATE_STOPPED)
+            result.success(null)
+            return
+        }
         runCatching { mediaPlayer.pause() }
         val token = ++stopToken
         teardownExecutor.execute {
@@ -351,7 +466,7 @@ internal class VlcPlayerPlatformView(
         if (!ensureActive(result)) {
             return
         }
-        mediaPlayer.time = milliseconds.coerceAtLeast(0L)
+        if (exoActive) exo.seekTo(milliseconds) else mediaPlayer.time = milliseconds.coerceAtLeast(0L)
         sendSnapshot()
         result.success(null)
     }
@@ -361,7 +476,7 @@ internal class VlcPlayerPlatformView(
             return
         }
         this.volume = volume.coerceIn(0, 200)
-        applyVolume()
+        if (exoActive) exo.setVolume(this.volume) else applyVolume()
         sendSnapshot()
         result.success(null)
     }
@@ -375,7 +490,7 @@ internal class VlcPlayerPlatformView(
             return
         }
         playbackSpeed = speed
-        mediaPlayer.rate = playbackSpeed
+        if (exoActive) exo.setSpeed(speed) else mediaPlayer.rate = playbackSpeed
         sendSnapshot()
         result.success(null)
     }
@@ -384,6 +499,7 @@ internal class VlcPlayerPlatformView(
         if (!ensureActive(result)) {
             return
         }
+        if (exoActive) { result.success(null); return }
         if (!mediaPlayer.setAudioDelay(microseconds)) {
             result.error("vlc_error", "VLC failed to set audio delay.", null)
             return
@@ -396,6 +512,7 @@ internal class VlcPlayerPlatformView(
         if (!ensureActive(result)) {
             return
         }
+        if (exoActive) { result.success(null); return }
         if (!mediaPlayer.setSpuDelay(microseconds)) {
             result.error("vlc_error", "VLC failed to set subtitle delay.", null)
             return
@@ -490,11 +607,20 @@ internal class VlcPlayerPlatformView(
         if (!ensureActive(result)) {
             return
         }
-        result.success(trackDescriptions(mediaPlayer.audioTracks))
+        result.success(if (exoActive) exo.tracksOfType(androidx.media3.common.C.TRACK_TYPE_AUDIO) else trackDescriptions(mediaPlayer.audioTracks))
     }
 
     fun setAudioTrack(id: Int, result: MethodChannel.Result) {
         if (!ensureActive(result)) {
+            return
+        }
+        if (exoActive) {
+            if (!exo.selectTrack(androidx.media3.common.C.TRACK_TYPE_AUDIO, id)) {
+                result.error("track_not_found", "Audio track $id was not found.", null)
+                return
+            }
+            sendSnapshot(force = true)
+            result.success(null)
             return
         }
         if (!mediaPlayer.setAudioTrack(id)) {
@@ -510,11 +636,20 @@ internal class VlcPlayerPlatformView(
         if (!ensureActive(result)) {
             return
         }
-        result.success(trackDescriptions(mediaPlayer.spuTracks))
+        result.success(if (exoActive) exo.tracksOfType(androidx.media3.common.C.TRACK_TYPE_TEXT) else trackDescriptions(mediaPlayer.spuTracks))
     }
 
     fun setSubtitleTrack(id: Int, result: MethodChannel.Result) {
         if (!ensureActive(result)) {
+            return
+        }
+        if (exoActive) {
+            if (!exo.selectTrack(androidx.media3.common.C.TRACK_TYPE_TEXT, id)) {
+                result.error("track_not_found", "Subtitle track $id was not found.", null)
+                return
+            }
+            sendSnapshot(force = true)
+            result.success(null)
             return
         }
         if (!mediaPlayer.setSpuTrack(id)) {
@@ -529,13 +664,22 @@ internal class VlcPlayerPlatformView(
         if (!ensureActive(result)) {
             return
         }
-        mediaPlayer.setSpuTrack(-1)
+        if (exoActive) exo.disableTextTracks() else mediaPlayer.setSpuTrack(-1)
         sendSnapshot(force = true)
         result.success(null)
     }
 
     fun addSubtitle(uri: String, result: MethodChannel.Result) {
         if (!ensureActive(result)) {
+            return
+        }
+        if (exoActive) {
+            if (!exo.addSubtitle(uri)) {
+                result.error("add_subtitle_failed", "Failed to add subtitle: $uri", null)
+                return
+            }
+            sendSnapshot(force = true)
+            result.success(null)
             return
         }
         if (!mediaPlayer.addSlave(IMedia.Slave.Type.Subtitle, Uri.parse(uri), true)) {
@@ -559,6 +703,10 @@ internal class VlcPlayerPlatformView(
             return
         }
 
+        if (exoActive) {
+            result.success(exo.mediaInfo())
+            return
+        }
         val media = mediaPlayer.media
         if (media == null) {
             result.success(emptyMediaInfo())
@@ -572,6 +720,34 @@ internal class VlcPlayerPlatformView(
             return
         }
 
+        if (exoActive) {
+            // Real counters where ExoPlayer has them: displayed
+            // pictures from the frame-metadata listener, buffered
+            // ahead from the load control. readBytes encodes the
+            // ahead-window at a nominal 1 MB/s so Dart's buffered
+            // band estimator reads the true ahead seconds.
+            result.success(
+                mapOf(
+                    "available" to true,
+                    "readBytes" to (exo.bufferedAheadMs * 1000L),
+                    "inputBitrate" to 0.0,
+                    "demuxReadBytes" to 0L,
+                    "demuxBitrate" to 0.0,
+                    "demuxCorrupted" to 0,
+                    "demuxDiscontinuity" to 0,
+                    "decodedVideo" to exo.displayedPictures,
+                    "decodedAudio" to 0L,
+                    "displayedPictures" to exo.displayedPictures,
+                    "lostPictures" to 0,
+                    "playedAudioBuffers" to 0,
+                    "lostAudioBuffers" to 0,
+                    "sentPackets" to 0,
+                    "sentBytes" to 0L,
+                    "sendBitrate" to 0.0,
+                ),
+            )
+            return
+        }
         result.success(mediaStats(mediaPlayer.media?.getStats()))
     }
 
@@ -638,6 +814,8 @@ internal class VlcPlayerPlatformView(
         // serial background thread, and only then release the texture
         // producer back on main. Nothing native-blocking runs on main, and
         // the surface outlives the decoder that drew into it.
+        runCatching { exo.release() }
+        exoActive = false
         runCatching { mediaPlayer.pause() }
         runCatching { releaseViews() }
         val textureTarget = target as? VlcRenderTarget.Texture
@@ -794,9 +972,9 @@ internal class VlcPlayerPlatformView(
             return
         }
         restoreDuckedVolume()
-        if (mediaPlayer.isPlaying) {
+        if (if (exoActive) exo.isPlaying else mediaPlayer.isPlaying) {
             interruption = reason
-            mediaPlayer.pause()
+            if (exoActive) exo.pause() else mediaPlayer.pause()
             updateState(STATE_PAUSED)
             return
         }
@@ -814,7 +992,11 @@ internal class VlcPlayerPlatformView(
     }
 
     private fun applyVolume() {
-        mediaPlayer.volume = (volume * duckFactor).toInt().coerceIn(0, 200)
+        if (exoActive) {
+            exo.setVolume((volume * duckFactor).toInt())
+        } else {
+            mediaPlayer.volume = (volume * duckFactor).toInt().coerceIn(0, 200)
+        }
     }
 
     private fun restoreDuckedVolume() {
@@ -1064,6 +1246,10 @@ internal class VlcPlayerPlatformView(
             return
         }
 
+        if (exoActive) {
+            sendExoSnapshot(force)
+            return
+        }
         val duration = mediaPlayer.length.coerceAtLeast(0L)
         val isSeekable = mediaPlayer.isSeekable
         val event = HashMap<String, Any?>()
@@ -1093,6 +1279,65 @@ internal class VlcPlayerPlatformView(
         if (!force && event == lastSentEvent) {
             return
         }
+        lastSentEvent = HashMap(event)
+        streamHandler.send(event)
+    }
+
+    /// ExoPlayer draws into a plain SurfaceView, which stretches to
+    /// its bounds: contain-fit is ours to do. Size the surface to
+    /// the video's aspect inside the layout, centred, only when the
+    /// computed size actually changes (this runs on every tick).
+    private fun fitExoSurface() {
+        val surface = exoSurfaceView ?: return
+        val parent = videoLayout ?: return
+        val pw = parent.width
+        val ph = parent.height
+        val vw = exo.videoWidth
+        val vh = exo.videoHeight
+        if (pw <= 0 || ph <= 0 || vw <= 0 || vh <= 0) return
+        val scale = minOf(pw.toFloat() / vw, ph.toFloat() / vh)
+        val w = (vw * scale).toInt().coerceAtLeast(1)
+        val h = (vh * scale).toInt().coerceAtLeast(1)
+        val params = surface.layoutParams as? FrameLayout.LayoutParams ?: return
+        if (params.width != w || params.height != h) {
+            params.width = w
+            params.height = h
+            params.gravity = android.view.Gravity.CENTER
+            surface.layoutParams = params
+        }
+    }
+
+    private fun sendExoSnapshot(force: Boolean) {
+        fitExoSurface()
+        val exoState = if (state == STATE_ERROR || state == STATE_ENDED) {
+            state
+        } else {
+            exo.snapshotState()
+        }
+        val event = HashMap<String, Any?>()
+        event["state"] = exoState
+        event["position"] = exo.positionMs
+        event["duration"] = exo.durationMs
+        event["volume"] = volume
+        event["playbackSpeed"] = exo.playbackSpeed.toDouble()
+        event["audioDelay"] = 0L
+        event["subtitleDelay"] = 0L
+        event["audioTrack"] = exo.selectedTrackId(androidx.media3.common.C.TRACK_TYPE_AUDIO)
+        event["subtitleTrack"] = exo.selectedTrackId(androidx.media3.common.C.TRACK_TYPE_TEXT)
+        event["trackRevision"] = exo.trackRevision
+        event["isReady"] = isReadyState(exoState)
+        event["isSeekable"] = exo.isSeekable
+        event["isLive"] = exo.isLive
+        event["interruption"] = interruption
+        if (exo.videoWidth > 0 && exo.videoHeight > 0) {
+            event["videoSize"] = mapOf("width" to exo.videoWidth, "height" to exo.videoHeight)
+            event["videoOrientation"] = 0
+        }
+        errorDescription?.let {
+            event["errorCode"] = errorCode ?: ERROR_PLAYBACK
+            event["errorDescription"] = it
+        }
+        if (!force && event == lastSentEvent) return
         lastSentEvent = HashMap(event)
         streamHandler.send(event)
     }

@@ -93,6 +93,13 @@ dependencies {
     // 3.0.24-beta1, so bumping would trade a stable core for a beta one and
     // gain only VLC-Android wrapper fixes.
     implementation("org.videolan.android:libvlc-all:3.7.0")
+    // YumeFlix 3.4.0: native Media3 ExoPlayer owns HLS (libVLC 3.0
+    // races on discontinuous playlists). 1.8.0 is a stable line
+    // whose API surface ExoHlsEngine is written against.
+    implementation("androidx.media3:media3-exoplayer:1.8.0")
+    implementation("androidx.media3:media3-exoplayer-hls:1.8.0")
+    implementation("androidx.media3:media3-datasource:1.8.0")
+    implementation("androidx.media3:media3-ui:1.8.0")
     testImplementation("org.jetbrains.kotlin:kotlin-test")
     testImplementation("org.mockito:mockito-core:5.23.0")
 }

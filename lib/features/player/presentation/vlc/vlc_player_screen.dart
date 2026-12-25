@@ -35,6 +35,7 @@ import '../../domain/playback_progress.dart';
 import '../../domain/buffered_ahead.dart';
 import '../../domain/buffering_policy.dart';
 import '../../domain/chunk_engine.dart';
+import '../../domain/exo_routing.dart';
 import '../../data/progressive_cache.dart';
 import '../../../../core/logger/app_logger.dart';
 import '../../domain/network_buffer.dart';
@@ -312,6 +313,13 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   int _freezeCount = 0;
   bool _decodeFlipUsed = false;
   bool _attemptHardwareDecode = false;
+
+  /// 3.4.0: this attempt is HLS on native Media3 ExoPlayer. Its load
+  /// control owns background read-ahead (50-180 s, adaptive variant),
+  /// so the Dart buffer gate, frozen-frame guard and rendition
+  /// step-down — all libVLC workarounds — stand down: no buffering
+  /// popup mid-playback, no pause-hold, no reopen racing.
+  bool _attemptUsesExo = false;
   Timer? _seekDebounce;
 
   /// Rate window for the catch-up fast-forward detector: position and
@@ -1428,7 +1436,18 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     var vlcHeaders = headers;
     final kind = classifySource(uri.toString(), isLive: _isLive);
     ChunkCacheSession? cache;
-    if (clearKey == null && !_attemptIsTorrent && chunkEngineApplies(kind)) {
+    // HLS (live or VOD) goes to ExoPlayer origin-direct: no chunk
+    // proxy, no localhost playlist rewrite, headers passed through.
+    _attemptUsesExo = exoEngineApplies(
+      kind: kind,
+      uri: uri,
+      isTorrent: _attemptIsTorrent,
+      hasClearKey: clearKey != null,
+    );
+    if (!_attemptUsesExo &&
+        clearKey == null &&
+        !_attemptIsTorrent &&
+        chunkEngineApplies(kind)) {
       final probe = sharedProbeCache.get(stream.url, now: DateTime.now());
       cache = await _chunkCacheFor(
         uri: uri,
@@ -1489,6 +1508,9 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         // The rendition ceiling rides here only once it has been lowered from
         // the seeded value, which is already on the instance config.
         mediaOptions: <String>[
+          if (_attemptUsesExo) kExoEngineOption,
+          if (_attemptUsesExo)
+            ':yumeflix-max-height=$_adaptiveMaxHeight',
           if (_isLive) ':live-caching=$kLiveCachingMs',
           if (_isLive) ':network-caching=$kLiveCachingMs',
           // HLS fallback (cache refused: live/external-audio/parse
@@ -2417,7 +2439,8 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // the stall, not after it. Bounded by the rung floor inside
     // _stepDownRendition and by the attempt-age guard in the policy
     // (a reopen resets the age, so this cannot loop quickly).
-    if (_sawFrames &&
+    if (!_attemptUsesExo &&
+        _sawFrames &&
         _bufferGate == BufferGatePhase.none &&
         bufferHealthWantsStepDown(
           ahead: _bufferedAheadDuration,
@@ -2522,6 +2545,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// One frozen-frame sample. Returns true when it acted and the rest of
   /// the health sampler should stand down this tick.
   bool _checkFrozenFrame(VlcMediaStats stats) {
+    if (_attemptUsesExo) return false;
     if (!stats.isAvailable || !_sawFrames) return false;
     final value = _controller.value;
     final displayed = stats.displayedPictures;
@@ -3616,6 +3640,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// to. Live has no ahead to accumulate, a torrent's pieces are their own
   /// patience, and a local file does not buffer.
   bool get _gateApplies =>
+      !_attemptUsesExo &&
       !_isLive &&
       !_attemptIsTorrent &&
       (_lastStreamUrl?.startsWith('http') ?? false);
