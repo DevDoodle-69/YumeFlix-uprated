@@ -28,19 +28,38 @@ const List<int> kNetworkBufferChoicesMb = <int>[64, 128, 256, 512, 1024];
 /// folds in Android's own low-RAM flag, which an OEM sets knowing things about
 /// the device that a number does not capture.
 int defaultNetworkBufferMb(DeviceTier tier) => switch (tier) {
-  // Cheap sticks and old phones. Keep the read-ahead modest so the network
-  // cache cannot crowd out libVLC's decoder surfaces.
-  DeviceTier.low => 64,
-
-  // Ordinary phones, tablets and TV boxes. 128 MB is ample read-ahead for
-  // normal streaming while leaving headroom for 1080p decoder buffers.
-  DeviceTier.standard => 128,
-
-  // Anything with memory to spare. Still cap the default at 256 MB: the
-  // decoder and compositor need their own memory, and a larger cache rarely
-  // improves a direct stream.
-  DeviceTier.high => 256,
+  // 3.4.3 (SkyStream latest, f5523ae): read-ahead is sized to about
+  // three minutes of video, never more than the device's memory
+  // allows. At a typical 1080p HLS bitrate (~8 Mbit/s) three minutes
+  // is ~180 MB, so the old 64/128 MB defaults held barely a minute
+  // and every network dip reached the playhead. Low tier stays at
+  // its 128 MB ceiling: a Fire Stick's decoder pool matters more.
+  DeviceTier.low => 128,
+  DeviceTier.standard => 256,
+  DeviceTier.high => 512,
 };
+
+/// SkyStream's read-ahead rule, as a pure function: about three
+/// minutes ahead (one minute on mobile data, six for very
+/// high-bitrate files), worked out from the video's bitrate and
+/// capped by what this device tier may reserve. Unknown bitrate
+/// falls back to the tier default rather than guessing.
+int skyStreamReadAheadMb({
+  required int? bitrateBps,
+  required DeviceTier tier,
+  bool mobileData = false,
+}) {
+  if (bitrateBps == null || bitrateBps <= 0) {
+    return defaultNetworkBufferMb(tier);
+  }
+  final seconds = mobileData
+      ? 60
+      : bitrateBps >= 20000000
+      ? 360
+      : 180;
+  final mb = (bitrateBps * seconds / 8 / (1024 * 1024)).round();
+  return mb.clamp(64, maxNetworkBufferMb(tier));
+}
 
 /// The largest buffer a tier may actually reserve, whatever was chosen.
 ///

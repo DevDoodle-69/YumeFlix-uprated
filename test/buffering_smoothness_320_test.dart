@@ -2,12 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yumeflix/features/player/domain/buffering_policy.dart';
 
 void main() {
-  group('buffer gate thresholds (3.2.0 pre-buffer)', () {
-    test('initial gate holds below 10s ahead, releases at it', () {
+  group('buffer gate thresholds (3.4.3 SkyStream 1s start)', () {
+    test('initial gate holds below 1s ahead, releases at it', () {
       expect(
         bufferGateReleases(
           phase: BufferGatePhase.initial,
-          ahead: const Duration(seconds: 9),
+          ahead: const Duration(milliseconds: 500),
           waited: const Duration(seconds: 3),
         ),
         isFalse,
@@ -15,7 +15,7 @@ void main() {
       expect(
         bufferGateReleases(
           phase: BufferGatePhase.initial,
-          ahead: const Duration(seconds: 10),
+          ahead: const Duration(seconds: 1),
           waited: const Duration(seconds: 3),
         ),
         isTrue,
@@ -24,11 +24,11 @@ void main() {
 
     test('rebuffer threshold is higher than start (hysteresis)', () {
       expect(kBufferAfterRebuffer, greaterThan(kBufferForPlayback));
-      // 12s ahead would start playback fresh, but not resume after stall.
+      // 2s ahead would start playback fresh, but not resume after stall.
       expect(
         bufferGateReleases(
           phase: BufferGatePhase.rebuffer,
-          ahead: const Duration(seconds: 12),
+          ahead: const Duration(seconds: 2),
           waited: const Duration(seconds: 3),
         ),
         isFalse,
@@ -36,7 +36,7 @@ void main() {
       expect(
         bufferGateReleases(
           phase: BufferGatePhase.rebuffer,
-          ahead: const Duration(seconds: 15),
+          ahead: const Duration(seconds: 3),
           waited: const Duration(seconds: 3),
         ),
         isTrue,
@@ -97,7 +97,7 @@ void main() {
       expect(
         bufferGatePercent(
           phase: BufferGatePhase.initial,
-          ahead: const Duration(seconds: 5),
+          ahead: const Duration(milliseconds: 500),
         ),
         50,
       );
@@ -174,7 +174,7 @@ void main() {
       expect(
         bufferHealthWantsStepDown(
           ahead: const Duration(seconds: 2),
-          attemptAge: const Duration(seconds: 10),
+          attemptAge: const Duration(seconds: 5),
           isLive: false,
         ),
         isFalse,

@@ -1,27 +1,33 @@
-/// YumeFlix 3.4.0 — which engine owns an attempt.
+/// YumeFlix 3.4.3 — SkyStream player backend, ExoPlayer as fallback.
 ///
-/// HLS (live or VOD) plays on native Media3 ExoPlayer: libVLC 3.0
-/// races on discontinuous playlists however much is buffered ahead
-/// (3.3.3 device video: 149-299 s ahead, still fast-forwarding,
-/// timeline jumping backwards, stream ending early). ExoPlayer's
-/// load control downloads the next moments silently in the
-/// background and adapts the variant to the network, so no Dart
-/// buffer gate or buffering popup applies to those attempts.
+/// SkyStream latest (akashdh11/skystream f5523ae, GPL-3.0) plays
+/// everything on its vendored libVLC player: origin URL direct,
+/// ~3-minute bitrate-sized prefetch read-ahead, ~1 s to first
+/// picture, adaptive rendition stepping down before a stall.
+/// YumeFlix 3.4.3 adopts that as the primary backend for every
+/// stream, HLS included — no chunk-proxy playlist rewrite (the
+/// 3.3.x racing cause) and no ExoPlayer-first routing (the 3.4.1
+/// "nothing is working" cause).
 ///
-/// Everything else — direct files (parallel chunk cache), torrents,
-/// local files, DASH, ClearKey-proxied streams — stays on libVLC.
+/// Media3 ExoPlayer stays only as the same-source fallback for an
+/// HLS stream libVLC cannot start or starts racing on: its HLS
+/// stack handles discontinuous playlists differently, so it is the
+/// right second engine, not the first.
 library;
 
 import 'chunk_engine.dart';
 
-/// True when this attempt must open on ExoPlayer origin-direct.
+/// True only when this attempt is the ExoPlayer fallback retry of
+/// an HLS stream. Primary attempts always return false: libVLC
+/// (SkyStream's player) owns them.
 bool exoEngineApplies({
   required SourceKind kind,
   required Uri uri,
   required bool isTorrent,
   required bool hasClearKey,
+  bool exoFallback = false,
 }) {
-  if (isTorrent || hasClearKey) return false;
+  if (!exoFallback || isTorrent || hasClearKey) return false;
   if (kind == SourceKind.hls) return true;
   // Live HLS classifies as live; the playlist extension is the tell.
   final path = uri.path.toLowerCase();

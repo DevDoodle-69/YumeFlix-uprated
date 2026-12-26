@@ -120,7 +120,10 @@ enum _Advance {
 /// subtitle track stays silent: a stream started mid-playback has to fill
 /// this buffer before it emits, while the picture, already full, carries on.
 ///
-/// Five seconds (3.2.0, up from two). libVLC's ~1 s default is too small
+/// One second (3.4.3, SkyStream latest): a video starts once about a
+/// second of it has loaded; the ~3-minute prefetch read-ahead, not
+/// output latency, absorbs network dips. The old five seconds only
+/// delayed starts and track switches. Earlier note: libVLC's ~1 s default is too small
 /// for the plugin hosts this app plays from: the elementary streams drain
 /// it on every network dip and the picture stalls, then frame-drops to
 /// catch the clock - the buffering and auto-fast-forward viewers reported.
@@ -129,13 +132,13 @@ enum _Advance {
 /// to one caching interval while its stream refills. The pre-buffer gate
 /// (buffering_policy.dart) is the larger half of the fix; this is the
 /// floor under it.
-const int kNetworkCachingMs = 5000;
+const int kNetworkCachingMs = 1000;
 
 /// Live output latency (`--live-caching`). Kept at three seconds where VOD
 /// dropped to two: a live feed has no read-ahead to speak of - the edge is
 /// the edge - so this buffer is the only thing between a jittery feed and
 /// a rebuffer, and three seconds of latency on a channel is invisible.
-const int kLiveCachingMs = 3000;
+const int kLiveCachingMs = 2000;
 
 /// Local-file output latency (`--file-caching`). One second: the OS page
 /// cache does the real work, and this only smooths slow removable storage
@@ -320,6 +323,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// step-down — all libVLC workarounds — stand down: no buffering
   /// popup mid-playback, no pause-hold, no reopen racing.
   bool _attemptUsesExo = false;
+  SourceKind? _attemptKind;
 
   /// 3.4.2: source indices ExoPlayer already failed on before a
   /// first frame this session. Such a source is retried once on
@@ -1216,6 +1220,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     bool softwareDecode = false,
     bool hardwareDecode = false,
     bool forceVlc = false,
+    bool forceExo = false,
   }) async {
     // A direct open (hand pick, first open, episode advance) outranks a
     // scheduled automatic reopen still waiting out its backoff.
@@ -1229,6 +1234,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         softwareDecode: softwareDecode,
         hardwareDecode: hardwareDecode,
         forceVlc: forceVlc,
+        forceExo: forceExo,
       );
     } on Object {
       // The open chain awaits the proxy, torrent preparation and the
@@ -1266,6 +1272,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     bool softwareDecode = false,
     bool hardwareDecode = false,
     bool forceVlc = false,
+    bool forceExo = false,
   }) async {
     final resolved = _resolved;
     if (resolved == null || _disposed) return;
@@ -1448,8 +1455,13 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     var vlcHeaders = headers;
     final kind = classifySource(uri.toString(), isLive: _isLive);
     ChunkCacheSession? cache;
-    // HLS (live or VOD) goes to ExoPlayer origin-direct: no chunk
-    // proxy, no localhost playlist rewrite, headers passed through.
+    // 3.4.3 SkyStream backend: libVLC plays the origin URL direct
+    // for every stream, HLS included, with its prefetch read-ahead
+    // filling in the background. No chunk-proxy playlist rewrite
+    // (3.3.x racing) and ExoPlayer only as the same-source fallback
+    // retry (forceExo) when libVLC cannot start an HLS stream or
+    // races on it. The chunk cache keeps direct files only.
+    _attemptKind = kind;
     _attemptUsesExo =
         !forceVlc &&
         exoEngineApplies(
@@ -1457,11 +1469,13 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
           uri: uri,
           isTorrent: _attemptIsTorrent,
           hasClearKey: clearKey != null,
+          exoFallback: forceExo,
         );
     if (!_attemptUsesExo &&
         !forceVlc &&
         clearKey == null &&
         !_attemptIsTorrent &&
+        kind != SourceKind.hls &&
         chunkEngineApplies(kind)) {
       final probe = sharedProbeCache.get(stream.url, now: DateTime.now());
       cache = await _chunkCacheFor(
@@ -1540,7 +1554,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
           // clock into catch-up racing. Cached HLS reads localhost
           // at disk speed and needs no such latency.
           if (!_isLive && kind == SourceKind.hls && cache == null)
-            ':network-caching=10000',
+            ':network-caching=$kNetworkCachingMs',
           if (_adaptiveMaxHeight != _deviceAdaptiveMaxHeight)
             ':adaptive-maxheight=$_adaptiveMaxHeight',
           // Per-media, so it overrides the instance's hardware preference
@@ -2008,26 +2022,27 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
 
     final startAt = _controller.value.isLive ? Duration.zero : _resumePosition;
 
-    // 3.4.2: ExoPlayer failed before a first frame — that is an
-    // engine failure, not proof the source is dead. Retry the SAME
-    // source once on libVLC before marking it unplayable, burning
-    // failover budget, or reverting a hand pick. The detailed Exo
-    // error (code + cause) stays on the debug line either way.
-    if (_attemptUsesExo &&
+    // 3.4.3: libVLC (SkyStream backend) failed an HLS source before
+    // a first frame — an engine failure, not proof the source is
+    // dead. Retry the SAME source once on ExoPlayer, whose HLS
+    // stack handles discontinuous playlists differently, before
+    // marking it unplayable or burning failover budget.
+    if (!_attemptUsesExo &&
+        _attemptKind == SourceKind.hls &&
         !_sawFrames &&
         !_exoFailedIndexes.contains(_attemptIndex)) {
       _exoFailedIndexes.add(_attemptIndex);
       _consecutiveRecoveries--;
       debugPrint(
-        '[YumeFlix] ExoPlayer failed pre-frame on source '
-        '$_attemptIndex ($reason); retrying same source on libVLC',
+        '[YumeFlix] libVLC failed pre-frame on HLS source '
+        '$_attemptIndex ($reason); retrying same source on ExoPlayer',
       );
       _setFailReason(
         '${sourceRowLabel(resolved.streams[_attemptIndex])} · $reason',
       );
       _scheduleReopen(
         () => unawaited(
-          _openAttempt(_attemptIndex, startAt: startAt, forceVlc: true),
+          _openAttempt(_attemptIndex, startAt: startAt, forceExo: true),
         ),
       );
       return;
@@ -3655,6 +3670,29 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         );
         if (value.playbackSpeed != 1.0) {
           unawaited(_controller.setPlaybackSpeed(1.0));
+        }
+        // 3.4.3: racing on an HLS stream is libVLC's timestamp
+        // handling, not a buffer shortage — holding cannot fix it
+        // (3.3.3 raced with minutes ahead). Switch this source to
+        // ExoPlayer at the resume point, once per source.
+        if (!_attemptUsesExo &&
+            _attemptKind == SourceKind.hls &&
+            !_exoFailedIndexes.contains(_attemptIndex)) {
+          _exoFailedIndexes.add(_attemptIndex);
+          talker.warning(
+            'Playback: HLS racing on libVLC - switching source '
+            '$_attemptIndex to ExoPlayer',
+          );
+          _scheduleReopen(
+            () => unawaited(
+              _openAttempt(
+                _attemptIndex,
+                startAt: _resumePosition,
+                forceExo: true,
+              ),
+            ),
+          );
+          return;
         }
         _enterBufferGate(BufferGatePhase.rebuffer);
       }

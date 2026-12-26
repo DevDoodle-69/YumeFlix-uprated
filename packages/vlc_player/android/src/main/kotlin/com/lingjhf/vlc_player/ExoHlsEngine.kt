@@ -32,7 +32,10 @@ import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.ui.SubtitleView
 
 /**
- * YumeFlix 3.4.0 — native Media3 ExoPlayer engine for HLS.
+ * YumeFlix 3.4.3 — native Media3 ExoPlayer HLS fallback engine.
+ * Primary playback is SkyStream's libVLC backend; this engine
+ * only retries an HLS source libVLC cannot start or races on,
+ * with SkyStream-sized read-ahead (180 s ceiling, 1 s start).
  *
  * Why a second engine: libVLC 3.0's HLS timestamp handling races on
  * spliced/discontinuous playlists (Rock Atlas / Lyra class sources):
@@ -203,7 +206,7 @@ internal class ExoHlsEngine(
             // ahead in the background, start after 4 s, resume after
             // 8 s of rebuffer, time prioritised over bytes so audio
             // and video stay locked together.
-            .setBufferDurationsMs(30_000, 120_000, 4_000, 8_000)
+            .setBufferDurationsMs(30_000, 180_000, 1_000, 3_000)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         val exo = ExoPlayer.Builder(context)

@@ -18,6 +18,14 @@
 /// is what holds the 60-120 s ahead once playing; this policy only decides
 /// when the clock may run.
 ///
+/// 3.4.3: thresholds follow SkyStream latest — a video starts once
+/// about a second of it has loaded, and the ~3-minute read-ahead
+/// (network_buffer.dart) does the smoothing in the background.
+/// The old 10 s/15 s pause-hold gate could not work on libVLC:
+/// pausing does not fill its buffer, so the hold only froze the
+/// picture while the clock ran. The gate is now a short anti-race
+/// hold after a stall, nothing more.
+///
 /// Everything here is pure so the gate can be tested without an engine.
 library;
 
@@ -37,25 +45,25 @@ enum BufferGatePhase {
 ///
 /// Deliberately above ExoPlayer's 2.5 s default: the explicit product
 /// preference is a short chunk-loading wait over start-then-stall.
-const Duration kBufferForPlayback = Duration(seconds: 10);
+const Duration kBufferForPlayback = Duration(seconds: 1);
 
 /// Media that must be buffered ahead before resuming after a stall.
 /// Higher than [kBufferForPlayback] — hysteresis. Restarting on the same
 /// amount that just ran dry guarantees the next stall seconds later.
-const Duration kBufferAfterRebuffer = Duration(seconds: 15);
+const Duration kBufferAfterRebuffer = Duration(seconds: 3);
 
 /// Longest the initial gate may hold, whatever the buffer says. A source
 /// delivering slower than realtime will never reach 10 s ahead; past this
 /// the honest move is to play and let failover judge it.
-const Duration kInitialBufferCeiling = Duration(seconds: 18);
+const Duration kInitialBufferCeiling = Duration(seconds: 6);
 
 /// Longest a rebuffer gate may hold before resuming anyway.
-const Duration kRebufferCeiling = Duration(seconds: 20);
+const Duration kRebufferCeiling = Duration(seconds: 8);
 
 /// How long the gate tolerates *unknown* buffered-ahead (stats unavailable
 /// or the estimator refusing) before releasing. Unknown must never become
 /// a permanent hold: some backends keep no counters at all.
-const Duration kUnknownBufferGrace = Duration(seconds: 6);
+const Duration kUnknownBufferGrace = Duration(seconds: 3);
 
 /// The threshold for [phase].
 Duration bufferThresholdFor(BufferGatePhase phase) => switch (phase) {
@@ -150,6 +158,6 @@ bool bufferHealthWantsStepDown({
 }) {
   if (isLive || ahead == null) return false;
   // The opening seconds are the gate's business, not a verdict on the rung.
-  if (attemptAge < const Duration(seconds: 25)) return false;
+  if (attemptAge < const Duration(seconds: 10)) return false;
   return ahead < kStepDownBufferFloor;
 }

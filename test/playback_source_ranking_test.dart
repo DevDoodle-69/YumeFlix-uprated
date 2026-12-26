@@ -186,9 +186,9 @@ void main() {
       expect(resolveNetworkBufferMb(256, DeviceTier.standard), 256);
       expect(resolveNetworkBufferMb(1024, DeviceTier.standard), 256);
       expect(resolveNetworkBufferMb(1024, DeviceTier.high), 1024);
-      expect(resolveNetworkBufferMb(null, DeviceTier.low), 64);
-      expect(resolveNetworkBufferMb(null, DeviceTier.standard), 128);
-      expect(resolveNetworkBufferMb(null, DeviceTier.high), 256);
+      expect(resolveNetworkBufferMb(null, DeviceTier.low), 128);
+      expect(resolveNetworkBufferMb(null, DeviceTier.standard), 256);
+      expect(resolveNetworkBufferMb(null, DeviceTier.high), 512);
     });
   });
 
