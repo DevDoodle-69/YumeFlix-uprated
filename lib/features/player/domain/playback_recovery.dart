@@ -58,10 +58,10 @@ Duration reopenBackoffFor(int consecutiveRecoveries) {
 /// Long enough that an ordinary rebuffer on a slow connection rides it out: a
 /// nudge forces a fresh request, which on a stream that is merely refilling
 /// its buffer costs more than it saves.
-const Duration kStallNudgeAfter = Duration(seconds: 6);
+const Duration kStallNudgeAfter = Duration(seconds: 10);
 
 /// How long any source may make no progress at all before it is abandoned.
-const Duration kStallRecoverAfter = Duration(seconds: 10);
+const Duration kStallRecoverAfter = Duration(seconds: 25);
 
 /// How long a source may take, from the moment it starts opening, to show its
 /// first picture before it is given up on.
@@ -112,6 +112,7 @@ StallAction stallActionFor({
   required bool hadFrames,
   required StallAction lastAction,
   Duration recoverAfter = kStallRecoverAfter,
+  bool adaptive = false,
 }) {
   if (stalledFor >= recoverAfter && lastAction != StallAction.recover) {
     return StallAction.recover;
@@ -119,6 +120,11 @@ StallAction stallActionFor({
   // Nothing has been decoded yet, so there is no position to seek back to and
   // no demuxer to unstick. Waiting out the deadline is the only move.
   if (!hadFrames) return StallAction.none;
+  // SkyStream (2026-10-15 research): HLS/DASH never get the nudge. Its
+  // seek to the frozen place restarts every stream at the playhead segment,
+  // throwing away read-ahead and landing up to a segment early — the
+  // skipping viewers reported. A stall that ends needs nothing.
+  if (adaptive) return StallAction.none;
   if (stalledFor >= kStallNudgeAfter && lastAction == StallAction.none) {
     return StallAction.nudge;
   }

@@ -2269,6 +2269,8 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       recoverAfter: _attemptIsTorrent
           ? kTorrentStallRecoverAfter
           : kStallRecoverAfter,
+      adaptive:
+          _attemptKind == SourceKind.hls || _attemptKind == SourceKind.dash,
     );
     switch (action) {
       case StallAction.none:

@@ -43,12 +43,12 @@ class FakeProvider extends NovaFlixProvider {
 
 void main() {
   group('3.1.0 stall ladder is faster', () {
-    test('nudge at 6s, recover at 10s (3.3.3)', () {
-      expect(kStallNudgeAfter, const Duration(seconds: 6));
-      expect(kStallRecoverAfter, const Duration(seconds: 10));
+    test('nudge at 10s, recover at 25s (3.4.4 SkyStream gentle ladder)', () {
+      expect(kStallNudgeAfter, const Duration(seconds: 10));
+      expect(kStallRecoverAfter, const Duration(seconds: 25));
       expect(
         stallActionFor(
-          stalledFor: const Duration(seconds: 6),
+          stalledFor: const Duration(seconds: 10),
           hadFrames: true,
           lastAction: StallAction.none,
         ),
@@ -56,11 +56,21 @@ void main() {
       );
       expect(
         stallActionFor(
-          stalledFor: const Duration(seconds: 10),
+          stalledFor: const Duration(seconds: 25),
           hadFrames: true,
           lastAction: StallAction.nudge,
         ),
         StallAction.recover,
+      );
+      // HLS/DASH never nudged (SkyStream): seek would discard read-ahead.
+      expect(
+        stallActionFor(
+          stalledFor: const Duration(seconds: 15),
+          hadFrames: true,
+          lastAction: StallAction.none,
+          adaptive: true,
+        ),
+        StallAction.none,
       );
     });
   });

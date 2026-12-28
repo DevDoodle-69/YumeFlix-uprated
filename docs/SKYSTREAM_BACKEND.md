@@ -47,3 +47,18 @@ libVLC only, origin-direct, SkyStream media options per media
 adaptive-maxbuffer, prefetch ring direct files), predictive
 adaptive, audiotrack aout. UI unchanged, no SkyStream UI/branding.
 GPL-3.0: source available at DevDoodle-69/YumeFlix-uprated.
+
+## 3.4.4 research pass (2026-12-29)
+Applied: gentle recovery ladder matching SkyStream playback_recovery.dart
+(nudge 10 s, recover 25 s; HLS/DASH never nudged — nudge seek discards
+read-ahead and lands early, SkyStream 2026-10-15 research).
+Verified already-correct: network-caching 1000 ms VOD / 1500 ms live
+(SkyStream media_options.dart; HLS/DASH ignore it, libVLC fixes 1 s),
+adaptive predictive + adaptive-maxbuffer, HW decode default on,
+no BackdropFilter over video, 250 ms event throttle.
+Rejected: network-caching 3000-5000 ms (delays start/track switch,
+no HLS effect, contradicts SkyStream measured values);
+Media3 LoadControl tuning (Exo removed, libVLC only);
+vendoring SkyStream vlc_player fork wholesale (newer native surface/
+picture-hold/start-gate machinery untested here — next pass only if
+3.4.4 device test still skips).
