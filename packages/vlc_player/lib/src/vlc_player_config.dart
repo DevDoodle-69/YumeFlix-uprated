@@ -44,6 +44,7 @@ enum VlcDecodeThrift {
 enum VlcAdaptiveLogic {
   /// Estimate available bandwidth and adapt (VLC default).
   rate,
+  predictive,
 
   /// Always pick the lowest rendition. Fastest start, lowest quality.
   lowest,
@@ -53,6 +54,7 @@ enum VlcAdaptiveLogic {
 
   String get _value => switch (this) {
     VlcAdaptiveLogic.rate => 'rate',
+    VlcAdaptiveLogic.predictive => 'predictive',
     VlcAdaptiveLogic.lowest => 'lowest',
     VlcAdaptiveLogic.highest => 'highest',
   };
@@ -183,11 +185,11 @@ class VlcNetworkConfig {
       if (referer != null && referer!.isNotEmpty) '--http-referrer=$referer',
       if (adaptiveLogic != null) '--adaptive-logic=${adaptiveLogic!._value}',
       if (adaptiveMaxHeight != null) '--adaptive-maxheight=$adaptiveMaxHeight',
-      // The filter scores 0, so naming it is the only way it is ever selected.
-      if (prefetchBufferKiB != null) ...<String>[
-        '--stream-filter=prefetch',
+      // Size only: libVLC inserts its prefetch cache stage itself for
+      // network access; naming --stream-filter=prefetch stacked a second
+      // filter and reserved the whole buffer twice (SkyStream f5523ae).
+      if (prefetchBufferKiB != null)
         '--prefetch-buffer-size=$prefetchBufferKiB',
-      ],
     ];
   }
 }

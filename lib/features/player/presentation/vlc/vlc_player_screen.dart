@@ -138,7 +138,7 @@ const int kNetworkCachingMs = 1000;
 /// dropped to two: a live feed has no read-ahead to speak of - the edge is
 /// the edge - so this buffer is the only thing between a jittery feed and
 /// a rebuffer, and three seconds of latency on a channel is invisible.
-const int kLiveCachingMs = 2000;
+const int kLiveCachingMs = 1500;
 
 /// Local-file output latency (`--file-caching`). One second: the OS page
 /// cache does the real work, and this only smooths slow removable storage
@@ -887,7 +887,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
           // throughput, starts sustainable and steps UP when the link
           // proves it, ExoPlayer/Media3-style. The ceiling below still caps
           // what a weak device is ever handed.
-          adaptiveLogic: VlcAdaptiveLogic.rate,
+          adaptiveLogic: VlcAdaptiveLogic.predictive,
           adaptiveMaxHeight: _adaptiveMaxHeight,
         ),
         subtitleStyle: subtitleStyleFrom(settings),
@@ -913,7 +913,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
           // clock instead, and the chunk cache keeps data ahead so the
           // decoder is not starved in the first place. clock-synchro keeps
           // A/V locked; completeness over racing.
-          dropLateFrames: false,
           // Weak silicon only: skipping the loop filter on non-reference
           // frames is a small, mostly invisible quality cost that buys real
           // decode headroom on a Fire Stick-class CPU when a rendition has
@@ -945,11 +944,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       // racing to catch up. --clock-jitter stays at 1000, not 0: zero
       // jitter compensation breaks A/V sync on VOD with wobbly
       // timestamps, trading fast-forward for permanent desync.
-      options: const <String>[
-        '--http-reconnect',
-        '--clock-synchro=1',
-        '--clock-jitter=1000',
-      ],
+      options: const <String>['--aout=android_audiotrack,opensles'],
     );
 
     _controller.addListener(_onPlaybackValue);
@@ -1462,21 +1457,9 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // retry (forceExo) when libVLC cannot start an HLS stream or
     // races on it. The chunk cache keeps direct files only.
     _attemptKind = kind;
-    _attemptUsesExo =
-        !forceVlc &&
-        exoEngineApplies(
-          kind: kind,
-          uri: uri,
-          isTorrent: _attemptIsTorrent,
-          hasClearKey: clearKey != null,
-          exoFallback: forceExo,
-        );
-    if (!_attemptUsesExo &&
-        !forceVlc &&
-        clearKey == null &&
-        !_attemptIsTorrent &&
-        kind != SourceKind.hls &&
-        chunkEngineApplies(kind)) {
+    // 3.4.4 SkyStream player: libVLC only. Exo fallback removed.
+    _attemptUsesExo = false;
+    if (false) { // 3.4.4: chunk cache removed, SkyStream origin-direct
       final probe = sharedProbeCache.get(stream.url, now: DateTime.now());
       cache = await _chunkCacheFor(
         uri: uri,
@@ -1546,15 +1529,20 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         mediaOptions: <String>[
           if (_attemptUsesExo) kExoEngineOption,
           if (_attemptUsesExo) ':yumeflix-max-height=$_adaptiveMaxHeight',
-          if (_isLive) ':live-caching=$kLiveCachingMs',
-          if (_isLive) ':network-caching=$kLiveCachingMs',
           // HLS fallback (cache refused: live/external-audio/parse
           // failure) plays direct from origin; give libVLC a real
           // read-ahead window so segment fetches never starve the
           // clock into catch-up racing. Cached HLS reads localhost
           // at disk speed and needs no such latency.
-          if (!_isLive && kind == SourceKind.hls && cache == null)
-            ':network-caching=$kNetworkCachingMs',
+          ':network-caching=${_isLive ? kLiveCachingMs : kNetworkCachingMs}',
+          if (_isLive) ':adaptive-livedelay=8000',
+          // SkyStream buffer plan per media: HLS/DASH read-ahead in
+          // seconds via adaptive-maxbuffer (was missing entirely);
+          // direct files via prefetch ring.
+          if (!_isLive && (kind == SourceKind.hls || kind == SourceKind.dash))
+            ':adaptive-maxbuffer=${_adaptiveBufferSeconds * 1000}',
+          if (!_isLive && kind != SourceKind.hls && kind != SourceKind.dash)
+            ':prefetch-buffer-size=${_bufferMb * 1024}',
           if (_adaptiveMaxHeight != _deviceAdaptiveMaxHeight)
             ':adaptive-maxheight=$_adaptiveMaxHeight',
           // Per-media, so it overrides the instance's hardware preference
@@ -3671,30 +3659,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         if (value.playbackSpeed != 1.0) {
           unawaited(_controller.setPlaybackSpeed(1.0));
         }
-        // 3.4.3: racing on an HLS stream is libVLC's timestamp
-        // handling, not a buffer shortage — holding cannot fix it
-        // (3.3.3 raced with minutes ahead). Switch this source to
-        // ExoPlayer at the resume point, once per source.
-        if (!_attemptUsesExo &&
-            _attemptKind == SourceKind.hls &&
-            !_exoFailedIndexes.contains(_attemptIndex)) {
-          _exoFailedIndexes.add(_attemptIndex);
-          talker.warning(
-            'Playback: HLS racing on libVLC - switching source '
-            '$_attemptIndex to ExoPlayer',
-          );
-          _scheduleReopen(
-            () => unawaited(
-              _openAttempt(
-                _attemptIndex,
-                startAt: _resumePosition,
-                forceExo: true,
-              ),
-            ),
-          );
-          return;
-        }
-        _enterBufferGate(BufferGatePhase.rebuffer);
+        // 3.4.4: no racing switch/gate (SkyStream has neither).
       }
     }
     // Read before the clock resets it: this is the only record that the
@@ -3848,6 +3813,8 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// Enters a buffer hold: pause, say so honestly, let the watchdog tick
   /// release it when enough chunks are ahead (buffering_policy.dart).
   void _enterBufferGate(BufferGatePhase phase) {
+    return; // 3.4.4 SkyStream player: no prebuffer gate pausing playback.
+    // ignore: dead_code
     if (_disposed || !_gateApplies || _bufferGate != BufferGatePhase.none) {
       return;
     }
@@ -4542,6 +4509,15 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// TorrServer as its piece cache: a viewer who chose 256 MB meant it for
   /// whatever they are watching, and a torrent used to ignore them for a
   /// hard-coded 64.
+  /// SkyStream adaptive buffer target: ~180s HLS/DASH read-ahead,
+  /// less on low tier where memory competes with decoder pool.
+  int get _adaptiveBufferSeconds =>
+      (ref.read(deviceProfileProvider).asData?.value.tier ??
+              DeviceTier.standard) ==
+          DeviceTier.low
+      ? 60
+      : 180;
+
   int get _bufferMb => resolveNetworkBufferMb(
     ref.read(playerSettingsProvider).asData?.value.networkBufferMb,
     ref.read(deviceProfileProvider).asData?.value.tier ?? DeviceTier.standard,

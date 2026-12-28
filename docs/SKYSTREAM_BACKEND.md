@@ -30,3 +30,20 @@ parameters, implemented in YumeFlix's own code):
 YumeFlix addition kept as fallback only: Media3 ExoPlayer
 retries an HLS source once, at the resume point, if libVLC
 cannot start it or its timestamps race (auto fast-forward).
+
+## 3.4.4 player replacement (2026-12-29)
+Device verdict 3.4.3: still fast-forwarding/skipping + lag. Full
+SkyStream clone verified (master f5523ae, GPL-3.0) and compared
+line-by-line. Divergences found in YumeFlix that SkyStream does
+not have: double prefetch stream-filter (buffer reserved twice),
+adaptive-logic=rate (SkyStream: predictive), no per-media
+:adaptive-maxbuffer for HLS/DASH (SkyStream: ~180s), chunk cache
+for direct files, ExoPlayer fallback + racing-detector engine
+switch, prebuffer gate pausing playback, --clock-jitter/
+--clock-synchro/--http-reconnect instance options,
+drop-late-frames disabled. 3.4.4 removes/disables all of those:
+libVLC only, origin-direct, SkyStream media options per media
+(network-caching 1000 VOD/1500 live, adaptive-livedelay 8000,
+adaptive-maxbuffer, prefetch ring direct files), predictive
+adaptive, audiotrack aout. UI unchanged, no SkyStream UI/branding.
+GPL-3.0: source available at DevDoodle-69/YumeFlix-uprated.
