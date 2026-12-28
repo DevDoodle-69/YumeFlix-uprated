@@ -59,7 +59,7 @@ class ReleaseNotificationService {
       android: AndroidInitializationSettings('@mipmap/ic_launcher'),
     );
     await _plugin.initialize(
-      settings: settings,
+      settings,
       onDidReceiveNotificationResponse: (response) =>
           _handlePayload(response.payload),
     );
@@ -239,16 +239,15 @@ class ReleaseNotificationService {
               largeIcon: largeIcon,
               contentTitle: item.title,
               summaryText: body,
-              showBigPictureWhenCollapsed: true,
             )
           : BigTextStyleInformation(body, contentTitle: item.title),
     );
     await _plugin.show(
       // Stable per title: re-announcing replaces instead of stacking.
-      id: item.seenKey.hashCode & 0x7fffffff,
-      title: item.title,
-      body: body,
-      notificationDetails: NotificationDetails(android: details),
+      item.seenKey.hashCode & 0x7fffffff,
+      item.title,
+      body,
+      NotificationDetails(android: details),
       payload: item.payload,
     );
   }
