@@ -35,6 +35,15 @@ val newBuildDir: Directory =
 rootProject.layout.buildDirectory.value(newBuildDir)
 
 subprojects {
+    // androidx.core 1.19 requires AGP 9.1; this build uses AGP 8.13.2.
+    // New notification/workmanager plugins pull 1.19 transitively, so pin
+    // core to the newest line AGP 8.13 accepts.
+    configurations.configureEach {
+        resolutionStrategy {
+            force("androidx.core:core:1.17.0")
+            force("androidx.core:core-ktx:1.17.0")
+        }
+    }
     // Standardize subproject build directories
     val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
     project.layout.buildDirectory.value(newSubprojectBuildDir)
