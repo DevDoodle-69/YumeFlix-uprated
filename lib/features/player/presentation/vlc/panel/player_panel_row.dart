@@ -468,7 +468,8 @@ class _PanelStepperRowState extends State<PanelStepperRow> {
           child: AnimatedContainer(
             duration: HotstarPlayerStyle.fastMotionDuration,
             margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
+            // Extra right padding so the + target clears the drawer edge.
+            padding: const EdgeInsets.fromLTRB(10, 4, 12, 4),
             decoration: panelRowDecoration(
               focused: showFocusIndicator(context, _focused),
               selected: false,
@@ -635,8 +636,13 @@ class _StepIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final metrics = PlayerPanelMetrics.of(context);
+    // At least a 48dp touch target (icon + padding), whatever the panel
+    // metrics say - the delay +/- buttons are thumb targets, not glyphs.
+    final padding = metrics.stepIconPadding < 14
+        ? 14.0
+        : metrics.stepIconPadding;
     return Padding(
-      padding: EdgeInsets.all(metrics.stepIconPadding),
+      padding: EdgeInsets.all(padding),
       child: Icon(
         icon,
         size: metrics.iconSize,

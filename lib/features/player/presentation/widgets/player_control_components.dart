@@ -304,6 +304,7 @@ class PlayerBottomBar extends StatelessWidget {
               // is laid out rather than scrolled: extra runs go above the
               // first and the bar grows upwards.
               : Wrap(
+                  spacing: 6,
                   alignment: WrapAlignment.end,
                   runAlignment: WrapAlignment.end,
                   crossAxisAlignment: WrapCrossAlignment.center,
@@ -403,6 +404,8 @@ class _PlayerActionStripState extends State<PlayerActionStrip> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       mainAxisAlignment: MainAxisAlignment.end,
+                      // Primary controls spaced, not a solid strip of glyphs.
+                      spacing: 6,
                       children: widget.actions,
                     ),
                   ),

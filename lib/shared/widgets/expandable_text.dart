@@ -36,18 +36,30 @@ class _ExpandableTextState extends State<ExpandableText> {
   int? _cachedMaxLines;
   double? _cachedMaxWidth;
   TextStyle? _cachedStyle;
+  double? _cachedTextScale;
+  TextDirection? _cachedDirection;
 
-  bool _recomputeIfNeeded(BoxConstraints constraints) {
+  bool _recomputeIfNeeded(BuildContext context, BoxConstraints constraints) {
+    // The measure must match the render: at a large text scale (or
+    // in RTL) an unscaled LTR measure under-counts lines, so the
+    // synopsis truncated with no Read more toggle to expand it.
+    final textScaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
     if (_cachedText == widget.text &&
         _cachedMaxLines == widget.maxLines &&
         _cachedMaxWidth == constraints.maxWidth &&
-        _cachedStyle == widget.style) {
+        _cachedStyle == widget.style &&
+        _cachedTextScale == textScaler.scale(1) &&
+        _cachedDirection == direction) {
       return _didExceedMaxLines;
     }
+    _cachedTextScale = textScaler.scale(1);
+    _cachedDirection = direction;
     final textPainter = TextPainter(
       text: TextSpan(text: widget.text, style: widget.style),
       maxLines: widget.maxLines,
-      textDirection: TextDirection.ltr,
+      textDirection: direction,
+      textScaler: textScaler,
     )..layout(maxWidth: constraints.maxWidth);
     _didExceedMaxLines = textPainter.didExceedMaxLines;
     textPainter.dispose();
@@ -64,7 +76,7 @@ class _ExpandableTextState extends State<ExpandableText> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isTruncated = _recomputeIfNeeded(constraints);
+        final isTruncated = _recomputeIfNeeded(context, constraints);
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,

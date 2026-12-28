@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/config/tmdb_config.dart';
 import '../../core/network/http_defaults.dart';
 
 /// Normalises an artwork URL coming from a provider plugin.
@@ -56,7 +57,32 @@ String normalizeArtworkUrl(String? raw) {
   if (url.startsWith('http://image.tmdb.org/')) {
     url = 'https://${url.substring('http://'.length)}';
   }
-  return url;
+  return _canonicalTmdbSize(url);
+}
+
+/// One size per artwork kind, whatever size the source used.
+///
+/// The same poster arrived as w500 from a rail, w780 from details
+/// (TV profile), w342 from a plugin — three cache keys for one
+/// image, so navigating re-downloaded and swapped it (the flicker).
+/// Poster-ish sizes canonicalise to [TmdbConfig.posterSizeUrl]'s
+/// size, backdrop sizes to [TmdbConfig.backdropSizeUrl]'s, profile
+/// sizes to [TmdbConfig.profileSizeUrl]'s, so every surface asks
+/// for byte-identical URLs for the same artwork. The fallback
+/// ladder in [artworkUrlCandidates] still walks down on error.
+String _canonicalTmdbSize(String url) {
+  final match = RegExp(
+    r'^(https://image\.tmdb\.org/t/p/)(w185|w342|w500|w780|w1280|h632|original)(/.*)$',
+  ).firstMatch(url);
+  if (match == null) return url;
+  final size = match.group(2)!;
+  final canonical = switch (size) {
+    'w342' || 'w500' || 'w780' => TmdbConfig.posterSizeUrl.split('/').last,
+    'w1280' || 'original' => TmdbConfig.backdropSizeUrl.split('/').last,
+    _ => TmdbConfig.profileSizeUrl.split('/').last,
+  };
+  if (canonical == size) return url;
+  return '${match.group(1)}$canonical${match.group(3)}';
 }
 
 /// Ordered fallback URLs for one artwork item: the normalised URL,

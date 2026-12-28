@@ -10,8 +10,8 @@ import '../../core/storage/settings_repository.dart';
 import '../../core/theme/winter_theme.dart';
 
 /// Winter snow overlay (3.4.5): light falling snowflakes of several
-/// shapes, frozen edge accents, gentle wind sway, and playful pointer
-/// interaction — tap or drag and nearby flakes scatter and swirl.
+/// shapes, gentle wind sway, and playful pointer interaction — tap
+/// or drag and nearby flakes scatter and swirl.
 ///
 /// Own implementation adapted from the common Flutter snowfall pattern
 /// (researched: snow_fall_animation, winter_theme, atmospheric_particles
@@ -22,14 +22,17 @@ import '../../core/theme/winter_theme.dart';
 ///
 /// Physics per flake: gravity against size-based terminal velocity
 /// (drag), wind gust waves, turbulence sway, rotation + tumble,
-/// parallax depth layers, melting near the bottom. Snow caps grow on
-/// the dock/top edges and shed; frost vignette corners, icy dock rim,
-/// breath-cold gradient and sparkle glints are painted accents. Night
-/// flakes carry a soft halo; day flakes are blue-grey for visibility.
-
+/// parallax depth layers, melting near the bottom. Flakes only:
+/// the painted snow caps / icy dock rim / frost corners / halo that
+/// used to ride along obscured text and posters and drew a white
+/// arc over the dock, so they are gone. Flake alpha is baked into
+/// the sprites at a low ceiling, so a flake crossing text or a
+/// poster is a whisper, never a cover.
 ///
 /// Guards, all hard:
 ///  * never over the player route (video + controls stay clean);
+///  * never over detail / title-info routes;
+///  * never over a dialog, sheet or menu (see [modalRouteTracker]);
 ///  * paused when the app is not resumed;
 ///  * reduced motion (disableAnimations) renders nothing;
 ///  * season/mode from Settings (auto Dec 10–Jan 25 / on / off);
@@ -86,11 +89,6 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
   int _frame = 0;
   double _elapsed = 0;
 
-  /// Snow-cap accumulation 0..1, then a shed. Grows over ~40 s of snow,
-  /// sheds in about a second, regrows. Purely visual.
-  double _capGrowth = 0.35;
-  double _shed = 0;
-
   @override
   void initState() {
     super.initState();
@@ -120,9 +118,17 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
     return winterThemeActive(ref.read(winterThemeModeProvider), DateTime.now());
   }
 
+  /// Routes/surfaces snow must never cover: player, detail/info,
+  /// and any modal (dialog/sheet/menu) on top.
+  bool get _suppressed {
+    final router = ref.read(appRouterProvider);
+    return playerRouteIsOnTop(router) ||
+        detailRouteIsOnTop(router) ||
+        modalRouteTracker.modalOnTop.value;
+  }
+
   void _syncTicker() {
-    final shouldRun =
-        _active && !playerRouteIsOnTop(ref.read(appRouterProvider));
+    final shouldRun = _active && !_suppressed;
     if (shouldRun && !_controller.isAnimating) {
       _lastTick = Duration.zero;
       _controller.repeat();
@@ -161,15 +167,6 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
     final gust = gustEnvelope * 44 * (math.sin(t * 0.043) >= 0 ? 1 : -1);
     _wind += ((sway + gust + _pointerVelocity.dx * 0.6) - _wind) * 0.04;
     _pointerVelocity *= 0.92;
-
-    // Snow caps accumulate, then shed.
-    if (_shed > 0) {
-      _shed = math.max(0, _shed - dt / 1.2);
-      _capGrowth = _shed * 0.15;
-    } else {
-      _capGrowth += dt / 40;
-      if (_capGrowth >= 1) _shed = 1;
-    }
 
     for (var i = 0; i < _flakes.length; i++) {
       final flake = _flakes[i];
@@ -214,10 +211,14 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
     );
     final router = ref.watch(appRouterProvider);
     return ListenableBuilder(
-      listenable: router.routerDelegate,
+      // Route changes (player/detail) and modal push/pop both
+      // suppress snow immediately, mid-transition included.
+      listenable: Listenable.merge([
+        router.routerDelegate,
+        modalRouteTracker.modalOnTop,
+      ]),
       builder: (context, _) {
-        final overPlayer = playerRouteIsOnTop(router);
-        final active = _active && !overPlayer;
+        final active = _active && !_suppressed;
         // Ticker sync after build: starting/stopping an animation
         // during build is how frame callbacks get lost.
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -246,9 +247,6 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
                             flakes: List.of(_flakes)
                               ..sort((a, b) => a.depth.compareTo(b.depth)),
                             dark: dark,
-                            capGrowth: _capGrowth,
-                            shed: _shed,
-                            time: _elapsed,
                           ),
                           size: constraints.biggest,
                         );
@@ -278,7 +276,6 @@ class _Flake {
     required this.opacity,
     required this.rotation,
     required this.spin,
-    required this.sparkleSeed,
   });
 
   double x;
@@ -295,7 +292,6 @@ class _Flake {
   final double opacity;
   double rotation;
   double spin;
-  final double sparkleSeed;
   double _phaseTime = 0;
   double melt = 0;
 
@@ -310,9 +306,11 @@ class _Flake {
   }) {
     final shape = _FlakeShape.values[random.nextInt(_FlakeShape.values.length)];
     final depth = 0.35 + random.nextDouble() * 0.65;
+    // Small: a flake crossing a poster or a line of text must
+    // never cover either.
     final baseRadius = shape == _FlakeShape.round
-        ? 1.3 + random.nextDouble() * 2.0
-        : 3.0 + random.nextDouble() * 3.4;
+        ? 1.0 + random.nextDouble() * 1.5
+        : 2.2 + random.nextDouble() * 2.4;
     return _Flake(
       x: random.nextDouble() * size.width,
       y: anywhere
@@ -322,10 +320,11 @@ class _Flake {
       depth: depth,
       phase: random.nextDouble() * math.pi * 2,
       shape: shape,
-      opacity: (0.30 + random.nextDouble() * 0.42) * (0.45 + depth * 0.55),
+      // Low ceiling (max ~0.42, far flakes ~0.08): baked into the
+      // sprite alpha, so text/posters stay readable through snow.
+      opacity: (0.16 + random.nextDouble() * 0.26) * (0.45 + depth * 0.55),
       rotation: random.nextDouble() * math.pi,
       spin: (random.nextDouble() - 0.5) * 0.9,
-      sparkleSeed: random.nextDouble() * 20,
     );
   }
 
@@ -383,17 +382,25 @@ class _Flake {
 
 /// Cached shape sprites: each crystal/branch/diamond is recorded once
 /// as a Picture and replayed with a transform, instead of re-stroking
-/// 18 line segments per flake per frame.
+/// 18 line segments per flake per frame. Alpha is baked into the
+/// sprite colour in coarse buckets (drawPicture has no per-draw
+/// alpha without a saveLayer, which a full-screen overlay must not
+/// pay per frame) — this is what actually keeps flakes translucent
+/// over text and posters.
 class _FlakeSprites {
   static final Map<String, ui.Picture> _cache = {};
   static const double _spriteRadius = 10;
 
-  static ui.Picture of(_FlakeShape shape, bool dark) {
-    final key = '${shape.name}-${dark ? 'night' : 'day'}';
+  static ui.Picture of(_FlakeShape shape, bool dark, double alpha) {
+    // 0.05-wide buckets: a handful of sprites per shape/theme.
+    final bucket = (alpha.clamp(0.0, 1.0) * 20).round();
+    final key = '${shape.name}-${dark ? 'night' : 'day'}-$bucket';
     return _cache.putIfAbsent(key, () {
       final recorder = ui.PictureRecorder();
       final canvas = Canvas(recorder);
-      final color = dark ? Colors.white : const Color(0xFF8FBCDD);
+      final color = (dark ? Colors.white : const Color(0xFF8FBCDD)).withValues(
+        alpha: bucket / 20,
+      );
       final stroke = Paint()
         ..color = color
         ..style = PaintingStyle.stroke
@@ -440,210 +447,30 @@ class _FlakeSprites {
   }
 }
 
+/// Flakes only. No caps, rim, frost, drift, halo or glints: every
+/// painted accent either obscured content or drew a white arc over
+/// the dock / top edge.
 class _SnowPainter extends CustomPainter {
-  const _SnowPainter({
-    required this.flakes,
-    required this.dark,
-    required this.capGrowth,
-    required this.shed,
-    required this.time,
-  });
+  const _SnowPainter({required this.flakes, required this.dark});
 
   final List<_Flake> flakes;
   final bool dark;
-  final double capGrowth;
-  final double shed;
-  final double time;
 
   @override
   void paint(Canvas canvas, Size size) {
-    _paintFrozenAccents(canvas, size);
     for (final flake in flakes) {
       final meltScale = 1 - flake.melt * 0.65;
       final alpha = (flake.opacity * (1 - flake.melt * 0.8)).clamp(0.0, 1.0);
       if (alpha <= 0.01) continue;
       final center = Offset(flake.x, flake.y);
-      // Night halo: a soft radial glow baked as concentric alpha
-      // circles (no blur filter, no saveLayer).
-      if (dark && flake.depth > 0.62) {
-        for (final (scale, a) in [(2.6, 0.05), (1.8, 0.08), (1.25, 0.10)]) {
-          canvas.drawCircle(
-            center,
-            flake.radius * scale * meltScale,
-            Paint()
-              ..color = const Color(0xFFDFF2FF)
-                  .withValues(alpha: a * alpha * 2),
-          );
-        }
-      }
       canvas.save();
       canvas.translate(center.dx, center.dy);
       canvas.rotate(flake.rotation);
       final scale = flake.radius / _FlakeSprites._spriteRadius * meltScale;
       canvas.scale(scale, scale * flake.tumbleScaleY);
-      // Sprite alpha via a colour-filter-free trick: draw at baked
-      // alpha, depth/melt already encoded in scale. A saveLayer only
-      // for the faintest far flakes would cost more than it shows.
-      canvas.drawPicture(_FlakeSprites.of(flake.shape, dark));
+      canvas.drawPicture(_FlakeSprites.of(flake.shape, dark, alpha));
       canvas.restore();
-      // Sparkle glint: a brief four-point twinkle on some flakes.
-      final glint = math.sin(time * 2.2 + flake.sparkleSeed);
-      if (glint > 0.965 && flake.depth > 0.55) {
-        final glintAlpha = (glint - 0.965) / 0.035;
-        final paint = Paint()
-          ..color = Colors.white.withValues(alpha: 0.75 * glintAlpha)
-          ..strokeWidth = 1.1
-          ..strokeCap = StrokeCap.round;
-        final r = flake.radius * 2.1;
-        canvas.drawLine(center - Offset(r, 0), center + Offset(r, 0), paint);
-        canvas.drawLine(center - Offset(0, r), center + Offset(0, r), paint);
-      }
     }
-    _paintSnowCaps(canvas, size);
-  }
-
-  /// Snow caps accumulate on the top edge and the glass dock, then
-  /// shed: the cap slides off in a soft sheet with falling clumps.
-  void _paintSnowCaps(Canvas canvas, Size size) {
-    final capColor = (dark ? Colors.white : const Color(0xFFE8F4FC)).withValues(
-      alpha: dark ? 0.55 : 0.8,
-    );
-    final paint = Paint()..color = capColor;
-    final capHeight = 2 + capGrowth * 7;
-
-    // Top edge cap with a wavy settled line.
-    final top = Path()..moveTo(0, 0);
-    for (var x = 0.0; x <= size.width; x += 18) {
-      top.lineTo(x, capHeight + math.sin(x / 47 + 1.2) * 1.6);
-    }
-    top
-      ..lineTo(size.width, 0)
-      ..close();
-    canvas.drawPath(top, paint);
-
-    // Dock cap + icy rim (phone dock geometry; TV has a sidebar, so
-    // only the frost corners apply there).
-    if (size.width < 720) {
-      final dockWidth = math.min(420.0, size.width - 32);
-      final dockLeft = (size.width - dockWidth) / 2;
-      const dockHeight = 62.0;
-      final dockTop = size.height - dockHeight - 16;
-      final dockRect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(dockLeft, dockTop, dockWidth, dockHeight),
-        const Radius.circular(31),
-      );
-      // Icy rim on the glass dock.
-      canvas.drawRRect(
-        dockRect,
-        Paint()
-          ..color = (dark ? const Color(0xFFCFE9F7) : const Color(0xFF9CC8E8))
-              .withValues(alpha: dark ? 0.35 : 0.5)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.1,
-      );
-      // Settled cap along the dock's top edge.
-      final cap = Path()..moveTo(dockLeft + 14, dockTop + 2);
-      for (var x = dockLeft + 14; x <= dockLeft + dockWidth - 14; x += 16) {
-        final edgeFade = math
-            .sin((x - dockLeft) / dockWidth * math.pi)
-            .clamp(0.0, 1.0);
-        cap.lineTo(
-          x,
-          dockTop + 2 - capHeight * edgeFade + math.sin(x / 39) * 1.3,
-        );
-      }
-      cap
-        ..lineTo(dockLeft + dockWidth - 14, dockTop + 3)
-        ..lineTo(dockLeft + 14, dockTop + 3)
-        ..close();
-      canvas.drawPath(cap, paint);
-
-      // Shed clumps falling off the dock cap.
-      if (shed > 0) {
-        final clumpPaint = Paint()
-          ..color = capColor.withValues(alpha: 0.7 * shed);
-        for (var i = 0; i < 7; i++) {
-          final x = dockLeft + 30 + i * (dockWidth - 60) / 6;
-          final fall = (1 - shed) * 46 + (i.isEven ? 6 : 0);
-          canvas.drawCircle(
-            Offset(x + math.sin(i * 2.4) * 5, dockTop + fall),
-            2.4 + (i % 3),
-            clumpPaint,
-          );
-        }
-      }
-    }
-  }
-
-  /// Frozen environment: breath-cold gradient, frost vignette corners,
-  /// bottom drift. Subtle enough that everything stays visible.
-  void _paintFrozenAccents(Canvas canvas, Size size) {
-    final frost = (dark ? const Color(0xFFCFE9F7) : const Color(0xFF9CC8E8));
-    // Breath-cold gradient from the top.
-    final topGradient = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          frost.withValues(alpha: dark ? 0.12 : 0.16),
-          frost.withValues(alpha: 0),
-        ],
-      ).createShader(Rect.fromLTWH(0, 0, size.width, 90));
-    canvas.drawRect(Rect.fromLTWH(0, 0, size.width, 90), topGradient);
-
-    // Frost vignette corners: radial frost fading inward.
-    for (final corner in [
-      Offset.zero,
-      Offset(size.width, 0),
-      Offset(0, size.height),
-      Offset(size.width, size.height),
-    ]) {
-      final rect = Rect.fromCircle(center: corner, radius: 150);
-      canvas.drawRect(
-        rect,
-        Paint()
-          ..shader = RadialGradient(
-            colors: [
-              frost.withValues(alpha: dark ? 0.14 : 0.18),
-              frost.withValues(alpha: 0),
-            ],
-          ).createShader(rect),
-      );
-    }
-
-    // Corner frost crystals.
-    final crystalPaint = Paint()
-      ..color = frost.withValues(alpha: dark ? 0.22 : 0.30)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2
-      ..strokeCap = StrokeCap.round;
-    for (final corner in [Offset.zero, Offset(size.width, 0)]) {
-      for (var i = 0; i < 5; i++) {
-        final angle =
-            (corner.dx == 0 ? 0.25 : math.pi - 0.25) +
-            (i - 2) * 0.34 * (corner.dx == 0 ? 1 : -1);
-        final length = 20.0 + (i.isEven ? 12 : 0);
-        canvas.drawLine(
-          corner,
-          corner + Offset(math.cos(angle), math.sin(angle).abs()) * length,
-          crystalPaint,
-        );
-      }
-    }
-
-    // Bottom snow drift silhouette.
-    final drift = Path()..moveTo(0, size.height);
-    for (var x = 0.0; x <= size.width; x += 24) {
-      final y = size.height - 7 - math.sin(x / 90) * 3.5;
-      drift.lineTo(x, y);
-    }
-    drift
-      ..lineTo(size.width, size.height)
-      ..close();
-    canvas.drawPath(
-      drift,
-      Paint()..color = frost.withValues(alpha: dark ? 0.13 : 0.20),
-    );
   }
 
   @override

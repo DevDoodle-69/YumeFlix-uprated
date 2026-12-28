@@ -55,8 +55,12 @@ MultimediaItem mergeDetailsItem(MultimediaItem base, MultimediaItem fetched) {
 
   return fetched.copyWith(
     title: pick(fetched.title, base.title),
-    posterUrl: pick(fetched.posterUrl, base.posterUrl),
-    bannerUrl: pickNullable(fetched.bannerUrl, base.bannerUrl),
+    // Artwork already on screen wins: the tapped item's poster /
+    // banner is what the user is looking at, and swapping in the
+    // fetched copy (same art, different host/size/URL) reloaded
+    // and flickered both. Fetched artwork only fills a gap.
+    posterUrl: pick(base.posterUrl, fetched.posterUrl),
+    bannerUrl: pickNullable(base.bannerUrl, fetched.bannerUrl),
     logoUrl: pickNullable(fetched.logoUrl, base.logoUrl),
     description: pickNullable(fetched.description, base.description),
     year: fetched.year ?? base.year,

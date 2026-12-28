@@ -18,11 +18,11 @@ import 'glass_card.dart';
 /// blur on a low-end phone. Translucent canvas tint over a strong
 /// dock-only blur (see [CustomBottomNavBar.fillAlphaDark] /
 /// [CustomBottomNavBar.glassSigma]) so content scrolling underneath
-/// shows as soft blurred colour shapes, never readable text, a
-/// 1 dp specular highlight along the top edge, and a soft black
-/// shadow. The active tab is a sliding pill that morphs (spring
-/// travel + a brief stretch) between destinations while the icon
-/// scales up on the same spring.
+/// shows as soft blurred colour shapes, never readable text, and a
+/// soft black shadow. No specular top highlight: the white arc it
+/// drew along the pill's top edge read as a glow. The active tab is
+/// a sliding pill that morphs (spring travel + a brief stretch)
+/// between destinations while the icon scales up on the same spring.
 ///
 /// [compact] shrinks the dock while the user scrolls down a phone
 /// feed and restores it on scroll up / at the top. It is driven by
@@ -85,12 +85,16 @@ class CustomBottomNavBar extends StatelessWidget {
   /// through the tint instead of greying out.
   static const double glassSaturation = 1.35;
 
-  /// The dock's offset from the screen bottom, respecting the system
-  /// gesture inset. Call this with a context *above* the shell's
-  /// injected bottom padding (the shell itself does); contexts inside
-  /// the shell already carry the reserved inset in their MediaQuery.
+  /// The dock's offset from the screen bottom: the full system
+  /// gesture inset plus a 12 dp margin, so the pill always floats
+  /// clear above the gesture bar instead of overlapping it (the old
+  /// `viewPadding - 8` tucked its bottom edge into the gesture
+  /// area). Call this with a context *above* the shell's injected
+  /// bottom padding (the shell itself does); contexts inside the
+  /// shell already carry the reserved inset in their MediaQuery
+  /// padding (viewPadding itself is left untouched by the shell).
   static double bottomInsetFor(BuildContext context) =>
-      math.max(MediaQuery.viewPaddingOf(context).bottom - 8, 12);
+      MediaQuery.viewPaddingOf(context).bottom + 12;
 
   /// Total vertical space the dock reserves at the bottom of the
   /// screen: dock height + its bottom offset. The shell injects this
@@ -107,14 +111,19 @@ class CustomBottomNavBar extends StatelessWidget {
   /// number that drifts from the dock's real size.
   static double contentBottomPadding(BuildContext context) {
     final padding = MediaQuery.paddingOf(context).bottom;
-    // Inside the shell padding already includes the dock reserve; outside
-    // it (or where injection was missed) it is only the system inset and
-    // last rows slid under the floating dock. Reserve the dock height on
-    // phone widths either way.
+    // Inside the shell padding already includes the dock reserve
+    // (system inset + reserved height, so always >= height + 12);
+    // outside it padding is only the system inset and last rows
+    // would slide under the floating dock, so reserve the dock
+    // there. Never recompute the reserve from an inside-shell
+    // context on top of the injected padding — that double-counted
+    // the dock and left a dead band under every list.
     final phone = MediaQuery.sizeOf(context).shortestSide < 600;
-    final base = phone
-        ? math.max(padding, reservedHeightFor(context))
-        : padding;
+    final base = !phone
+        ? padding
+        : padding >= height + 12
+        ? padding
+        : reservedHeightFor(context);
     return base + 32;
   }
 
@@ -171,7 +180,8 @@ class CustomBottomNavBar extends StatelessWidget {
             height: dockHeight,
             child: GlassSurface(
               borderRadius: BorderRadius.circular(dockHeight / 2),
-              topHighlight: true,
+              // No topHighlight: its white arc along the top edge
+              // read as a glow over the pill.
               sigma: isDark ? glassSigma : glassSigmaLight,
               saturation: glassSaturation,
               // Liquid glass: translucent canvas tint over a strong
@@ -184,7 +194,11 @@ class CustomBottomNavBar extends StatelessWidget {
               fakeFill: isDark
                   ? YumeDesign.background.withValues(alpha: fakeFillAlphaDark)
                   : colorScheme.surface.withValues(alpha: fakeFillAlphaLight),
-              borderColor: Colors.white.withValues(alpha: isDark ? 0.16 : 0.5),
+              // Neutral hairline, not white: a bright white border
+              // plus the old top highlight was the glowing arc.
+              borderColor: colorScheme.onSurface.withValues(
+                alpha: isDark ? 0.14 : 0.18,
+              ),
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -192,15 +206,19 @@ class CustomBottomNavBar extends StatelessWidget {
                   // spring curve and stretches slightly mid-flight
                   // (width overshoot keyed to the travel), then
                   // settles — the liquid part of the liquid glass.
+                  // Balanced inset on every side (7 horizontal /
+                  // 6 vertical) so the green pill sits centred in
+                  // its cell with even breathing room, in both the
+                  // full and compact dock heights.
                   AnimatedPositioned(
                     duration: reduceMotion
                         ? Duration.zero
                         : const Duration(milliseconds: 420),
                     curve: YumeDesign.curveSpring,
-                    left: cellWidth * currentIndex + 5,
-                    top: 5,
-                    bottom: 5,
-                    width: cellWidth - 10,
+                    left: cellWidth * currentIndex + 7,
+                    top: 6,
+                    bottom: 6,
+                    width: cellWidth - 14,
                     child: _MorphingPill(
                       travelKey: currentIndex,
                       reduceMotion: reduceMotion,
@@ -239,7 +257,7 @@ class CustomBottomNavBar extends StatelessWidget {
 }
 
 /// The active-tab pill. Each time [travelKey] changes it briefly
-/// stretches horizontally (scaleX 1 → 1.14 → 1) while the
+/// stretches horizontally (scaleX 1 → 1.06 → 1) while the
 /// [AnimatedPositioned] around it carries it to the new tab, so the
 /// indicator reads as liquid rather than a sliding block. Transform
 /// only; no layout, no blur animation.
@@ -273,8 +291,9 @@ class _MorphingPill extends StatelessWidget {
       duration: const Duration(milliseconds: 420),
       curve: Curves.easeOutCubic,
       builder: (context, t, child) {
-        // sin arch: 0 at both ends, peak stretch mid-travel.
-        final stretch = 1 + 0.14 * math.sin(t * math.pi);
+        // sin arch: 0 at both ends, peak stretch mid-travel. Kept
+        // small so the pill never bulges past its cell padding.
+        final stretch = 1 + 0.06 * math.sin(t * math.pi);
         return Transform.scale(scaleX: stretch, child: child);
       },
       child: pill,

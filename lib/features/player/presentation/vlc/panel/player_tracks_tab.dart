@@ -63,10 +63,11 @@ Duration delayStepFor(PanelStep step) => switch (step) {
 };
 
 /// The stepper's read-out for a delay: whole milliseconds under a second
-/// (`+100ms`, `-500ms`), one decimal of seconds from there (`+1.5s`). Always
-/// signed, so `+0ms` reads as a state and not a blank.
+/// (`+100ms`, `-500ms`), one decimal of seconds from there (`+1.5s`).
+/// Zero reads plain `0ms`, never `+0ms`.
 String delayLabel(Duration delay) {
   final ms = delay.inMilliseconds;
+  if (ms == 0) return '0ms';
   final sign = ms < 0 ? '-' : '+';
   final magnitude = ms.abs();
   if (magnitude < 1000) return '$sign${magnitude}ms';
@@ -164,7 +165,7 @@ class PlayerTracksTab extends StatelessWidget {
     final retryIndex = leading + (listed.isEmpty ? 1 : listed.length);
     final anchor = known
         ? leading + listed.indexWhere((track) => track.id == active)
-        : (_isAudio ? (listed.isEmpty ? retryIndex : 0) : 0);
+        : 0;
 
     final children = <Widget>[
       if (!_isAudio)
@@ -199,13 +200,15 @@ class PlayerTracksTab extends StatelessWidget {
           ),
       // Tracks can arrive after the panel opened. The panel re-reads the list
       // when the engine's revision moves; this is the manual fallback for an
-      // engine that did not say, and the only row an empty Audio tab has.
-      PanelRow(
-        label: l10n.retry,
-        icon: Icons.refresh_rounded,
-        autofocus: autofocus && anchor == retryIndex,
-        onTap: onTracksChanged,
-      ),
+      // engine that did not say. Subtitles only - the Audio drawer has no
+      // Retry row (its list re-reads on the engine's revision alone).
+      if (!_isAudio)
+        PanelRow(
+          label: l10n.retry,
+          icon: Icons.refresh_rounded,
+          autofocus: autofocus && anchor == retryIndex,
+          onTap: onTracksChanged,
+        ),
       if (_isAudio)
         ..._audioExtras(l10n)
       else

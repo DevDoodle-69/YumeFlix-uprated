@@ -20,6 +20,7 @@ import 'addon_providers.dart';
 import 'addon_sources_sheet.dart';
 import 'widgets/stremio_sources_card.dart';
 import '../../../shared/focus/app_focus.dart';
+import '../../../shared/widgets/custom_bottom_nav.dart';
 import '../../../shared/widgets/glass_card.dart';
 
 /// Detail page for an add-on catalog entry, styled to match the TMDB Details Screen.
@@ -786,8 +787,9 @@ class _AddonDetailScreenState extends ConsumerState<AddonDetailScreen> {
                                   !_isDescriptionExpanded,
                             ),
                             child: Padding(
-                              padding: const EdgeInsets.only(top: 4.0),
+                              padding: const EdgeInsets.symmetric(vertical: 10),
                               child: Row(
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Text(
                                     _isDescriptionExpanded
@@ -843,7 +845,11 @@ class _AddonDetailScreenState extends ConsumerState<AddonDetailScreen> {
 
                 // Details Table
                 _buildDetailsTable(context, meta, tmdb: tmdb),
-                const SizedBox(height: 80),
+                // Dock reserve + gesture inset: last content and an
+                // expanded synopsis scroll fully clear.
+                SizedBox(
+                  height: CustomBottomNavBar.contentBottomPadding(context),
+                ),
               ],
             ),
           ),

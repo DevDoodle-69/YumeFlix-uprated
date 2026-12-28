@@ -9,7 +9,12 @@ import '../config/tmdb_config.dart';
 import '../logger/app_logger.dart';
 
 class TmdbService {
-  static final _yearRegex = RegExp(r'\b(19|20)\d{2}\b');
+  /// A year used as a filter: trailing ("Dark 2017") or
+  /// parenthesised ("Dark (2017)"), with a real title before it.
+  /// A year that IS the title ("1917", "1917 2019") must not be
+  /// eaten as a filter — the old first-match regex turned the
+  /// query "1917 2019" into a search for "2019" filtered to 1917.
+  static final _yearRegex = RegExp(r'^(.*\S)\s+\(?((?:19|20)\d{2})\)?\s*$');
   static const _suggestionsCacheTtl = Duration(days: 1);
   static const _detailsCacheTtl = Duration(hours: 1);
   final Dio _dio;
@@ -367,14 +372,12 @@ class TmdbService {
     int? filterYear;
     String? filterLanguageCode;
 
-    final yearMatch = _yearRegex.firstMatch(cleanQuery);
+    final yearMatch = _yearRegex.firstMatch(cleanQuery.trim());
     if (yearMatch != null) {
-      filterYear = int.tryParse(yearMatch.group(0)!);
-      // Remove year from query to improve search relevance
-      cleanQuery = cleanQuery
-          .replaceAll(yearMatch.group(0)!, '')
-          .replaceAll('()', '')
-          .trim();
+      filterYear = int.tryParse(yearMatch.group(2)!);
+      // The title is everything before the trailing year; a year
+      // that is part of the title itself stays in the query.
+      cleanQuery = yearMatch.group(1)!.trim();
     }
 
     // 2. Extract Language (e.g., "Kannada", "Tamil")

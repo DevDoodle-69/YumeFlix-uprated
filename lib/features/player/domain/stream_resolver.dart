@@ -30,6 +30,7 @@ import '../../../core/utils/app_utils.dart';
 import '../../../core/utils/stream_quality_sorter.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../library/presentation/history_provider.dart';
+import 'provider_health.dart';
 import 'source_aggregation.dart';
 import 'source_ranking.dart';
 import '../../settings/presentation/player_settings_provider.dart';
@@ -166,9 +167,21 @@ enum StreamResolutionFailure {
 
 /// Resolution failed in a way worth showing the user.
 class StreamResolutionException implements Exception {
-  const StreamResolutionException(this.failure, {this.detail});
+  const StreamResolutionException(
+    this.failure, {
+    this.detail,
+    this.providerName,
+    this.providerPackage,
+  });
 
   final StreamResolutionFailure failure;
+
+  /// The provider that came up empty/failed, when one did. The error
+  /// screen names it ("AnimeDubHindi returned no streams…") and its
+  /// Pick Another Provider action excludes exactly this package on the
+  /// re-resolve, instead of asking the same dead provider again.
+  final String? providerName;
+  final String? providerPackage;
 
   /// The underlying error text, when there is one worth passing on.
   final String? detail;
@@ -237,7 +250,11 @@ String describeStreamFailure(
         ? l10n.playerNoStreamsFound
         : l10n.playerCouldNotLoadSources(friendlyStreamDetail(failure.detail)),
   StreamResolutionFailure.cancelled => l10n.playerResolutionCancelled,
-  StreamResolutionFailure.noStreams => l10n.playerNoStreamsFound,
+  StreamResolutionFailure.noStreams =>
+    (failure.providerName == null || failure.providerName!.isEmpty)
+        ? l10n.playerNoStreamsFound
+        : '${failure.providerName} returned no streams for this title. '
+              'Pick another provider, or retry.',
 };
 
 /// Where one candidate's health probe has got to.
@@ -327,8 +344,14 @@ Future<ResolvedPlayback> resolvePlayback({
   void Function(int index, ProbeOutcome outcome)? onProbe,
   Future<int>? pick,
   Future<void>? abandon,
+  Set<String> excludedProviders = const <String>{},
+  bool forceProviderSearch = false,
 }) async {
-  final direct = _directStream(item, videoUrl);
+  // Pick Another Provider on a direct file / torrent / addon list
+  // (3.4.6): without this, the direct-stream shortcut handed the same
+  // dead link straight back and "switching" changed nothing. Forced
+  // search is aggregate-only across installed providers, by title.
+  final direct = forceProviderSearch ? null : _directStream(item, videoUrl);
   if (direct != null) {
     final streams = [direct];
     onCandidates?.call(streams);
@@ -337,11 +360,36 @@ Future<ResolvedPlayback> resolvePlayback({
 
   final preloaded = preloadedStreams ?? const <StreamResult>[];
   final preResolved = preResolvedStreams ?? const <StreamResult>[];
-  final provider = _resolveProvider(read, item);
-  if (provider == null && preloaded.isEmpty && preResolved.isEmpty) {
+  // Pick Another Provider (3.4.6): the excluded package is not asked
+  // again — not as primary, not inside aggregation. When the title's own
+  // provider is the excluded one, resolution is aggregate-only across
+  // every other installed provider.
+  var provider = forceProviderSearch ? null : _resolveProvider(read, item);
+  String? excludedPrimaryName;
+  if (provider != null && excludedProviders.contains(provider.packageName)) {
+    excludedPrimaryName = provider.name;
+    provider = null;
+  }
+  final aggregateProviders = read(extensionManagerProvider.notifier)
+      .getAllProviders()
+      .where(
+        (p) =>
+            p.packageName != provider?.packageName &&
+            !excludedProviders.contains(p.packageName) &&
+            p.hasSearch &&
+            !p.isDebug,
+      )
+      .toList();
+  if (provider == null &&
+      preloaded.isEmpty &&
+      preResolved.isEmpty &&
+      aggregateProviders.isEmpty) {
     throw const StreamResolutionException(StreamResolutionFailure.noProvider);
   }
-  if (videoUrl.isEmpty && preloaded.isEmpty && preResolved.isEmpty) {
+  if (videoUrl.isEmpty &&
+      preloaded.isEmpty &&
+      preResolved.isEmpty &&
+      aggregateProviders.isEmpty) {
     throw const StreamResolutionException(
       StreamResolutionFailure.nothingToPlay,
     );
@@ -360,17 +408,22 @@ Future<ResolvedPlayback> resolvePlayback({
   final aggregateFuture = handPicked
       ? Future<List<StreamResult>>.value(const [])
       : aggregateSources(
-          providers: read(extensionManagerProvider.notifier)
-              .getAllProviders()
-              .where(
-                (p) =>
-                    p.packageName != provider?.packageName &&
-                    p.hasSearch &&
-                    !p.isDebug,
-              )
-              .toList(),
+          providers: aggregateProviders,
           item: item,
           episode: episode,
+        );
+
+  /// The fallback wait (3.4.6): the primary came up empty or threw, so
+  /// aggregation is no longer a background extra — it is the only route
+  /// to playback and gets the long grace, joining the in-flight work
+  /// rather than reading its short-grace partial as "nobody has it".
+  Future<List<StreamResult>> fallbackAggregate() => handPicked
+      ? Future<List<StreamResult>>.value(const [])
+      : aggregateSources(
+          providers: aggregateProviders,
+          item: item,
+          episode: episode,
+          grace: kAggregateFallbackGrace,
         );
 
   List<StreamResult> raw;
@@ -386,40 +439,92 @@ Future<ResolvedPlayback> resolvePlayback({
     raw = preResolved;
   } else if (cachedPrimary != null && cachedPrimary.isNotEmpty) {
     raw = cachedPrimary;
+  } else if (provider == null) {
+    // Aggregate-only: the title's provider was excluded (Pick Another
+    // Provider) or none is selected. Full fallback wait, not the grace.
+    raw = await fallbackAggregate();
   } else {
+    final primary = provider;
     try {
       // Progressive (3.4.2): primary and cross-provider aggregate
       // race — whichever produces links first starts playback, the
       // other keeps running in the background (primary still fills
       // the session cache when it lands). One slow/dead provider
       // must never hold the whole title hostage.
-      final primaryFuture = provider!
+      final primaryFuture = primary
           .loadStreams(videoUrl)
           .timeout(kPrimaryLinksTimeout)
           .then((streams) {
-            if (cacheKey != null && streams.isNotEmpty) {
-              _primaryStreamCache.put(
-                cacheKey,
-                List.of(streams),
-                now: DateTime.now(),
-              );
+            if (streams.isNotEmpty) {
+              sharedProviderHealth.recordSuccess(primary.packageName);
+              if (cacheKey != null) {
+                _primaryStreamCache.put(
+                  cacheKey,
+                  List.of(streams),
+                  now: DateTime.now(),
+                );
+              }
+            } else {
+              // Empty is a health signal (3.4.6): demote, so aggregation
+              // and the next title ask healthy providers first. Recorded
+              // here, not at the race verdict, so it lands even when the
+              // aggregate won and nobody is awaiting this future any more.
+              sharedProviderHealth.recordEmpty(primary.packageName);
             }
             return streams;
           });
-      // An aggregate that answers empty must not win the race.
+      // Neither side may win the race with an empty answer (3.4.6): an
+      // empty primary used to win instantly, after which only the
+      // short-grace aggregate partial stood between the viewer and
+      // "No streams found" — even while other providers were still
+      // mid-chain with links coming.
+      final primaryWin = primaryFuture.then(
+        (streams) => streams.isEmpty
+            ? Completer<List<StreamResult>>().future
+            : Future<List<StreamResult>>.value(streams),
+      );
       final aggregateWin = aggregateFuture.then(
         (extra) => extra.isEmpty
             ? Completer<List<StreamResult>>().future
             : Future<List<StreamResult>>.value(extra),
       );
-      raw = await Future.any([primaryFuture, aggregateWin]);
+      // The race can now also end with nobody producing links: primary
+      // empty/failed AND aggregate settled empty. Bound the wait by the
+      // primary settling, then take the full fallback wait below.
+      raw = await Future.any([
+        primaryWin,
+        aggregateWin,
+        // Only an *empty* primary settles the race this way: a non-empty
+        // one must win through primaryWin, never lose to its own shadow.
+        primaryFuture.then(
+          (streams) => streams.isEmpty
+              ? const <StreamResult>[]
+              : Completer<List<StreamResult>>().future,
+        ),
+      ]);
+      if (raw.isEmpty) {
+        // Primary answered empty (demoted above): auto-fallback to the
+        // other providers with the long grace before any error is shown.
+        raw = await fallbackAggregate();
+      }
     } catch (e) {
-      // Primary failed: aggregated sources may still save playback.
-      final extra = await aggregateFuture;
+      // Primary failed: demote it and give aggregated sources the full
+      // fallback wait to save playback.
+      sharedProviderHealth.recordFailure(primary.packageName);
+      final extra = await fallbackAggregate();
       if (extra.isEmpty) {
+        if (isCancelled?.call() ?? false) {
+          throw const StreamResolutionException(
+            StreamResolutionFailure.cancelled,
+          );
+        }
         throw StreamResolutionException(
-          StreamResolutionFailure.loadFailed,
+          isNoStreamsDetail('$e')
+              ? StreamResolutionFailure.noStreams
+              : StreamResolutionFailure.loadFailed,
           detail: '$e',
+          providerName: primary.name,
+          providerPackage: primary.packageName,
         );
       }
       raw = extra;
@@ -437,15 +542,30 @@ Future<ResolvedPlayback> resolvePlayback({
       ),
     ]);
     if (extra.isNotEmpty) raw = mergeSources(raw, extra);
-  } else if (!handPicked) {
-    final extra = await aggregateFuture;
+  } else if (!handPicked && provider != null) {
+    // Raw is empty here only via a hand-picked/pre-resolved empty list
+    // shape the branches above did not take; aggregation still gets its
+    // say before the verdict.
+    final extra = await fallbackAggregate();
     if (extra.isNotEmpty) raw = mergeSources(raw, extra);
   }
   if (isCancelled?.call() ?? false) {
     throw const StreamResolutionException(StreamResolutionFailure.cancelled);
   }
+  // A cached aggregate from the failed resolve may still carry the
+  // excluded provider's own links; switching providers must not hand
+  // them straight back.
+  if (excludedPrimaryName != null) {
+    raw = raw.where((s) => s.providerName != excludedPrimaryName).toList();
+  }
   if (raw.isEmpty) {
-    throw const StreamResolutionException(StreamResolutionFailure.noStreams);
+    throw StreamResolutionException(
+      StreamResolutionFailure.noStreams,
+      providerName: provider?.name ?? excludedPrimaryName,
+      providerPackage:
+          provider?.packageName ??
+          (excludedProviders.isEmpty ? null : excludedProviders.first),
+    );
   }
 
   // Ranking that list again opens a source nobody picked, and a filter can

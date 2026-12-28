@@ -77,7 +77,10 @@ void main() {
       );
       final merged = mergeDetailsItem(base, fetched);
       expect(merged.title, 'Dexter: New Blood');
-      expect(merged.posterUrl, contains('new.jpg'));
+      // Artwork already on screen wins over the fetched copy:
+      // swapping poster/banner URLs mid-page flickered both.
+      expect(merged.posterUrl, base.posterUrl);
+      expect(merged.bannerUrl, base.bannerUrl);
       expect(merged.description, 'Ten years later.');
     });
 

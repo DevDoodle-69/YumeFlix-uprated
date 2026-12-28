@@ -18,9 +18,10 @@
 /// a map on [PanelData] — see the typedef for why.
 library;
 
-import 'player_anchored_list.dart';
-
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+
+import 'player_anchored_list.dart';
 
 import '../../../../../core/domain/entity/multimedia_item.dart';
 import '../../../../../l10n/generated/app_localizations.dart';
@@ -28,7 +29,7 @@ import '../../widgets/hotstar_player_style.dart';
 import 'player_panel_data.dart';
 import 'player_panel_row.dart';
 
-class PlayerEpisodesTab extends StatelessWidget {
+class PlayerEpisodesTab extends StatefulWidget {
   const PlayerEpisodesTab({
     required this.episodes,
     required this.onPick,
@@ -61,7 +62,37 @@ class PlayerEpisodesTab extends StatelessWidget {
   final EpisodeProgressLookup? episodeProgress;
 
   @override
+  State<PlayerEpisodesTab> createState() => _PlayerEpisodesTabState();
+}
+
+class _PlayerEpisodesTabState extends State<PlayerEpisodesTab> {
+  List<Episode>? _preloadedFor;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Preload/cache the first screenful of stills so rows do not pop in
+    // one by one while scrolling; CachedNetworkImage keeps them on disk
+    // for the next open of the drawer.
+    if (identical(_preloadedFor, widget.episodes)) return;
+    _preloadedFor = widget.episodes;
+    for (final episode in widget.episodes.take(16)) {
+      final url = episode.posterUrl;
+      if (url != null && url.isNotEmpty) {
+        precacheImage(CachedNetworkImageProvider(url), context)
+            .catchError((Object _) {});
+      }
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final episodes = widget.episodes;
+    final currentEpisode = widget.currentEpisode;
+    final anchorIndex = widget.anchorIndex;
+    final autofocus = widget.autofocus;
+    final episodeProgress = widget.episodeProgress;
+    final onPick = widget.onPick;
     final l10n = AppLocalizations.of(context)!;
     if (episodes.isEmpty) return PanelEmpty(text: l10n.noEpisodesFound);
 
@@ -138,9 +169,9 @@ class PlayerEpisodesTab extends StatelessWidget {
 
   String? _detail(AppLocalizations l10n, Episode episode) {
     final runtime = episode.runtime;
-    final aired = episode.airDate?.trim();
+    final aired = formatEpisodeAirDate(episode.airDate);
     final parts = <String>[
-      if (aired != null && aired.isNotEmpty) aired,
+      ?aired,
       if (runtime != null && runtime > 0) l10n.playerRuntimeMinutes(runtime),
     ];
     return parts.isEmpty ? null : parts.join(' · ');
@@ -191,14 +222,15 @@ class _EpisodeThumbnail extends StatelessWidget {
           fit: StackFit.expand,
           children: <Widget>[
             if (poster != null && poster.isNotEmpty)
-              Image.network(
-                poster,
+              CachedNetworkImage(
+                imageUrl: poster,
                 fit: BoxFit.cover,
+                memCacheWidth: 288,
+                fadeInDuration: const Duration(milliseconds: 180),
                 // A still that will not load is not worth an error box in a
                 // list somebody is trying to read.
-                errorBuilder: (_, _, _) => const _ThumbPlaceholder(),
-                loadingBuilder: (context, child, progress) =>
-                    progress == null ? child : const _ThumbPlaceholder(),
+                errorWidget: (_, _, _) => const _ThumbPlaceholder(),
+                placeholder: (_, _) => const _ThumbShimmer(),
               )
             else
               const _ThumbPlaceholder(),
@@ -252,6 +284,63 @@ class _ThumbPlaceholder extends StatelessWidget {
           Icons.movie_outlined,
           color: HotstarPlayerStyle.mutedText,
           size: 20,
+        ),
+      ),
+    );
+  }
+}
+
+/// `2013-04-06` / full ISO timestamps -> `Apr 6, 2013`. Unparseable or
+/// empty dates are dropped rather than shown raw.
+String? formatEpisodeAirDate(String? raw) {
+  final value = raw?.trim() ?? '';
+  if (value.isEmpty) return null;
+  final parsed = DateTime.tryParse(value);
+  if (parsed == null) return null;
+  const months = <String>[
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  return '${months[parsed.month - 1]} ${parsed.day}, ${parsed.year}';
+}
+
+/// Animated shimmer shown while an episode still loads (cached afterwards).
+class _ThumbShimmer extends StatefulWidget {
+  const _ThumbShimmer();
+
+  @override
+  State<_ThumbShimmer> createState() => _ThumbShimmerState();
+}
+
+class _ThumbShimmerState extends State<_ThumbShimmer>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) => ColoredBox(
+        color: Color.lerp(
+          const Color(0x14FFFFFF),
+          const Color(0x2EFFFFFF),
+          _controller.value,
+        )!,
+        child: const Center(
+          child: Icon(
+            Icons.movie_outlined,
+            color: HotstarPlayerStyle.mutedText,
+            size: 20,
+          ),
         ),
       ),
     );

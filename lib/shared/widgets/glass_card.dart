@@ -40,6 +40,21 @@ bool isDisplayableRating(double? rating) =>
 bool isDisplayableRatingText(String? rating) =>
     isDisplayableRating(double.tryParse(rating?.trim() ?? ''));
 
+/// The one rating format everywhere: one decimal, e.g. "7.6" —
+/// rendered with the star as ★ 7.6. Providers hand back "7.600",
+/// "7.6/10", "76%"-style strings and raw doubles; normalising at
+/// the chip means no surface can show a different shape. Returns
+/// null for a rating that should not be shown at all.
+String? formatRating(Object? rating) {
+  final value = switch (rating) {
+    final num n => n.toDouble(),
+    final String s => double.tryParse(s.trim().split('/').first.trim()),
+    _ => null,
+  };
+  if (!isDisplayableRating(value)) return null;
+  return value!.toStringAsFixed(1);
+}
+
 /// Standard saturation colour matrix (luma weights 0.2126/0.7152/0.0722).
 List<double> _saturationMatrix(double s) {
   const r = 0.2126, g = 0.7152, b = 0.0722;
@@ -320,17 +335,23 @@ class GlassChip extends StatelessWidget {
     );
   }
 
-  /// A rating chip: white star + value, e.g. "8.4", in neutral glass.
-  /// No amber, no coloured badge. A non-positive / unparseable value
-  /// renders nothing (see [isDisplayableRating]) — the central guard,
-  /// so no call site can show "star 0.0" by forgetting its own check.
+  /// A rating chip: ★ + one-decimal value (★ 7.6), in neutral
+  /// glass. No amber, no coloured badge. The value is normalised
+  /// through [formatRating], so "7.600" and "7.6/10" render the
+  /// same as 7.6 everywhere. A non-positive / unparseable value
+  /// renders nothing — the central guard, so no call site can show
+  /// "star 0.0" by forgetting its own check.
   factory GlassChip.rating(String value, {Key? key}) {
-    return GlassChip(key: key, label: value, icon: Icons.star_rounded);
+    return GlassChip(
+      key: key,
+      label: formatRating(value) ?? value,
+      icon: Icons.star_rounded,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (icon == Icons.star_rounded && !isDisplayableRatingText(label)) {
+    if (icon == Icons.star_rounded && formatRating(label) == null) {
       return const SizedBox.shrink();
     }
     final isDark = Theme.of(context).brightness == Brightness.dark;

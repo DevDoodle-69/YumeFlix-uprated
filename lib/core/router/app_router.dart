@@ -437,6 +437,73 @@ bool playerRouteIsOnTop(GoRouter router) {
   return router.state.uri.path == kPlayerRoutePath;
 }
 
+/// Path of the route on top of the root Navigator, or '' before the
+/// first match. Pushed locations are read off the top match (see
+/// [playerRouteIsOnTop]); dialogs/sheets do not change it.
+String topRoutePath(GoRouter router) {
+  if (router.routerDelegate.currentConfiguration.isEmpty) return '';
+  return router.state.uri.path;
+}
+
+/// Detail / title-info locations: full-screen pages where the
+/// bottom dock and the winter snow must both stand down.
+const Set<String> kDetailRoutePaths = {
+  '/details',
+  '/tmdb-details',
+  '/addon-detail',
+};
+
+bool detailRouteIsOnTop(GoRouter router) =>
+    kDetailRoutePaths.contains(topRoutePath(router));
+
+/// Whether a dialog, sheet or menu (any [PopupRoute]) is currently
+/// on top of the root Navigator. Dialogs do not change the router
+/// location, so the snow overlay cannot see them through
+/// [topRoutePath] — this observer is the one place that can.
+/// Registered on the [GoRouter] below; root-navigator popups are
+/// where every dialog/sheet in the app is shown.
+class ModalRouteTracker extends NavigatorObserver {
+  final ValueNotifier<bool> modalOnTop = ValueNotifier<bool>(false);
+  final List<Route<dynamic>> _stack = [];
+
+  void _sync() {
+    final onTop = _stack.isNotEmpty && _stack.last is PopupRoute;
+    if (modalOnTop.value != onTop) modalOnTop.value = onTop;
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _stack.add(route);
+    _sync();
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _stack.remove(route);
+    _sync();
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _stack.remove(route);
+    _sync();
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    final index = oldRoute == null ? -1 : _stack.indexOf(oldRoute);
+    if (index >= 0 && newRoute != null) {
+      _stack[index] = newRoute;
+    } else if (newRoute != null) {
+      _stack.add(newRoute);
+    }
+    _sync();
+  }
+}
+
+/// The app's single [ModalRouteTracker] (see its doc).
+final modalRouteTracker = ModalRouteTracker();
+
 @TypedGoRoute<PlayerRoute>(path: '/player')
 class PlayerRoute extends GoRouteData with $PlayerRoute {
   const PlayerRoute({required this.$extra});
@@ -515,6 +582,7 @@ GoRouter appRouter(Ref ref) {
     debugLogDiagnostics: kDebugMode,
     routes: $appRoutes,
     extraCodec: const RouteExtraCodec(),
+    observers: [modalRouteTracker],
   );
 }
 

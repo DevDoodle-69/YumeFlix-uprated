@@ -282,6 +282,12 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// black rectangle. Until this is true the startup view stays up.
   bool _sawFrames = false;
 
+  /// Playback has produced a picture at least once this session. After that
+  /// a failover/reopen must not flash the full-screen startup/source-picker
+  /// view again: the held video surface stays up with only a subtle centred
+  /// buffering spinner until the next picture (or the terminal error view).
+  bool _everSawFrames = false;
+
   /// The pre-buffer / rebuffer gate (3.2.0, buffering_policy.dart):
   /// playback is held paused until enough media is buffered ahead, then
   /// released to play smoothly - the viewer's explicit preference over
@@ -432,6 +438,12 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// to say who it is waiting on. Null when no plugin is involved: a local
   /// file, a direct link, or sources a sheet already gathered.
   String? _pluginName;
+
+  /// The provider that came up empty/failed on the last resolve, from the
+  /// resolver's exception. Pick Another Provider excludes exactly this
+  /// package; without it the button would re-ask the same dead provider
+  /// and land on the same error (3.4.6).
+  String? _failedProviderPackage;
 
   /// The episode currently playing. Mutable because advancing swaps media on
   /// this same State rather than pushing a new route.
@@ -1018,7 +1030,10 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   ///
   /// Everything that can fail is inside one try, so every failure lands on the
   /// error state rather than as an exception out of initState.
-  Future<void> _start() async {
+  Future<void> _start({
+    Set<String> excludedProviders = const <String>{},
+    bool forceProviderSearch = false,
+  }) async {
     // Everything this run learns is stamped with this, so the previous run's
     // stragglers - a probe still in flight when the viewer advanced - can be
     // told apart from this one's answers and dropped.
@@ -1057,9 +1072,14 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
           },
         );
     try {
-      _pluginName = _preloaded == null
-          ? pluginFor(_read, widget.item, _videoUrl)?.name
+      final asking = _preloaded == null
+          ? pluginFor(_read, widget.item, _videoUrl)
           : null;
+      _pluginName =
+          forceProviderSearch ||
+              (asking != null && excludedProviders.contains(asking.packageName))
+          ? 'another provider'
+          : asking?.name;
       // Plugin resolution is a network round trip and can be the longest part
       // of startup. The view narrates it from what [_onCandidates] and
       // [_onProbe] record, and a row picked during the probe race ends it.
@@ -1068,7 +1088,9 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       // trip; everything downstream - quality, saved source, probe race -
       // still runs, and the race usually settles from the probe samples
       // the warm-up measured. A hand-picked list outranks it.
-      final preResolved = _preloaded == null
+      // A pre-warmed list is the excluded provider's own answer when
+      // switching providers; it must not short-circuit the switch.
+      final preResolved = _preloaded == null && excludedProviders.isEmpty
           ? sharedPrewarmCoordinator.cache.get(
               prewarmKey(itemUrl: widget.item.url, videoUrl: _videoUrl),
               now: DateTime.now(),
@@ -1081,13 +1103,26 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         episode: currentEpisode,
         preloadedStreams: _preloaded,
         preResolvedStreams: preResolved,
-        isCancelled: () => _disposed,
+        excludedProviders: excludedProviders,
+        forceProviderSearch: forceProviderSearch,
+        // Back cancels this resolve (3.4.6): leaving bumps the generation
+        // and latches the leave guard, and the resolver must hear that as
+        // cancellation — not finish into a "Getting links" rebuild or an
+        // error setState on a route already popping to Title Info.
+        isCancelled: () =>
+            _disposed ||
+            _leaveGuard.isLeaving ||
+            generation != _resolveGeneration,
         onCandidates: (streams) => _onCandidates(generation, streams),
         onProbe: (index, outcome) => _onProbe(generation, index, outcome),
         pick: pick.future,
         abandon: abandon.future,
       );
-      if (_disposed) return;
+      if (_disposed ||
+          _leaveGuard.isLeaving ||
+          generation != _resolveGeneration) {
+        return;
+      }
       _resolved = resolved;
       _publishPanelData();
       // The race is over. A pick from here on is held for the first open -
@@ -1121,7 +1156,11 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       // resumes rather than restarts. The lookup falls back to the local
       // answer on any tracker failure.
       _initialResume = await resumeLookup;
-      if (_disposed) return;
+      if (_disposed ||
+          _leaveGuard.isLeaving ||
+          generation != _resolveGeneration) {
+        return;
+      }
       // From here the resume point belongs to the session rather than to the
       // stored history entry: every later attempt, failover or hand-picked,
       // starts from wherever playback actually got to.
@@ -1150,6 +1189,17 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       _awaitingFirstOpen = false;
       await _openAttempt(first, startAt: _resumePosition);
     } catch (e) {
+      // A superseded or leaving resolve says nothing (3.4.6): Back from
+      // the error/no-streams screen must return to Title Info, never
+      // retrigger "Getting links" or repaint the error mid-pop.
+      if (_disposed ||
+          _leaveGuard.isLeaving ||
+          generation != _resolveGeneration) {
+        return;
+      }
+      if (e is StreamResolutionException) {
+        _failedProviderPackage = e.providerPackage;
+      }
       final l10n = _l10n;
       _fail(switch ((e, l10n)) {
         (final StreamResolutionException f, final AppLocalizations t) =>
@@ -1564,9 +1614,9 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       // turns straight back off - and would show it for those two frames.
       enable: _subtitlesOffPending
           ? null
-          : preferredSubtitleIndex(
+          : preferredSubtitleIndexForChain(
               sideCarLanguages,
-              _read(subtitleLanguageProvider),
+              _subtitleLanguageChain(),
             ),
     );
     if (_disposed || generation != _generation) return;
@@ -1886,6 +1936,20 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     }
   }
 
+  /// Subtitle auto-select order: the viewer's preferred language, then the
+  /// device's languages in order, then English. Never an arbitrary first /
+  /// last track (the classic Spanish-by-default bug): if none of the chain
+  /// is present, no subtitle is auto-selected at all.
+  List<String?> _subtitleLanguageChain() {
+    final preferred = _read(subtitleLanguageProvider).trim().toLowerCase();
+    return <String?>[
+      if (preferred.isNotEmpty && preferred != 'all') preferred,
+      for (final locale in WidgetsBinding.instance.platformDispatcher.locales)
+        locale.languageCode,
+      'en',
+    ];
+  }
+
   /// Auto-selects the preferred subtitle language on embedded tracks
   /// (3.4.5). Side-cars already matched at add time; an MKV's embedded
   /// Hindi/English subtitle now gets the same treatment. Skipped when
@@ -1895,17 +1959,35 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     if (_preferredSubtitleApplied || _disposed) return;
     _preferredSubtitleApplied = true;
     if (_subtitlesOffPending || _rememberedSubtitle != null) return;
-    final preferred = _read(subtitleLanguageProvider).trim().toLowerCase();
-    if (preferred.isEmpty || preferred == 'all') return;
     final generation = _generation;
     try {
       final tracks = await _controller.getSubtitleTracks();
       if (_disposed || generation != _generation || tracks.isEmpty) return;
-      final picked = pickTrackForLanguage([
+      final choices = [
         for (final track in tracks)
           TrackChoice(id: track.id, name: track.name, language: track.language),
-      ], preferred);
-      if (picked == null) return;
+      ];
+      TrackChoice? picked;
+      for (final language in _subtitleLanguageChain()) {
+        if (language == null || language.isEmpty) continue;
+        final candidate = pickTrackForLanguage(choices, language);
+        // Only a declared-language or named match counts (>= 90). A weak
+        // dual/multi hint must not hand the viewer an arbitrary language.
+        if (candidate != null &&
+            trackLanguageScore(candidate, language) >= 90) {
+          picked = candidate;
+          break;
+        }
+      }
+      if (_disposed || generation != _generation) return;
+      if (picked == null) {
+        // Nothing in the chain: drop whatever the engine auto-selected
+        // rather than leaving an arbitrary language on screen.
+        if (_controller.value.activeSubtitleTrackId != null) {
+          await _disableSubtitles();
+        }
+        return;
+      }
       if (_controller.value.activeSubtitleTrackId != picked.id) {
         await _controller.setSubtitleTrack(picked.id);
       }
@@ -3247,7 +3329,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// is no working session behind it to put back, so a pick that will not play
   /// should walk the failover ladder like any other candidate.
   void _pickSource(int index, {required bool onTrial}) {
-    if (_disposed) return;
+    if (_disposed || !mounted || _leaveGuard.isLeaving) return;
     // Before this resolve has opened anything there is nothing to switch away
     // from, so a pick is this resolve's choice: it ends the probe race if the
     // race is still running, and [_start] opens it either way. Recorded as
@@ -3293,7 +3375,12 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// no session behind the pick to put back if it will not open, and it walks
   /// the failover ladder from there like any other source.
   void _pickFromStartup(int index) {
-    if (_disposed || (_pickCooldown?.isActive ?? false)) return;
+    if (_disposed ||
+        !mounted ||
+        _leaveGuard.isLeaving ||
+        (_pickCooldown?.isActive ?? false)) {
+      return;
+    }
     // A remote repeats OK while it is held. Without this one long press on a
     // row whose source fails fast reopens it again and again.
     _pickCooldown = Timer(const Duration(milliseconds: 700), () {});
@@ -3941,6 +4028,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // Ahead of the early return on purpose: `_setSawFrames(false)` is called
     // twice on some paths and the second call would otherwise do nothing.
     if (!value) _clearLock();
+    if (value) _everSawFrames = true;
     if (_sawFrames == value) return;
     _sawFrames = value;
     if (mounted && !_disposed) setState(() {});
@@ -4128,6 +4216,10 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     _generation++;
     _resolveGeneration++;
     _abandonPendingResolve();
+    // Nothing scheduled may re-resolve or reopen behind the pop.
+    _reopenTimer?.cancel();
+    _reopenTimer = null;
+    _firstFrameDeadline?.cancel();
     // Write progress from the last observed sample before the stop zeroes
     // the engine's position - the same order dispose uses.
     _flushProgress();
@@ -4148,9 +4240,13 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         // dispose releases the native player regardless.
       }
     }
-    // Restore portrait BEFORE the pop now that pause/stop quiesced the
-    // decoder (3.1.2): post-frame-only restore left details stuck
-    // landscape on device. Post-frame below re-asserts with force.
+    // Restore exactly once, here on leave (3.4.6): the error screen
+    // stays landscape until this moment, then one portrait request goes
+    // out with the pop back to Title Info. The old path issued it three
+    // times (here, post-frame with force, dispose with force) while the
+    // details route asserted portrait per rebuild — the spin loop. The
+    // service now treats a delivered restore as final; dispose remains
+    // only as the retry if this request failed at the channel.
     _orientation.onBack(_form);
     if (!mounted) return;
     final navigator = Navigator.of(context);
@@ -4162,15 +4258,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     } else {
       unawaited(SystemNavigator.pop());
     }
-    // Orientation restore AFTER the pop (3.1.0 exit-crash fix): restoring
-    // before it rotated/resized the activity while the decoder still owned
-    // the landscape surface - surface destruction racing frame queueing is
-    // a native crash no Dart guard can catch. Post-frame, the route and
-    // its surface are gone; dispose re-issues if this is missed. The
-    // service makes the restore terminal either way.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _platform.restoreOrientation(_form, force: true);
-    });
   }
 
   /// What Back does on a locked screen: two presses to get out.
@@ -4306,6 +4393,12 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // the whole controls subtree, so the chip that undoes the lock goes with
     // it and Back would do nothing on the first press.
     _clearLock();
+    // The error/no-streams screen stays landscape until Back pops it
+    // (3.4.6): pin here, restore only in _leave. Idempotent while pinned
+    // and blocked once leaving, so this cannot fight the restore.
+    if (_form.pinsOrientation && !_leaveGuard.isLeaving) {
+      _orientation.onPlaybackTick();
+    }
     setState(() {
       _stage = _Stage.failed;
       // Resolution itself can fail before anything opened. A pick from the
@@ -4516,11 +4609,20 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // playing is landscape on phone/tablet, exit restores portrait.
     // If the window is portrait while playing, something overrode the
     // pin — force it back (throttled in the service).
-    if (_form.pinsOrientation && _stage == _Stage.playing) {
+    // Playing *and* failed stay landscape (3.4.6): the error screen
+    // flipping portrait while Retry/Switch are being read — then back
+    // when a retry pins landscape again — was half the spin. Restore
+    // happens once, on leave; the service throttle + released latch
+    // keep this assert from becoming channel spam or fighting the pop.
+    if (_form.pinsOrientation &&
+        (_stage == _Stage.playing || _stage == _Stage.failed) &&
+        !_leaveGuard.isLeaving) {
       final size = MediaQuery.sizeOf(context);
       if (size.height > size.width) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && !_disposed) _orientation.assertLandscape();
+          if (mounted && !_disposed && !_leaveGuard.isLeaving) {
+            _orientation.assertLandscape();
+          }
         });
       }
     }
@@ -4571,8 +4673,36 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
             // is one element across all of it: the player is inserted
             // beneath it as opening begins, and unkeyed it would be rebuilt
             // there with its list back at the top.
-            if (_stage != _Stage.playing || (!_inPip && !_sawFrames))
+            if (_stage != _Stage.playing ||
+                (!_inPip && !_sawFrames && !_everSawFrames))
               _startupView(l10n, isTv: isTv),
+            // Mid-playback reopen/failover after a picture has played: no
+            // full-screen reload flash, just a subtle centred spinner over
+            // the held surface. Back (PopScope) still leaves to Title Info.
+            if (_stage == _Stage.playing &&
+                !_inPip &&
+                !_sawFrames &&
+                _everSawFrames)
+              const Center(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Color(0x66000000),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.all(14),
+                      child: SizedBox.square(
+                        dimension: 28,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 3,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             // At PiP size the frame is about a sixth of the screen: bars,
             // scrims and gesture layers are an unreadable smear over most of
             // it, and there is nothing there to tap them with anyway.
@@ -4831,7 +4961,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// failure may have been in resolution itself, and every recovery budget is
   /// spent by the time this screen is reachable.
   void _retry() {
-    if (_disposed) return;
+    if (_disposed || !mounted || _leaveGuard.isLeaving) return;
     _tried.clear();
     _exoFailedIndexes.clear();
     _revertTo = null;
@@ -4844,6 +4974,44 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     });
     _publishPanelData();
     unawaited(_start());
+  }
+
+  /// Switch Source / Pick Another Provider from the failed stage (3.4.6).
+  ///
+  /// Always offered beside Retry, even with one source or none: with a
+  /// list it opens the source picker; with nothing (the AnimeDubHindi
+  /// no-streams shape) it re-resolves excluding the provider that came
+  /// up empty, so aggregation across the other installed providers gets
+  /// the title instead of the same dead provider being asked again.
+  void _switchSourceOrProvider({required bool hasSourceList}) {
+    if (_disposed || !mounted || _leaveGuard.isLeaving) return;
+    if (hasSourceList) {
+      unawaited(_openPanel(PlayerPanelTab.sources, onTrial: false));
+      return;
+    }
+    final excluded = <String>{
+      ?_failedProviderPackage,
+      // No exception identity (e.g. every candidate failed to open):
+      // exclude whoever this resolve asked, by package if known.
+      if (_failedProviderPackage == null)
+        ?pluginFor(_read, widget.item, _videoUrl)?.packageName,
+    };
+    _tried.clear();
+    _exoFailedIndexes.clear();
+    _revertTo = null;
+    _attemptRetries = 0;
+    _liveReconnects = 0;
+    // A hand-picked/preloaded list is the failed provider's own answer;
+    // switching providers must resolve afresh without it.
+    _preloaded = null;
+    _resolved = null;
+    setState(() {
+      _stage = _Stage.resolving;
+      _error = '';
+      _status = '';
+    });
+    _publishPanelData();
+    unawaited(_start(excludedProviders: excluded, forceProviderSearch: true));
   }
 
   Widget _statusPill(String text) => SafeArea(
@@ -4908,6 +5076,15 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       onPick: _pickFromStartup,
       onBack: _handleBack,
       onRetry: _retry,
+      // Beside Retry on the error view, always (3.4.6) — even one source
+      // or none. A list opens the picker (not on trial: no working
+      // session to revert to); no list re-resolves on another provider.
+      onSwitchSource: failed
+          ? () => _switchSourceOrProvider(hasSourceList: sources.length > 1)
+          : null,
+      switchSourceLabel: sources.length > 1
+          ? 'Switch Source'
+          : 'Pick Another Provider',
       // Desktop only, like the gesture over the video it mirrors: a phone or
       // a television has no window to full-screen.
       onDoubleClick: _fullscreenAvailable ? _toggleFullscreen : null,

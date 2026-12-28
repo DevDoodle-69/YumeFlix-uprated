@@ -91,3 +91,20 @@ String? _primarySubtag(String? tag) {
   if (primary.isEmpty || primary == 'und') return null;
   return primary;
 }
+
+/// Index of the first entry matching any language in [preferences], tried
+/// in order (preferred -> device -> English), or `null` when none matches.
+/// Null must mean "select nothing", never "whatever came last".
+int? preferredSubtitleIndexForChain(
+  List<String?> languages,
+  List<String?> preferences,
+) {
+  final seen = <String>{};
+  for (final preference in preferences) {
+    final want = _primarySubtag(preference);
+    if (want == null || !seen.add(want)) continue;
+    final index = preferredSubtitleIndex(languages, want);
+    if (index != null) return index;
+  }
+  return null;
+}

@@ -264,14 +264,18 @@ class _LivePill extends StatelessWidget {
 /// and by the play/pause button so they look identical (they both appear in the
 /// screen centre on touch).
 class _PlayerSpinner extends StatelessWidget {
-  const _PlayerSpinner();
+  const _PlayerSpinner({this.dimension = 42});
+
+  final double dimension;
 
   @override
   Widget build(BuildContext context) {
-    return const SizedBox(
-      width: 42,
-      height: 42,
-      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3.5),
+    return SizedBox.square(
+      dimension: dimension,
+      child: const CircularProgressIndicator(
+        color: Colors.white,
+        strokeWidth: 3,
+      ),
     );
   }
 }
@@ -286,8 +290,22 @@ class PlayerBufferingIndicator extends StatelessWidget {
   const PlayerBufferingIndicator({super.key});
 
   @override
-  Widget build(BuildContext context) =>
-      const IgnorePointer(child: Center(child: _PlayerSpinner()));
+  Widget build(BuildContext context) => const IgnorePointer(
+    child: Center(
+      // Subtle centred pill over the held frame - never a full-screen
+      // reload flash once playback has started.
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Color(0x66000000),
+          shape: BoxShape.circle,
+        ),
+        child: Padding(
+          padding: EdgeInsets.all(14),
+          child: _PlayerSpinner(dimension: 28),
+        ),
+      ),
+    ),
+  );
 }
 
 class _TrackInterval {

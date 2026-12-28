@@ -32,6 +32,7 @@ import '../../player/presentation/player_platform_service.dart';
 import '../../sources/presentation/plugin_sources_sheet.dart';
 import '../../../../shared/widgets/thumbnail_error_placeholder.dart';
 import '../../../../shared/widgets/shimmer_placeholder.dart';
+import '../../../../shared/widgets/custom_bottom_nav.dart';
 import '../../../../shared/widgets/glass_card.dart';
 
 class TmdbMovieDetailsScreen extends ConsumerStatefulWidget {
@@ -819,8 +820,14 @@ class _TmdbMovieDetailsScreenState
                                     !_isDescriptionExpanded,
                               ),
                               child: Padding(
-                                padding: const EdgeInsets.only(top: 4.0),
+                                // Full-height touch target: the toggle
+                                // must never be the clipped sliver at
+                                // the synopsis' bottom edge.
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 10,
+                                ),
                                 child: Row(
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Text(
                                       _isDescriptionExpanded
@@ -947,10 +954,13 @@ class _TmdbMovieDetailsScreenState
 
                     const SizedBox(height: 32),
 
-                    // Safe Area padding
-
-                    // Safe Area padding
-                    const SizedBox(height: 40),
+                    // Bottom scroll padding: dock reserve + gesture
+                    // inset + breathing room, so the last rows (and
+                    // an expanded synopsis) scroll fully clear of
+                    // the bottom edge instead of clipping under it.
+                    SizedBox(
+                      height: CustomBottomNavBar.contentBottomPadding(context),
+                    ),
                   ],
                 ),
               ),

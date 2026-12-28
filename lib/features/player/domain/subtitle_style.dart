@@ -43,5 +43,12 @@ VlcSubtitleStyle subtitleStyleFrom(PlayerSettings settings) {
     backgroundColor: background.a == 0 ? null : background,
     outlineColor: const Color(0xFF000000),
     outlineThickness: 2,
+    // Raised clear of the bottom HUD (scrubber + control row) so subtitles
+    // are never covered when the chrome is visible. libVLC's --sub-margin
+    // is a creation-time option in this fork - there is no runtime API to
+    // move subtitles only while the HUD is up - so the margin is set once,
+    // high enough for the HUD, instead of toggling (which would need a
+    // media reopen and a visible flash).
+    marginPixels: 96,
   );
 }

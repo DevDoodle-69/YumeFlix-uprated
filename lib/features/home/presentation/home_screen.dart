@@ -46,7 +46,6 @@ import 'package:yumeflix/shared/widgets/glass_card.dart';
 import 'package:yumeflix/shared/widgets/section_header.dart';
 import 'package:yumeflix/shared/widgets/shimmer_placeholder.dart';
 
-import 'delegates/home_search_delegate.dart';
 import 'home_provider.dart';
 import 'home_state.dart';
 
@@ -190,15 +189,17 @@ double homeScrolledTopFadeOpacity(double offset, double heroHeight) =>
 /// the pill shrinks/ellipsizes into what is left. The old layout
 /// did the opposite — wordmark in an [Expanded], pill sized to its
 /// (capped) content — so a long provider name starved the wordmark
-/// to 'Yume…' at phone width in both themes. Fixed costs: 12 gap +
-/// 44 search circle + 10 gap. The pill keeps a 64 dp floor (icon +
-/// chevron + a few glyphs) and a 208 dp ceiling.
+/// to 'Yume…' at phone width in both themes. Fixed cost: the 12 dp
+/// minimum gap between wordmark and pill (the duplicate top Search
+/// circle that used to sit between them is gone — the dock has
+/// Search). The pill keeps a 64 dp floor (icon + chevron + a few
+/// glyphs) and a 208 dp ceiling.
 @visibleForTesting
 double homeProviderPillMaxWidth({
   required double availableWidth,
   required double wordmarkWidth,
 }) {
-  const fixedCosts = 8 + 44 + 8;
+  const fixedCosts = 12;
   return (availableWidth - wordmarkWidth - fixedCosts).clamp(64.0, 208.0);
 }
 
@@ -637,16 +638,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 animateArtwork: glassQuality == GlassQuality.real,
               ),
             ),
-            // Scrolled-only fade zone under the floating controls:
+            // Scrolled-only scrim under the floating controls:
             // past the hero, rail content (fan poster, 'View All',
-            // the 'Trending' heading) scrolls under the search /
-            // provider pills. A canvas-coloured plateau + dissolve
-            // masks it before it reaches the pills, so nothing is
-            // half-clipped or readable through the glass. It is on
-            // whenever past the hero — NOT keyed to wordmark
-            // visibility, which left downward scrolls (wordmark
-            // hidden) with no fade at all. At the top it is fully
-            // off: no permanent band behind the wordmark.
+            // the 'Trending' heading) scrolls under the provider
+            // pill. A dark translucent gradient over a clipped
+            // backdrop blur masks it before it reaches the pill —
+            // content dissolves into soft dark shapes instead of
+            // staying half-readable under the glass, in both
+            // themes (the old opaque canvas plateau was a solid
+            // band, cream in light theme). It is on whenever past
+            // the hero — NOT keyed to wordmark visibility, which
+            // left downward scrolls (wordmark hidden) with no
+            // scrim at all. At the top it is fully off: no
+            // permanent band behind the wordmark. Alpha is tweened
+            // in the gradient itself, never via Opacity, so the
+            // blur is not wrapped in a per-frame saveLayer; fake
+            // glass (TV/low-end) skips the blur and deepens the
+            // gradient instead.
             Positioned(
               top: 0,
               left: 0,
@@ -655,31 +663,42 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 child: ValueListenableBuilder<bool>(
                   valueListenable: _topBarOverHero,
                   builder: (context, overHero, _) {
-                    final canvas = Theme.of(context).scaffoldBackgroundColor;
-                    return AnimatedOpacity(
-                      opacity: overHero ? 0 : 1,
+                    final fakeGlass =
+                        GlassQualityScope.of(context) == GlassQuality.fake;
+                    return TweenAnimationBuilder<double>(
+                      tween: Tween<double>(end: overHero ? 0 : 1),
                       duration: YumeDesign.durationMedium,
                       curve: YumeDesign.curveEmphasized,
-                      child: Container(
-                        key: const ValueKey('home-scrolled-top-fade'),
-                        // Status inset + 10 pad + 44 controls = the
-                        // pills' bottom edge at top+54; the plateau
-                        // covers that zone, then 64 dp of dissolve
-                        // below it fades headings out on approach.
-                        height: MediaQuery.paddingOf(context).top + 118,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              canvas,
-                              canvas,
-                              canvas.withValues(alpha: 0),
-                            ],
-                            stops: const [0.0, 0.62, 1.0],
+                      builder: (context, t, _) {
+                        if (t <= 0) return const SizedBox.shrink();
+                        final plateau = (fakeGlass ? 0.82 : 0.62) * t;
+                        return ClipRect(
+                          child: GlassBackdrop(
+                            sigma: YumeDesign.glassSigma,
+                            child: Container(
+                              key: const ValueKey('home-scrolled-top-fade'),
+                              // Status inset + 10 pad + 44 controls =
+                              // the pill's bottom edge at top+54; the
+                              // plateau covers that zone, then 64 dp
+                              // of dissolve below it fades headings
+                              // out on approach.
+                              height: MediaQuery.paddingOf(context).top + 118,
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Colors.black.withValues(alpha: plateau),
+                                    Colors.black.withValues(alpha: plateau),
+                                    Colors.black.withValues(alpha: 0),
+                                  ],
+                                  stops: const [0.0, 0.62, 1.0],
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     );
                   },
                 ),
@@ -814,16 +833,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       ),
                     );
                   },
-                  // White over hero artwork in both themes (light theme's
-                  // onSurface is near-black — illegible on a poster);
-                  // theme colour once scrolled over content, so the
-                  // scroll-up return stays readable on the light canvas.
+                  // White over hero artwork and over the dark scrim
+                  // that replaces it once scrolled past the hero, in
+                  // both themes (light theme's onSurface is
+                  // near-black — illegible on either).
                   child: ValueListenableBuilder<bool>(
                     valueListenable: _topBarOverHero,
                     builder: (context, scrollOverHero, _) {
-                      // No hero artwork (empty/offline home) means the
-                      // wordmark sits on plain canvas: never white there.
-                      final overHero = scrollOverHero && hasHeroContent;
+                      // No hero artwork (empty/offline home) at the
+                      // top means the wordmark sits on plain canvas
+                      // with no scrim yet: never white there.
+                      final overHero =
+                          !scrollOverHero || (scrollOverHero && hasHeroContent);
                       return AnimatedDefaultTextStyle(
                         duration: reduceMotion
                             ? Duration.zero
@@ -864,45 +885,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 ),
               ),
               const Spacer(),
-              const SizedBox(width: 12),
-              // Glass search circle (poster top-right). Always visible.
-              CardsWrapper(
-                focusNode: _searchFocusNode,
-                onTap: () {
-                  unawaited(
-                    showSearch<void>(
-                      context: context,
-                      delegate: HomeSearchDelegate(),
-                      useRootNavigator: true,
-                      maintainState: true,
-                    ),
-                  );
-                },
-                borderRadius: YumeDesign.pillRadius,
-                child: GlassSurface(
-                  borderRadius: YumeDesign.pillRadius,
-                  sigma: YumeDesign.glassSigmaSmall,
-                  shadow: false,
-                  // Dark glass in both themes: the pill floats over
-                  // artwork first and scrolled content second, and a
-                  // white fill + theme icon washed out on bright art in
-                  // light theme. Section text scrolling underneath must
-                  // not read through it either.
-                  fill: Colors.black.withValues(alpha: 0.52),
-                  fakeFill: YumeDesign.fakeGlassFillStrong,
-                  borderColor: Colors.white.withValues(alpha: 0.22),
-                  child: const SizedBox(
-                    width: 44,
-                    height: 44,
-                    child: Icon(
-                      Icons.search_rounded,
-                      size: 20,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
+              // No top Search on phone: the bottom dock already has
+              // Search, and a second one up here was a duplicate.
+              // Widescreen/TV keep the dashboard search capsule
+              // (no dock there; it is the D-pad search stop).
               _buildProviderPill(context, l10n, maxWidth: pillMaxWidth),
             ],
           );
@@ -1057,11 +1043,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   /// Bottom scroll padding so the last section can scroll fully
   /// clear of the floating dock (+ safe area), with real breathing
-  /// room above the dock — not just touching it. Inside the shell,
+  /// room above the dock — not just touching it.
   /// [CustomBottomNavBar.contentBottomPadding] already includes the
-  /// reserved dock height via the injected MediaQuery padding; the
-  /// `max` with the dock's own reserved height keeps the clearance
-  /// correct even if home is ever hosted without that injection.
+  /// reserved dock height (inside the shell via the injected
+  /// MediaQuery padding, outside it by reserving the dock itself),
+  /// so nothing is added on top of it beyond breathing room.
   /// Widescreen/TV has no dock, so it only needs breathing room.
   double _homeBottomPadding(
     BuildContext context, {
@@ -1070,11 +1056,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (isWidescreen) {
       return MediaQuery.paddingOf(context).bottom + 32;
     }
-    return math.max(
-          CustomBottomNavBar.contentBottomPadding(context),
-          CustomBottomNavBar.reservedHeightFor(context) + 40,
-        ) +
-        24;
+    return CustomBottomNavBar.contentBottomPadding(context) + 24;
   }
 
   Widget _buildBody(
@@ -1194,7 +1176,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     isLarge: isWidescreen,
                     autofocus: isTv,
                     animateArtwork: animateArtwork,
-                    onNavigateUp: () => _searchFocusNode.requestFocus(),
+                    // Widescreen only: phone has no top Search (the
+                    // dock has it), so the node is unattached there.
+                    onNavigateUp: () {
+                      if (_searchFocusNode.context != null) {
+                        _searchFocusNode.requestFocus();
+                      }
+                    },
                     onTap: (item) {
                       DetailsRoute($extra: DetailsRouteExtra(item: item))
                           .push<void>(context);
@@ -2966,8 +2954,35 @@ class _ProviderSelectorDialogState extends State<_ProviderSelectorDialog> {
   final ScrollController _chipsScrollController = ScrollController();
   bool _didInitialScroll = false;
 
+  /// Whether the filter-chip row can still scroll each way; drives
+  /// the fade edges so a half-visible chip (Anime at phone width)
+  /// reads as "scroll for more", never as clipped content.
+  bool _chipsCanScrollLeft = false;
+  bool _chipsCanScrollRight = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _chipsScrollController.addListener(_syncChipFades);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncChipFades());
+  }
+
+  void _syncChipFades() {
+    if (!mounted || !_chipsScrollController.hasClients) return;
+    final position = _chipsScrollController.position;
+    final left = position.pixels > 1;
+    final right = position.pixels < position.maxScrollExtent - 1;
+    if (left != _chipsCanScrollLeft || right != _chipsCanScrollRight) {
+      setState(() {
+        _chipsCanScrollLeft = left;
+        _chipsCanScrollRight = right;
+      });
+    }
+  }
+
   @override
   void dispose() {
+    _chipsScrollController.removeListener(_syncChipFades);
     _scrollController.dispose();
     _chipsScrollController.dispose();
     super.dispose();
@@ -2996,7 +3011,14 @@ class _ProviderSelectorDialogState extends State<_ProviderSelectorDialog> {
 
     return AlertDialog(
       title: Text(l10n.selectProvider),
+      // Phone-width margin so the dialog never touches the screen
+      // edges; content/actions keep their own padding below.
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       contentPadding: const EdgeInsets.fromLTRB(0, 20, 0, 0),
+      // Close is a pinned footer, separate from the scrolling
+      // provider list: AlertDialog actions never scroll with the
+      // content, and the padding keeps it clear of the last row.
+      actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       content: SizedBox(
         width: 600,
         child: Column(
@@ -3005,55 +3027,96 @@ class _ProviderSelectorDialogState extends State<_ProviderSelectorDialog> {
             Consumer(
               builder: (context, ref, _) {
                 final currentFilter = ref.watch(homeFilterProvider);
-                return DesktopScrollWrapper(
-                  controller: _chipsScrollController,
-                  isCompact: true,
-                  child: SingleChildScrollView(
-                    controller: _chipsScrollController,
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    child: Row(
-                      children: [
-                        FilterChip(
-                          label: Text(
-                            l10n.all,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                final dialogColor =
+                    Theme.of(context).dialogTheme.backgroundColor ??
+                    Theme.of(context).colorScheme.surface;
+                Widget fadeEdge({required bool left}) {
+                  return Positioned(
+                    left: left ? 0 : null,
+                    right: left ? null : 0,
+                    top: 0,
+                    bottom: 0,
+                    width: 28,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: left
+                                ? Alignment.centerLeft
+                                : Alignment.centerRight,
+                            end: left
+                                ? Alignment.centerRight
+                                : Alignment.centerLeft,
+                            colors: [
+                              dialogColor,
+                              dialogColor.withValues(alpha: 0),
+                            ],
                           ),
-                          selected: currentFilter == null,
-                          onSelected: (_) => ref
-                              .read(homeFilterProvider.notifier)
-                              .setFilter(null),
                         ),
-                        const SizedBox(width: 8),
-                        ...ProviderType.values
-                            .where((t) => t != ProviderType.other)
-                            .map((type) {
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: FilterChip(
-                                  label: Text(
-                                    _getLocalizedType(type, l10n),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  selected: currentFilter == type,
-                                  onSelected: (_) => ref
-                                      .read(homeFilterProvider.notifier)
-                                      .setFilter(type),
-                                ),
-                              );
-                            }),
-                      ],
+                      ),
                     ),
-                  ),
+                  );
+                }
+
+                // Horizontally scrollable chips with fade edges:
+                // Anime (and any later chip) scrolls fully into
+                // view — end padding clears the fade — instead of
+                // sitting clipped at the dialog edge.
+                return Stack(
+                  children: [
+                    DesktopScrollWrapper(
+                      controller: _chipsScrollController,
+                      isCompact: true,
+                      child: SingleChildScrollView(
+                        controller: _chipsScrollController,
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.fromLTRB(16, 8, 24, 8),
+                        child: Row(
+                          children: [
+                            FilterChip(
+                              label: Text(
+                                l10n.all,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              selected: currentFilter == null,
+                              onSelected: (_) => ref
+                                  .read(homeFilterProvider.notifier)
+                                  .setFilter(null),
+                            ),
+                            const SizedBox(width: 8),
+                            ...ProviderType.values
+                                .where((t) => t != ProviderType.other)
+                                .map((type) {
+                                  return Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: FilterChip(
+                                      label: Text(
+                                        _getLocalizedType(type, l10n),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      selected: currentFilter == type,
+                                      onSelected: (_) => ref
+                                          .read(homeFilterProvider.notifier)
+                                          .setFilter(type),
+                                    ),
+                                  );
+                                }),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (_chipsCanScrollLeft) fadeEdge(left: true),
+                    if (_chipsCanScrollRight) fadeEdge(left: false),
+                  ],
                 );
               },
             ),
-            const Divider(),
+            // Inset hairline: a full-width divider ran into the
+            // dialog's rounded corners and read as a curved
+            // overlapping line.
+            const Divider(height: 1, indent: 16, endIndent: 16),
             Flexible(
               child: Consumer(
                 builder: (context, ref, _) {

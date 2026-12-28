@@ -374,9 +374,8 @@ class PlayerPlatformService {
         .then((_) async {
           if (request != _orientationRequest) return;
           try {
-            await _setPreferredOrientations(orientations).timeout(
-              const Duration(milliseconds: 600),
-            );
+            await _setPreferredOrientations(orientations)
+                .timeout(const Duration(milliseconds: 600));
             if (isRestore) {
               _restoreDelivered = true;
               _restoreFailed = false;
@@ -426,10 +425,16 @@ class PlayerPlatformService {
   /// underneath us since the pin.
   ///
   void restoreOrientation(PlayerFormFactor form, {bool force = false}) {
-    // Force re-issues even after a delivered restore: 3.1.1 device video
-    // showed details stuck landscape after a delivered-looking restore, so
-    // leave/dispose re-assert portrait rather than trusting one channel call.
-    if (_restoreDelivered && !force) return;
+    // Restored once, cleanly (3.4.6). The leave path used to issue this
+    // three times — on Back, post-frame with force, and again from
+    // dispose with force — and force bypassed the delivered guard, so
+    // three portrait requests queued around the pop transition while the
+    // details route underneath asserted portrait on every rebuild: the
+    // portrait/landscape spin loop on the way out of the error screen.
+    // Now: a delivered restore is final however it is re-asked; force
+    // only re-issues a restore that has not landed yet (failed at the
+    // channel, or still queued), which is the dispose retry's real job.
+    if (_restoreDelivered) return;
     if (_released && !_restoreFailed && !force) return;
     _released = true;
     _restoreFailed = false;
@@ -557,8 +562,7 @@ class PlayerOrientationController {
   /// even though the pin flag says it was delivered (3.1.3 portrait
   /// player — a details route underneath re-asserted portrait on every
   /// rebuild and the idempotent pin never fought back).
-  void assertLandscape() =>
-      _platform.applyLandscapeOrientation(force: true);
+  void assertLandscape() => _platform.applyLandscapeOrientation(force: true);
 
   /// The app came back to the foreground with the player still open —
   /// Home-button backgrounding, or a tap back from the PiP window.
@@ -588,6 +592,13 @@ class PlayerOrientationController {
 /// Belt-and-braces for the 3.1.1 stuck-landscape details: whatever the
 /// player restore did or did not deliver, a phone-sized screen that is not
 /// the player must never sit sideways. No-op on tablet/TV/desktop widths.
+/// Last portrait assert issued by [assertPhonePortrait], for dedupe: the
+/// details screens call it from a post-frame callback on *every* build,
+/// and during the player's exit transition the window is still landscape
+/// for several builds — each one used to queue another identical
+/// `setPreferredOrientations` request, half of the spin loop.
+DateTime? _lastPortraitAssert;
+
 void assertPhonePortrait(BuildContext context) {
   // Only the visible route may assert portrait (3.1.3): details stays
   // mounted under the player and rebuilds on the rotation size change,
@@ -598,14 +609,29 @@ void assertPhonePortrait(BuildContext context) {
   final size = MediaQuery.sizeOf(context);
   if (size.shortestSide >= 600) return;
   // Already portrait: nothing to assert, and no channel spam per build.
-  if (size.height >= size.width) return;
+  // The dedupe window also ends here, so a later genuine landscape
+  // stranding asserts immediately instead of waiting out the throttle.
+  if (size.height >= size.width) {
+    _lastPortraitAssert = null;
+    return;
+  }
+  // One assert per rotation, not one per build (3.4.6): identical
+  // requests inside the window are dropped; if the window is *still*
+  // landscape after it, the assert re-issues — a restore that truly did
+  // not land still gets its retry, just not thirty of them.
+  final now = DateTime.now();
+  if (_lastPortraitAssert != null &&
+      now.difference(_lastPortraitAssert!) <
+          const Duration(milliseconds: 1200)) {
+    return;
+  }
+  _lastPortraitAssert = now;
   if (defaultTargetPlatform != TargetPlatform.android &&
       defaultTargetPlatform != TargetPlatform.iOS) {
     return;
   }
   unawaited(
-    SystemChrome.setPreferredOrientations(const [
-      DeviceOrientation.portraitUp,
-    ]).catchError((Object _) {}),
+    SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp])
+        .catchError((Object _) {}),
   );
 }

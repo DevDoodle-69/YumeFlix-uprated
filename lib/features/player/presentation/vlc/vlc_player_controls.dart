@@ -751,32 +751,88 @@ class _VlcPlayerControlsState extends ConsumerState<VlcPlayerControls> {
     );
   }
 
-  /// Sleep timer picker (3.4.5): off, a duration, or end of episode.
+  /// Sleep timer picker: off, a duration, or end of episode.
+  /// Compact two-column grid (landscape-friendly, tight) with a Close
+  /// button, instead of a tall single-column list.
   Future<void> _pickSleepTimer() async {
     final chosen = await showDialog<int>(
       context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('Sleep timer'),
-        children: [
-          for (final minutes in SleepTimer.choicesMinutes)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, minutes),
-              child: ListTile(
-                leading: Icon(
-                  minutes == 0
-                      ? Icons.bedtime_off_rounded
-                      : Icons.bedtime_rounded,
+      builder: (context) => Dialog(
+        backgroundColor: const Color(0xFF16181D),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 10, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Sleep timer',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Close',
+                      icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ],
                 ),
-                title: Text(
-                  minutes == 0
-                      ? 'Off'
-                      : minutes < 0
-                      ? 'End of episode'
-                      : '$minutes minutes',
+                const SizedBox(height: 4),
+                GridView.count(
+                  crossAxisCount: 2,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  childAspectRatio: 3.4,
+                  children: [
+                    for (final minutes in SleepTimer.choicesMinutes)
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: BorderSide(
+                            color: Colors.white.withValues(alpha: 0.22),
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                        onPressed: () => Navigator.pop(context, minutes),
+                        icon: Icon(
+                          minutes == 0
+                              ? Icons.bedtime_off_rounded
+                              : Icons.bedtime_rounded,
+                          size: 17,
+                        ),
+                        label: Text(
+                          minutes == 0
+                              ? 'Off'
+                              : minutes < 0
+                              ? 'End of episode'
+                              : '$minutes min',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
                 ),
-              ),
+              ],
             ),
-        ],
+          ),
+        ),
       ),
     );
     if (chosen == null || !mounted) return;
@@ -1625,91 +1681,31 @@ class _VlcPlayerControlsState extends ConsumerState<VlcPlayerControls> {
         onPressed: () => unawaited(_chrome.whileHeld(_pickVolume)),
       ),
 
-      // Band two: the rest.
-      if (_hasPanelTab(PlayerPanelTab.files))
-        PlayerIconButton(
-          icon: Icons.video_library_outlined,
-          tooltip: l10n.torrentFiles,
-          isTv: isTv,
-          onPressed: () => _open(PlayerPanelTab.files),
-        ),
-      // Speed is meaningless on a live edge, so the button is absent there
-      // rather than present and inert.
-      if (!widget.isLive && settings.showPlaybackSpeed)
+      // Secondary controls (files, speed, sleep, lock, PiP, torrent info,
+      // resize) live behind one overflow button as grouped pills, so the
+      // primary row stays spaced and readable.
+      if (_hasSecondaryActions(settings))
         PlayerValueSelector<double>(
           controller: widget.controller,
           selector: (v) => v.playbackSpeed,
-          builder: (context, speed) => PlayerIconButton(
-            icon: Icons.speed,
-            tooltip: '${_formatSpeed(speed)}x',
-            isTv: isTv,
-            highlight: speed != 1.0,
-            onPressed: () => unawaited(_chrome.whileHeld(_pickSpeed)),
+          builder: (context, speed) => ValueListenableBuilder<String?>(
+            valueListenable:
+                widget.sleepTimerLabel ?? const _NullLabelListenable(),
+            builder: (context, sleepLabel, _) => PlayerIconButton(
+              icon: Icons.more_horiz_rounded,
+              tooltip: 'More',
+              isTv: isTv,
+              highlight: speed != 1.0 || sleepLabel != null || _showTorrentInfo,
+              onPressed: () => unawaited(
+                _chrome.whileHeld(
+                  () => _pickMoreActions(l10n, settings, isTv: isTv),
+                ),
+              ),
+            ),
           ),
-        ),
-      if (widget.onSleepTimer != null)
-        ValueListenableBuilder<String?>(
-          valueListenable:
-              widget.sleepTimerLabel ?? const _NullLabelListenable(),
-          builder: (context, label, _) => PlayerIconButton(
-            icon: Icons.bedtime_rounded,
-            tooltip: label == null ? 'Sleep timer' : 'Sleep timer · $label',
-            isTv: isTv,
-            highlight: label != null,
-            onPressed: () => unawaited(_chrome.whileHeld(_pickSleepTimer)),
-          ),
-        ),
-      // Out of the transport group and in here with the rest: the left end is
-      // the episode buttons and the clock now. Absent rather than disabled off
-      // touch - see [_lockAvailable].
-      if (_lockAvailable)
-        PlayerIconButton(
-          icon: Icons.lock_outline_rounded,
-          tooltip: l10n.lock,
-          isTv: isTv,
-          onPressed: () {
-            // The chip that undoes this rides the chrome's clock, so the press
-            // that locks has to be the press that starts it. Otherwise a lock
-            // set from bars one tick from expiring leaves a locked screen with
-            // no chip on it.
-            _chrome.poke();
-            widget.locked!.value = true;
-          },
-        ),
-      if (widget.onEnterPip != null && settings.showPip)
-        PlayerIconButton(
-          icon: Icons.picture_in_picture_alt_rounded,
-          tooltip: l10n.pip,
-          isTv: isTv,
-          onPressed: () {
-            _chrome.poke();
-            widget.onEnterPip!.call();
-          },
-        ),
-      if (widget.torrentStatus != null)
-        PlayerIconButton(
-          icon: Icons.info_outline,
-          tooltip: l10n.torrentStats,
-          isTv: isTv,
-          highlight: _showTorrentInfo,
-          onPressed: () {
-            _chrome.poke();
-            setState(() => _showTorrentInfo = !_showTorrentInfo);
-          },
         ),
 
-      // Band three: the two that change the shape of the picture rather than
-      // the playback, last and hard against the right edge.
-      if (settings.showResize)
-        PlayerIconButton(
-          icon: Icons.aspect_ratio_rounded,
-          tooltip: l10n.resize,
-          isTv: isTv,
-          onPressed: () {
-            _chrome.poke();
-            _cycleFit();
-          },
-        ),
+      // Fullscreen stays primary, hard against the right edge.
       if (widget.onToggleFullscreen != null)
         PlayerIconButton(
           icon: widget.isFullscreen
@@ -1723,6 +1719,162 @@ class _VlcPlayerControlsState extends ConsumerState<VlcPlayerControls> {
           },
         ),
     ];
+  }
+
+  bool _hasSecondaryActions(PlayerSettings settings) =>
+      _hasPanelTab(PlayerPanelTab.files) ||
+      (!widget.isLive && settings.showPlaybackSpeed) ||
+      widget.onSleepTimer != null ||
+      _lockAvailable ||
+      (widget.onEnterPip != null && settings.showPip) ||
+      widget.torrentStatus != null ||
+      settings.showResize;
+
+  /// Overflow sheet: secondary controls as grouped, labelled pills.
+  Future<void> _pickMoreActions(
+    AppLocalizations l10n,
+    PlayerSettings settings, {
+    required bool isTv,
+  }) async {
+    final speed = widget.controller.value.playbackSpeed;
+    final sleepLabel = widget.sleepTimerLabel?.value;
+    final actions =
+        <({IconData icon, String label, bool highlight, VoidCallback run})>[
+          if (_hasPanelTab(PlayerPanelTab.files))
+            (
+              icon: Icons.video_library_outlined,
+              label: l10n.torrentFiles,
+              highlight: false,
+              run: () => _open(PlayerPanelTab.files),
+            ),
+          if (!widget.isLive && settings.showPlaybackSpeed)
+            (
+              icon: Icons.speed,
+              label: '${l10n.playbackSpeed} · ${_formatSpeed(speed)}x',
+              highlight: speed != 1.0,
+              run: () => unawaited(_chrome.whileHeld(_pickSpeed)),
+            ),
+          if (widget.onSleepTimer != null)
+            (
+              icon: Icons.bedtime_rounded,
+              label: sleepLabel == null
+                  ? 'Sleep timer'
+                  : 'Sleep timer · $sleepLabel',
+              highlight: sleepLabel != null,
+              run: () => unawaited(_chrome.whileHeld(_pickSleepTimer)),
+            ),
+          if (settings.showResize)
+            (
+              icon: Icons.aspect_ratio_rounded,
+              label: l10n.resize,
+              highlight: false,
+              run: _cycleFit,
+            ),
+          if (_lockAvailable)
+            (
+              icon: Icons.lock_outline_rounded,
+              label: l10n.lock,
+              highlight: false,
+              run: () {
+                _chrome.poke();
+                widget.locked!.value = true;
+              },
+            ),
+          if (widget.onEnterPip != null && settings.showPip)
+            (
+              icon: Icons.picture_in_picture_alt_rounded,
+              label: l10n.pip,
+              highlight: false,
+              run: () {
+                _chrome.poke();
+                widget.onEnterPip!.call();
+              },
+            ),
+          if (widget.torrentStatus != null)
+            (
+              icon: Icons.info_outline,
+              label: l10n.torrentStats,
+              highlight: _showTorrentInfo,
+              run: () {
+                _chrome.poke();
+                setState(() => _showTorrentInfo = !_showTorrentInfo);
+              },
+            ),
+        ];
+    if (actions.isEmpty) return;
+    final chosen = await showDialog<int>(
+      context: context,
+      builder: (context) => Dialog(
+        backgroundColor: const Color(0xFF16181D),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 10, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'More',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Close',
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        color: Colors.white70,
+                      ),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (var i = 0; i < actions.length; i++)
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: actions[i].highlight
+                              ? const Color(0xFFFFC24B)
+                              : Colors.white,
+                          side: BorderSide(
+                            color: Colors.white.withValues(alpha: 0.22),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                        onPressed: () => Navigator.pop(context, i),
+                        icon: Icon(actions[i].icon, size: 18),
+                        label: Text(actions[i].label),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    actions[chosen].run();
   }
 
   /// The fork made fit changeable at runtime (FORK.md section 3), so this is a

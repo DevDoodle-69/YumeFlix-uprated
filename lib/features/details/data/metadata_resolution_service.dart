@@ -193,16 +193,23 @@ class MetadataResolutionService {
   ) {
     MultimediaItem? best;
     var bestScore = 0.0;
+    var secondScore = 0.0;
 
     for (final candidate in results) {
       final score = matchScore(
         sourceTitle: source.title,
         sourceYear: source.year,
+        sourceType: source.contentType,
+        sourceTmdbId: source.tmdbId,
+        sourceImdbId: source.imdbId,
         candidate: candidate,
       );
       if (score > bestScore) {
+        secondScore = bestScore;
         bestScore = score;
         best = candidate;
+      } else if (score > secondScore) {
+        secondScore = score;
       }
     }
 
@@ -217,6 +224,31 @@ class MetadataResolutionService {
       return null;
     }
 
+    // Ambiguity is not a match. Two different titles scoring the
+    // same (the classic case: exact title, no source year, two
+    // remakes/series of that name — both a clean 1.0) means
+    // picking the first is a coin flip dressed as identity —
+    // leave it unresolved. Only an id-proven match is exempt.
+    final idProven =
+        (source.tmdbId != null && source.tmdbId == best.tmdbId) ||
+        (source.imdbId != null &&
+            source.imdbId!.isNotEmpty &&
+            source.imdbId!.trim().toLowerCase() ==
+                best.imdbId?.trim().toLowerCase());
+    if (!idProven &&
+        secondScore >= kTitleMatchThreshold &&
+        bestScore - secondScore < 0.01) {
+      if (kDebugMode) {
+        debugPrint(
+          'MetadataResolutionService: ambiguous match for '
+          '"${source.title}" (top scores '
+          '${bestScore.toStringAsFixed(2)} / '
+          '${secondScore.toStringAsFixed(2)}); leaving unresolved.',
+        );
+      }
+      return null;
+    }
+
     if (kDebugMode) {
       debugPrint(
         'MetadataResolutionService: matched "${best.title}" at '
@@ -226,13 +258,64 @@ class MetadataResolutionService {
     return best;
   }
 
+  /// Whether [source] and [candidate] can be the same work at all,
+  /// by type. Movie vs series is a hard no. Anime is a format, not
+  /// a TMDB type — an anime film and an anime series both exist —
+  /// so it is compatible with either, and the exact-title rule
+  /// below does the discriminating. Unknown/other/livestream
+  /// sources carry no usable type signal.
+  static bool _typeCompatible(
+    MultimediaContentType source,
+    MultimediaContentType candidate,
+  ) {
+    if (source == candidate) return true;
+    const known = {MultimediaContentType.movie, MultimediaContentType.series};
+    if (!known.contains(source) || !known.contains(candidate)) return true;
+    return false;
+  }
+
   /// How alike two titles are, from 0 (nothing in common) to 1.
+  ///
+  /// Exactness first: identity is decided by ids when both sides
+  /// carry them, then by type, then by the exact token set. A
+  /// title that is merely a subset of another ("Dark" vs
+  /// "Dark Shadows") is a different work, however the dice
+  /// coefficient feels about it — that pair scored 0.67, over the
+  /// old threshold, and adopted a 1966 series' identity.
   @visibleForTesting
   static double matchScore({
     required String sourceTitle,
     required int? sourceYear,
     required MultimediaItem candidate,
+    MultimediaContentType? sourceType,
+    int? sourceTmdbId,
+    String? sourceImdbId,
   }) {
+    // Ids are identity. Equal ids match outright; ids present on
+    // both sides and unequal reject outright, whatever the titles
+    // say (same-name remakes share titles, not ids).
+    if (sourceTmdbId != null && candidate.tmdbId != null) {
+      if (sourceTmdbId != candidate.tmdbId) return 0;
+      if (sourceType == null ||
+          _typeCompatible(sourceType, candidate.contentType)) {
+        return 1;
+      }
+      return 0;
+    }
+    final candidateImdb = candidate.imdbId?.trim().toLowerCase();
+    final sourceImdb = sourceImdbId?.trim().toLowerCase();
+    if (sourceImdb != null &&
+        sourceImdb.isNotEmpty &&
+        candidateImdb != null &&
+        candidateImdb.isNotEmpty) {
+      return sourceImdb == candidateImdb ? 1 : 0;
+    }
+
+    if (sourceType != null &&
+        !_typeCompatible(sourceType, candidate.contentType)) {
+      return 0;
+    }
+
     // Cleaned words, falling back to the raw ones only for a title that
     // cleaning erased completely.
     //
@@ -247,7 +330,26 @@ class MetadataResolutionService {
     // higher looks tidier and is wrong: two titles that share nothing but
     // their release tags then score 0.82 on the raw reading, which is the
     // bug cleaning was introduced to fix.
-    var score = _dice(_tokensFor(sourceTitle), _tokensFor(candidate.title));
+    final sourceTokens = _tokensFor(sourceTitle);
+    final candidateTokens = _tokensFor(candidate.title);
+    if (sourceTokens.isEmpty || candidateTokens.isEmpty) return 0;
+
+    final exact =
+        sourceTokens.length == candidateTokens.length &&
+        sourceTokens.containsAll(candidateTokens);
+    if (!exact) {
+      // Proper subset either way = a different work with a longer
+      // or shorter name ("Dark" / "Dark Shadows", "Spider-Man" /
+      // "Spider-Man No Way Home"). Articles are already stripped
+      // in _tokensFor, so "The Dark Knight" still equals
+      // "Dark Knight" exactly and never reaches this branch.
+      final shared = sourceTokens.intersection(candidateTokens).length;
+      if (shared == sourceTokens.length || shared == candidateTokens.length) {
+        return 0;
+      }
+    }
+
+    var score = exact ? 1.0 : _dice(sourceTokens, candidateTokens);
     if (score == 0) return 0;
 
     final candidateYear = candidate.year;
@@ -269,6 +371,10 @@ class MetadataResolutionService {
       } else {
         score -= 0.45;
       }
+    } else if (sourceYear != null && candidateYear == null) {
+      // A dated source against an undated candidate: weaker
+      // evidence than a year agreement, never a free pass.
+      score -= 0.1;
     }
 
     return score.clamp(0.0, 1.0);
@@ -288,7 +394,12 @@ class MetadataResolutionService {
   /// cleaning left nothing behind.
   static Set<String> _tokensFor(String title) {
     final cleaned = titleTokens(title);
-    return cleaned.isNotEmpty ? cleaned : _rawTokens(title);
+    final tokens = cleaned.isNotEmpty ? cleaned : _rawTokens(title);
+    // Leading-article equivalence ("The Dark Knight" == "Dark
+    // Knight"), applied only when something remains: a title that
+    // is only an article keeps it.
+    final stripped = tokens.difference(const {'the', 'a', 'an'});
+    return stripped.isNotEmpty ? stripped : tokens;
   }
 
   /// Every word of a title, cleaned of punctuation but nothing else.

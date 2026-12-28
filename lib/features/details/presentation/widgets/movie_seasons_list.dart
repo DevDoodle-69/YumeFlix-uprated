@@ -450,6 +450,17 @@ class _MovieSeasonsListState extends ConsumerState<MovieSeasonsList> {
                                       if (isDisplayableRating(voteAverage)) ...[
                                         _buildTmdbLogo(context),
                                         const SizedBox(width: 8),
+                                        // Same ★ x.x as every rating
+                                        // badge; this row used to show
+                                        // a bare number.
+                                        Icon(
+                                          Icons.star_rounded,
+                                          size: 13,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurface,
+                                        ),
+                                        const SizedBox(width: 3),
                                         Text(
                                           voteAverage.toStringAsFixed(1),
                                           style: TextStyle(
@@ -717,6 +728,17 @@ class _MovieSeasonsListState extends ConsumerState<MovieSeasonsList> {
                                       if (isDisplayableRating(voteAverage)) ...[
                                         _buildTmdbLogo(context),
                                         const SizedBox(width: 8),
+                                        // Same ★ x.x as every rating
+                                        // badge; this row used to show
+                                        // a bare number.
+                                        Icon(
+                                          Icons.star_rounded,
+                                          size: 13,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurface,
+                                        ),
+                                        const SizedBox(width: 3),
                                         Text(
                                           voteAverage.toStringAsFixed(1),
                                           style: TextStyle(

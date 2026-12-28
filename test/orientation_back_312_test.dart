@@ -9,7 +9,11 @@ import 'package:yumeflix/shared/widgets/glass_card.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('force restore re-issues portrait after delivered restore',
+  // 3.4.6: restore is issued exactly once. Force re-issuing after a
+  // delivered restore (Back + post-frame + dispose) plus per-build
+  // portrait asserts underneath was the exit spin loop; force now only
+  // retries a restore that failed to land.
+  testWidgets('delivered restore is final: force does not re-issue',
       (tester) async {
     final requests = <List<DeviceOrientation>>[];
     final service = PlayerPlatformService(
@@ -26,8 +30,8 @@ void main() {
     await tester.pump();
     await tester.pump();
     const portrait = [DeviceOrientation.portraitUp];
-    expect(requests.where((r) => r.toString() == portrait.toString()).length,
-        greaterThanOrEqualTo(2));
+    expect(
+        requests.where((r) => r.toString() == portrait.toString()).length, 1);
     expect(requests.last, portrait);
   });
 

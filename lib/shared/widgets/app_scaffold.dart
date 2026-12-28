@@ -443,6 +443,30 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
             ? GlassQuality.fake
             : GlassQuality.real;
 
+        // A top-level route (details / title info / player / view
+        // all) pushed over the shell hides the dock immediately —
+        // from the first transition frame, not once the new page
+        // settles — and leaves no empty bar or floating remnant
+        // behind. `isCurrent` is read as a dependency so
+        // pushing/popping that route rebuilds this; the decision
+        // itself is the top location, so a dialog/sheet over a
+        // branch (location unchanged) keeps the dock where it was
+        // instead of blinking it out under the scrim. The reserved
+        // bottom padding below stays injected while hidden so the
+        // branch underneath does not relayout (and jump on return);
+        // it is covered by the pushed page.
+        ModalRoute.of(context)?.isCurrent;
+        final router = GoRouter.of(context);
+        final topPath = router.routerDelegate.currentConfiguration.isEmpty
+            ? '/home'
+            : router.state.uri.path;
+        final shellIsCurrent = const [
+          '/home',
+          '/search',
+          '/library',
+          '/settings',
+        ].any((branch) => topPath == branch || topPath.startsWith('$branch/'));
+
         return GlassQualityScope(
           quality: glassQuality,
           child: PopScope(
@@ -456,12 +480,14 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
               resizeToAvoidBottomInset: false,
               extendBody: true,
               body: MediaQuery(
+                // Only padding carries the dock reserve. viewPadding
+                // stays the true system inset so dock math
+                // (bottomInsetFor / reservedHeightFor /
+                // contentBottomPadding) reads the real gesture bar
+                // from any context instead of a double-counted one.
                 data: mq.copyWith(
                   padding: mq.padding.copyWith(
                     bottom: mq.padding.bottom + navBarTotalHeight,
-                  ),
-                  viewPadding: mq.viewPadding.copyWith(
-                    bottom: mq.viewPadding.bottom + navBarTotalHeight,
                   ),
                 ),
                 child: NotificationListener<ScrollNotification>(
@@ -469,21 +495,25 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
                   child: widget.navigationShell,
                 ),
               ),
-              bottomNavigationBar: Padding(
-                padding: EdgeInsets.only(
-                  left: CustomBottomNavBar.horizontalMargin,
-                  right: CustomBottomNavBar.horizontalMargin,
-                  bottom: bottomInset,
-                ),
-                child: ValueListenableBuilder<bool>(
-                  valueListenable: _navCompact,
-                  builder: (context, compact, _) => CustomBottomNavBar(
-                    currentIndex: widget.navigationShell.currentIndex,
-                    compact: compact,
-                    onTap: (index) => _onItemTapped(index, context),
-                  ),
-                ),
-              ),
+              // Null, not an empty container, while a detail/info
+              // route is on top: no bar, no dot, no reserved strip.
+              bottomNavigationBar: !shellIsCurrent
+                  ? null
+                  : Padding(
+                      padding: EdgeInsets.only(
+                        left: CustomBottomNavBar.horizontalMargin,
+                        right: CustomBottomNavBar.horizontalMargin,
+                        bottom: bottomInset,
+                      ),
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: _navCompact,
+                        builder: (context, compact, _) => CustomBottomNavBar(
+                          currentIndex: widget.navigationShell.currentIndex,
+                          compact: compact,
+                          onTap: (index) => _onItemTapped(index, context),
+                        ),
+                      ),
+                    ),
             ),
           ),
         );

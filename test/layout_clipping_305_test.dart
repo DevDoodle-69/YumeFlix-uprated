@@ -147,12 +147,12 @@ void main() {
         availableWidth: 328,
         wordmarkWidth: 140,
       );
-      expect(pill, 128); // 3.0.9 slimmer gaps
-      expect(140 + 8 + 44 + 8 + pill, lessThanOrEqualTo(328));
+      expect(pill, 176); // no duplicate top Search circle anymore
+      expect(140 + 12 + pill, lessThanOrEqualTo(328));
       // 320 dp phone.
       expect(
         homeProviderPillMaxWidth(availableWidth: 288, wordmarkWidth: 140),
-        88,
+        136,
       );
       // Ceiling on wide bars, floor on absurdly narrow ones.
       expect(

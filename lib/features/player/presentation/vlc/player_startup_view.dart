@@ -67,6 +67,8 @@ class PlayerStartupView extends StatefulWidget {
     this.currentIndex,
     this.failed = false,
     this.onRetry,
+    this.onSwitchSource,
+    this.switchSourceLabel = 'Switch Source',
     this.onDoubleClick,
     this.isTv = false,
   });
@@ -109,6 +111,16 @@ class PlayerStartupView extends StatefulWidget {
   final ValueChanged<int> onPick;
   final VoidCallback onBack;
   final VoidCallback? onRetry;
+
+  /// Opens the source/provider picker, or re-resolves on another
+  /// provider when there is no source list. Shown beside Retry on the
+  /// failed view, always — even with one source or none (3.4.6); the
+  /// screen decides what it does, this only renders it.
+  final VoidCallback? onSwitchSource;
+
+  /// "Switch Source" when a list exists, "Pick Another Provider" when
+  /// the switch is a re-resolve on a different provider.
+  final String switchSourceLabel;
 
   /// Toggles full screen. Null where there is no window to full-screen.
   final VoidCallback? onDoubleClick;
@@ -334,24 +346,52 @@ class _PlayerStartupViewState extends State<PlayerStartupView> {
             ],
           ),
         ),
-        if (widget.failed && widget.onRetry != null) ...[
+        if (widget.failed &&
+            (widget.onRetry != null || widget.onSwitchSource != null)) ...[
           const SizedBox(height: 18),
-          CustomButton(
-            isPrimary: true,
-            autofocus: widget.isTv,
-            focusNode: _retryFocus,
-            onPressed: widget.onRetry,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.refresh_rounded, size: 18),
-                  const SizedBox(width: 8),
-                  Text(l10n.retry),
-                ],
-              ),
-            ),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              if (widget.onRetry != null)
+                CustomButton(
+                  isPrimary: true,
+                  autofocus: widget.isTv,
+                  focusNode: _retryFocus,
+                  onPressed: widget.onRetry,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.refresh_rounded, size: 18),
+                        const SizedBox(width: 8),
+                        Text(l10n.retry),
+                      ],
+                    ),
+                  ),
+                ),
+              if (widget.onSwitchSource != null)
+                CustomButton(
+                  isPrimary: false,
+                  onPressed: widget.onSwitchSource,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.swap_horiz_rounded, size: 18),
+                        const SizedBox(width: 8),
+                        Text(widget.switchSourceLabel),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
           ),
         ],
         if (widget.rows.isNotEmpty) ...[
