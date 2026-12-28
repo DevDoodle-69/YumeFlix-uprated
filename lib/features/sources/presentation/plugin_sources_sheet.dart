@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/curation/curated_core.dart';
 import '../../../core/domain/entity/multimedia_item.dart';
+import '../../../core/storage/settings_repository.dart';
 import '../../../core/network/link_probe_service.dart';
 import '../../../core/nuvio/data/nuvio_stream_service.dart';
 import '../../../core/nuvio/models/nuvio_models.dart';
@@ -123,8 +125,13 @@ class _Row {
 
   String get providerName => nuvio.scraperName;
 
-  /// Consistent detail line: size, language, seeders, and stream name.
+  /// Hindi / Dual Audio / Multi Audio badges (3.4.5), from the labels
+  /// the scraper itself advertised.
+  List<String> get languageBadges => sourceLanguageBadges(toStreamResult());
+
+  /// Consistent detail line: badges, size, language, seeders, stream name.
   String get detail => buildSourceDetail([
+    ...languageBadges,
     nuvio.size,
     nuvio.language,
     nuvio.seeders == null ? null : '${nuvio.seeders} seeds',
@@ -391,7 +398,11 @@ class _PluginSourcesSheetState extends ConsumerState<PluginSourcesSheet> {
       _probing.add(url);
       unawaited(
         service
-            .probe(url, headers: row.headers)
+            .probe(
+              url,
+              headers: row.headers,
+              timeout: const Duration(milliseconds: 2500),
+            )
             .then((result) {
               if (_disposed || !mounted) return;
               setState(() {
@@ -413,10 +424,41 @@ class _PluginSourcesSheetState extends ConsumerState<PluginSourcesSheet> {
   }
 
   List<_Row> get _allRows {
+    // Dedup (3.4.5): the same link from several scrapers is one row.
+    final seen = <String>{};
     final rows = <_Row>[
-      for (final stream in _nuvioResult.streams) _Row(stream),
+      for (final stream in _nuvioResult.streams)
+        if (seen.add(streamUrlKey(stream.url))) _Row(stream),
     ];
+    var preferredAudio = 'all';
+    try {
+      preferredAudio = ref
+          .read(settingsRepositoryProvider)
+          .getPreferredAudioLanguage();
+    } catch (_) {}
+    int healthOf(_Row row) {
+      final probe = _probes[row.url];
+      if (probe == null) return -1; // Unmeasured yet.
+      return healthScore(
+        healthy: probe.reachable,
+        latency: probe.latency ?? const Duration(seconds: 8),
+      );
+    }
+
     rows.sort((a, b) {
+      // Health gate ranking (3.4.5): proven-live first, then Hindi/dual
+      // fit for the viewer's language, then fastest health, then quality.
+      final healthA = healthOf(a);
+      final healthB = healthOf(b);
+      final bandA = healthA == 0 ? 2 : (healthA < 0 ? 1 : 0);
+      final bandB = healthB == 0 ? 2 : (healthB < 0 ? 1 : 0);
+      if (bandA != bandB) return bandA.compareTo(bandB);
+      final byLanguage = sourceLanguageScore(
+        b.toStreamResult(),
+        preferredAudio,
+      ).compareTo(sourceLanguageScore(a.toStreamResult(), preferredAudio));
+      if (byLanguage != 0) return byLanguage;
+      if (healthA != healthB) return healthB.compareTo(healthA);
       final byQuality = b.qualityScore.compareTo(a.qualityScore);
       if (byQuality != 0) return byQuality;
       if (a.isHdr != b.isHdr) return a.isHdr ? -1 : 1;

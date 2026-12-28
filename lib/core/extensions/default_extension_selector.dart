@@ -1,3 +1,6 @@
+import '../curation/curated_core.dart'
+    show detectLanguages, normalizeLanguageCode;
+
 /// A provider identity used when choosing a first-run default.
 typedef ExtensionProviderIdentity = ({
   String packageName,
@@ -111,6 +114,48 @@ int automaticProviderPreferenceRank(String providerName) {
     _normalizeProviderName(providerName),
   );
   return index == -1 ? _preferredProviderNames.length : index;
+}
+
+/// Language-aware first-run default (3.4.5): a provider declaring the
+/// viewer's language (Hindi by default) wins, then one naming it, then
+/// the aggregator order in [preferredFirstRunProviderId]. Null when no
+/// provider advertises the language — the caller falls back as before.
+String? preferredLanguageProviderId(
+  Iterable<
+    ({String packageName, String name, bool isDebug, List<String> languages})
+  >
+  providers, {
+  String language = 'hi',
+  bool hasSavedSelection = false,
+}) {
+  if (hasSavedSelection) return null;
+  final code = normalizeLanguageCode(language);
+  if (code.isEmpty || code == 'all') return null;
+  ({String packageName, String name, bool isDebug, List<String> languages})?
+  best;
+  var bestScore = 0;
+  for (final provider in providers) {
+    if (provider.isDebug || provider.packageName.trim().isEmpty) continue;
+    var score = 0;
+    if (provider.languages.any((l) => normalizeLanguageCode(l) == code)) {
+      score += 40;
+    }
+    if (detectLanguages(provider.name).contains(code)) score += 25;
+    final normalized = _normalizeProviderName(provider.name);
+    if (normalized.contains('allinone')) score += 18;
+    if (normalized == '4khd') score += 10;
+    // Only a real language signal counts; aggregator bonus alone must
+    // not outrank the existing deterministic default order.
+    if (score < 25) continue;
+    if (score > bestScore ||
+        (score == bestScore &&
+            best != null &&
+            provider.packageName.compareTo(best.packageName) < 0)) {
+      best = provider;
+      bestScore = score;
+    }
+  }
+  return best?.packageName.trim();
 }
 
 String? _preferredNamedProviderId(

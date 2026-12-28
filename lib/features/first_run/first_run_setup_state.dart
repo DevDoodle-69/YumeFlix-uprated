@@ -182,6 +182,9 @@ class FirstRunSetupState {
     this.message,
     this.isResume = false,
     this.repositoryStatus = FirstRunRepositoryStatus.unknown,
+    this.selectedLanguage = 'hi',
+    this.languagePicked = false,
+    this.optedInPacks = const {},
   });
 
   final FirstRunPhase phase;
@@ -203,6 +206,19 @@ class FirstRunSetupState {
   /// [FirstRunRepositoryStatus.unknown] so existing constructions keep
   /// compiling and behaving as before.
   final FirstRunRepositoryStatus repositoryStatus;
+
+  /// Content language picked at first open (3.4.5). Hindi by default:
+  /// the curated core installs Hindi/dual-audio providers first and the
+  /// pick also becomes the preferred audio language. Persisted.
+  final String selectedLanguage;
+
+  /// Whether the viewer has actually made the pick (vs the Hindi
+  /// default). The sheet keeps offering the choice until they do.
+  final bool languagePicked;
+
+  /// Extension packs the viewer opted into (3.4.5). Empty by default:
+  /// first open installs the curated core only, never all 66.
+  final Set<String> optedInPacks;
 
   bool get repositoryReachable =>
       repositoryStatus == FirstRunRepositoryStatus.reachable;
@@ -281,6 +297,9 @@ class FirstRunSetupState {
     bool clearMessage = false,
     bool? isResume,
     FirstRunRepositoryStatus? repositoryStatus,
+    String? selectedLanguage,
+    bool? languagePicked,
+    Set<String>? optedInPacks,
   }) {
     return FirstRunSetupState(
       phase: phase ?? this.phase,
@@ -289,6 +308,9 @@ class FirstRunSetupState {
       message: clearMessage ? null : (message ?? this.message),
       isResume: isResume ?? this.isResume,
       repositoryStatus: repositoryStatus ?? this.repositoryStatus,
+      selectedLanguage: selectedLanguage ?? this.selectedLanguage,
+      languagePicked: languagePicked ?? this.languagePicked,
+      optedInPacks: optedInPacks ?? this.optedInPacks,
     );
   }
 

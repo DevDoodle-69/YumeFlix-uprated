@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/curation/curated_core.dart';
 import 'first_run_setup_controller.dart';
 import 'first_run_setup_state.dart';
 
@@ -50,6 +51,9 @@ class FirstRunSetupSheet extends ConsumerWidget {
       onRetry: () => unawaited(controller.retry()),
       onContinue: () => unawaited(controller.dismiss()),
       onDontShowAgain: () => unawaited(controller.dismiss(dontShowAgain: true)),
+      onChooseLanguage: (code) => unawaited(controller.chooseLanguage(code)),
+      onTogglePack: (id, optedIn) =>
+          unawaited(controller.setPackOptIn(id, optedIn)),
     );
   }
 }
@@ -165,6 +169,8 @@ class _FirstRunSetupSheetBody extends StatefulWidget {
     required this.onRetry,
     required this.onContinue,
     required this.onDontShowAgain,
+    required this.onChooseLanguage,
+    required this.onTogglePack,
   });
 
   final FirstRunSetupState state;
@@ -172,6 +178,8 @@ class _FirstRunSetupSheetBody extends StatefulWidget {
   final VoidCallback onRetry;
   final VoidCallback onContinue;
   final VoidCallback onDontShowAgain;
+  final ValueChanged<String> onChooseLanguage;
+  final void Function(String packId, bool optedIn) onTogglePack;
 
   @override
   State<_FirstRunSetupSheetBody> createState() =>
@@ -301,171 +309,239 @@ class _FirstRunSetupSheetBodyState extends State<_FirstRunSetupSheetBody> {
         ? '$bundledReadyName ready · finding more plugins...'
         : 'Preparing...';
 
-    final content = Padding(
-      padding: EdgeInsets.all(padding),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(
-                isOffline
-                    ? Icons.cloud_off_rounded
-                    : state.phase == FirstRunPhase.finished &&
-                          !state.hasFailures
-                    ? Icons.check_circle_rounded
-                    : Icons.extension_rounded,
-                size: isLarge ? 34 : 28,
-                color: colors.primary,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  title,
-                  style:
-                      (isLarge
-                              ? theme.textTheme.headlineSmall
-                              : theme.textTheme.titleLarge)
-                          ?.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            subtitle,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: colors.onSurfaceVariant,
-              height: 1.35,
-            ),
-          ),
-          const SizedBox(height: 18),
-          // Overall progress. Semantics live region so screen readers hear
-          // progress without stealing D-pad focus.
-          if (isOffline)
-            // No bar, no percent, no counts: none of them would be
-            // true. The item rows below still show the bundled
-            // plugin's real state.
-            Semantics(
-              liveRegion: true,
-              label: offlineLine,
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.cloud_off_rounded,
-                    size: 18,
-                    color: colors.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      bundledReadyName != null
-                          ? '$bundledReadyName ready · '
-                                'repository unreachable'
-                          : 'Repository unreachable',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            )
-          else
-            Semantics(
-              liveRegion: true,
-              label: !showCounts
-                  ? preparingLine
-                  : 'Setup ${state.progressPercent} percent, '
-                        '${state.readyCount} of ${state.totalCount} plugins ready',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(999),
-                    child: LinearProgressIndicator(
-                      value: indeterminate ? null : state.progress,
-                      minHeight: isLarge ? 8 : 6,
-                      backgroundColor: colors.surfaceContainerHighest,
-                      color: colors.primary,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  // One single line for count + percent (3.3.3): two
-                  // separate Texts in a Row garbled/overlapped on device
-                  // at large text scale. Tabular figures stop jitter.
-                  Text(
-                    !showCounts || state.totalCount == 0
-                        ? preparingLine
-                        : '${state.readyCount} of ${state.totalCount} '
-                              'plugins ready'
-                              '${state.hasFailures ? ' · ${state.failedCount} failed' : ''}'
-                              '${indeterminate ? '' : ' · ${state.progressPercent}%'}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          if (state.items.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            Flexible(
-              child: ConstrainedBox(
-                // Cap the list so the sheet fits phone landscape and TV
-                // overscan; rows scroll (D-pad scrolls via focus).
-                constraints: BoxConstraints(
-                  maxHeight:
-                      (size.height * 0.42).clamp(140.0, 420.0) /
-                      textScaler.scale(1).clamp(1.0, 1.6),
-                ),
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: state.items.length,
-                  itemBuilder: (context, index) =>
-                      _ItemRow(item: state.items[index], isLarge: isLarge),
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: 18),
-          FocusTraversalGroup(
-            child: Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              alignment: WrapAlignment.end,
+    // Scrollable: language + pack pickers (3.4.5) make the sheet taller
+    // than small/landscape screens; overflow must never clip controls.
+    final content = SingleChildScrollView(
+      child: Padding(
+        padding: EdgeInsets.all(padding),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
               children: [
-                if (showDontShowAgain)
-                  TextButton(
-                    onPressed: widget.onDontShowAgain,
-                    style: _buttonStyle(isLarge),
-                    child: const Text("Don't show again"),
+                Icon(
+                  isOffline
+                      ? Icons.cloud_off_rounded
+                      : state.phase == FirstRunPhase.finished &&
+                            !state.hasFailures
+                      ? Icons.check_circle_rounded
+                      : Icons.extension_rounded,
+                  size: isLarge ? 34 : 28,
+                  color: colors.primary,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    title,
+                    style:
+                        (isLarge
+                                ? theme.textTheme.headlineSmall
+                                : theme.textTheme.titleLarge)
+                            ?.copyWith(fontWeight: FontWeight.w700),
                   ),
-                if (showRetry)
-                  OutlinedButton.icon(
-                    onPressed: widget.onRetry,
-                    style: _buttonStyle(isLarge),
-                    icon: const Icon(Icons.refresh_rounded),
-                    label: const Text('Retry'),
-                  ),
-                FilledButton(
-                  // Autofocus the primary action so a TV remote lands
-                  // somewhere useful immediately.
-                  autofocus: true,
-                  onPressed: widget.onContinue,
-                  style: _buttonStyle(isLarge),
-                  child: Text(continueLabel),
                 ),
               ],
             ),
-          ),
-        ],
+            const SizedBox(height: 8),
+            Text(
+              subtitle,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.onSurfaceVariant,
+                height: 1.35,
+              ),
+            ),
+            if (state.phase != FirstRunPhase.finished &&
+                state.phase != FirstRunPhase.complete) ...[
+              const SizedBox(height: 16),
+              Text(
+                'Your language',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Hindi core providers install first. '
+                'Change it any time in Settings.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final language in kContentLanguages)
+                    ChoiceChip(
+                      label: Text(
+                        language.code == 'all'
+                            ? language.label
+                            : '${language.label} · ${language.nativeLabel}',
+                      ),
+                      selected: state.selectedLanguage == language.code,
+                      onSelected: (_) => widget.onChooseLanguage(language.code),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Optional packs',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Not needed to start watching. Add them now or later '
+                'in Settings.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final pack in kExtensionPacks)
+                    FilterChip(
+                      label: Text(pack.label),
+                      selected: state.optedInPacks.contains(pack.id),
+                      onSelected: (selected) =>
+                          widget.onTogglePack(pack.id, selected),
+                    ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 18),
+            // Overall progress. Semantics live region so screen readers hear
+            // progress without stealing D-pad focus.
+            if (isOffline)
+              // No bar, no percent, no counts: none of them would be
+              // true. The item rows below still show the bundled
+              // plugin's real state.
+              Semantics(
+                liveRegion: true,
+                label: offlineLine,
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.cloud_off_rounded,
+                      size: 18,
+                      color: colors.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        bundledReadyName != null
+                            ? '$bundledReadyName ready · '
+                                  'repository unreachable'
+                            : 'Repository unreachable',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Semantics(
+                liveRegion: true,
+                label: !showCounts
+                    ? preparingLine
+                    : 'Setup ${state.progressPercent} percent, '
+                          '${state.readyCount} of ${state.totalCount} plugins ready',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: LinearProgressIndicator(
+                        value: indeterminate ? null : state.progress,
+                        minHeight: isLarge ? 8 : 6,
+                        backgroundColor: colors.surfaceContainerHighest,
+                        color: colors.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    // One single line for count + percent (3.3.3): two
+                    // separate Texts in a Row garbled/overlapped on device
+                    // at large text scale. Tabular figures stop jitter.
+                    Text(
+                      !showCounts || state.totalCount == 0
+                          ? preparingLine
+                          : '${state.readyCount} of ${state.totalCount} '
+                                'plugins ready'
+                                '${state.hasFailures ? ' · ${state.failedCount} failed' : ''}'
+                                '${indeterminate ? '' : ' · ${state.progressPercent}%'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (state.items.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Flexible(
+                child: ConstrainedBox(
+                  // Cap the list so the sheet fits phone landscape and TV
+                  // overscan; rows scroll (D-pad scrolls via focus).
+                  constraints: BoxConstraints(
+                    maxHeight:
+                        (size.height * 0.42).clamp(140.0, 420.0) /
+                        textScaler.scale(1).clamp(1.0, 1.6),
+                  ),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: state.items.length,
+                    itemBuilder: (context, index) =>
+                        _ItemRow(item: state.items[index], isLarge: isLarge),
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 18),
+            FocusTraversalGroup(
+              child: Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                alignment: WrapAlignment.end,
+                children: [
+                  if (showDontShowAgain)
+                    TextButton(
+                      onPressed: widget.onDontShowAgain,
+                      style: _buttonStyle(isLarge),
+                      child: const Text("Don't show again"),
+                    ),
+                  if (showRetry)
+                    OutlinedButton.icon(
+                      onPressed: widget.onRetry,
+                      style: _buttonStyle(isLarge),
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: const Text('Retry'),
+                    ),
+                  FilledButton(
+                    // Autofocus the primary action so a TV remote lands
+                    // somewhere useful immediately.
+                    autofocus: true,
+                    onPressed: widget.onContinue,
+                    style: _buttonStyle(isLarge),
+                    child: Text(continueLabel),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
 

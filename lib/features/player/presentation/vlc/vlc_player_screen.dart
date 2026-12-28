@@ -13,6 +13,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart'
 import 'package:vlc_player/vlc_player.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../../../../core/curation/curated_core.dart';
 import '../../../../core/domain/entity/multimedia_item.dart';
 import '../../../../core/network/http_defaults.dart';
 import '../../../../core/providers/device_info_provider.dart';
@@ -40,6 +41,8 @@ import '../../data/progressive_cache.dart';
 import '../../../../core/logger/app_logger.dart';
 import '../../domain/network_buffer.dart';
 import '../../domain/smoothness.dart';
+import '../../domain/series_playback_prefs.dart';
+import '../../domain/sleep_timer.dart';
 import '../../domain/track_memory.dart';
 import '../../domain/playback_recovery.dart';
 import '../../domain/side_car_subtitles.dart';
@@ -294,7 +297,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// when the estimator cannot answer; the gate treats unknown as a
   /// short grace, never a permanent hold.
   Duration? _bufferedAheadDuration;
-
 
   /// Frozen-frame guard state: displayed-pictures count when it last moved,
   /// attempt-age then, and the position then. A freeze is the count standing
@@ -610,6 +612,19 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// choices made in the Audio Tracks panel.
   bool _preferredAudioApplied = false;
 
+  /// Same once-per-media rule for the preferred subtitle language
+  /// auto-select on embedded tracks (3.4.5).
+  bool _preferredSubtitleApplied = false;
+
+  /// Persisted per-series choices (3.4.5): speed + audio/subtitle track
+  /// identity, restored on the next episode and the next launch.
+  SeriesPlaybackPrefs _seriesPrefs = const SeriesPlaybackPrefs();
+  bool _seriesSpeedApplied = false;
+
+  /// Sleep timer (3.4.5): pause after a duration or at episode end.
+  final SleepTimer _sleepTimer = SleepTimer();
+  final ValueNotifier<String?> _sleepTimerLabel = ValueNotifier<String?>(null);
+
   /// The last non-zero length the engine reported for this attempt.
   ///
   /// [_handleEnded] tells a finished film from a truncated one by numbers, and
@@ -774,6 +789,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     super.initState();
     _episode = widget.episode;
     _videoUrl = widget.videoUrl;
+    _loadSeriesPrefs();
     _preloaded = widget.preloadedStreams;
     _publishPanelData();
     // The lock is lent to the controls, so the screen is not the only thing
@@ -1120,7 +1136,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       _revertTo = null;
       _tried.clear();
       _exoFailedIndexes.clear();
-        _failoverBudget.reset();
+      _failoverBudget.reset();
       _consecutiveRecoveries = 0;
 
       // Not awaited: both skip sources are network lookups against
@@ -1289,6 +1305,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // has no business also changing the language.
     _restorePending = _rememberedAudio != null || _rememberedSubtitle != null;
     _preferredAudioApplied = false;
+    _preferredSubtitleApplied = false;
     // Every way back into playback goes through here - Start Over, a failover,
     // a hand-picked source - and none of them may leave the ended card up over
     // media that is opening.
@@ -1685,6 +1702,17 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     if (!_preferredAudioApplied && audioId != null) {
       unawaited(_applyPreferredAudioDefault(audioId));
     }
+    if (!_preferredSubtitleApplied && audioId != null) {
+      unawaited(_applyPreferredSubtitleDefault());
+    }
+    // Remembered per-series speed (3.4.5), once per episode.
+    if (!_seriesSpeedApplied && audioId != null) {
+      _seriesSpeedApplied = true;
+      final speed = _seriesPrefs.speed;
+      if (speed != null && speed != 1.0) {
+        unawaited(_controller.setPlaybackSpeed(speed));
+      }
+    }
     if (subtitleId != _seenSubtitleTrackId) {
       _seenSubtitleTrackId = subtitleId;
       // A cleared subtitle is a choice too - "off" has to survive a reopen as
@@ -1692,6 +1720,98 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       _rememberedSubtitle = null;
       if (subtitleId != null) unawaited(_snapshotSubtitle(subtitleId));
     }
+  }
+
+  void _loadSeriesPrefs() {
+    try {
+      final repo = ref.read(settingsRepositoryProvider);
+      _seriesPrefs =
+          SeriesPlaybackPrefs.decode(
+            repo.getSeriesPlaybackPrefsJson(seriesPrefsKey(widget.item)),
+          ) ??
+          const SeriesPlaybackPrefs();
+    } catch (_) {
+      _seriesPrefs = const SeriesPlaybackPrefs();
+    }
+    _seedRememberedFromSeriesPrefs();
+  }
+
+  /// Seeds the in-session remembered tracks from the persisted per-series
+  /// choice, so restore works on episode 2 / next launch exactly as it
+  /// does across a failover. Id -1: identity is language+name, never a
+  /// stale engine id from another file.
+  void _seedRememberedFromSeriesPrefs() {
+    if (_seriesPrefs.audioLanguage != null || _seriesPrefs.audioName != null) {
+      _rememberedAudio = RememberedTrack(
+        id: -1,
+        language: _seriesPrefs.audioLanguage,
+        name: _seriesPrefs.audioName,
+      );
+    }
+    if (_seriesPrefs.subtitleLanguage != null ||
+        _seriesPrefs.subtitleName != null) {
+      _rememberedSubtitle = RememberedTrack(
+        id: -1,
+        language: _seriesPrefs.subtitleLanguage,
+        name: _seriesPrefs.subtitleName,
+      );
+    }
+  }
+
+  void _persistSeriesPrefs() {
+    unawaited(() async {
+      try {
+        await ref
+            .read(settingsRepositoryProvider)
+            .setSeriesPlaybackPrefsJson(
+              seriesPrefsKey(widget.item),
+              _seriesPrefs.isEmpty ? null : _seriesPrefs.encode(),
+            );
+      } catch (_) {}
+    }());
+  }
+
+  void _onSpeedChosen(double speed) {
+    _seriesPrefs = _seriesPrefs.copyWith(speed: speed);
+    _seriesSpeedApplied = true;
+    _persistSeriesPrefs();
+  }
+
+  void _armSleepTimer(int minutes) {
+    _sleepTimer.armMinutes(minutes);
+    _sleepTimerLabel.value = _sleepTimer.isArmed ? _sleepTimer.label : null;
+    if (mounted) setState(() {});
+  }
+
+  void _checkSleepTimer(VlcPlayerValue value) {
+    if (!_sleepTimer.isArmed) return;
+    final fire =
+        _sleepTimer.durationExpired ||
+        _sleepTimer.endOfEpisodeReached(
+          position: value.position,
+          duration: value.duration,
+          ended: value.state == VlcPlaybackState.ended,
+        );
+    if (!fire) {
+      // Keep the controls label honest as minutes tick down.
+      final label = _sleepTimer.label;
+      if (_sleepTimerLabel.value != label) _sleepTimerLabel.value = label;
+      return;
+    }
+    _sleepTimer.cancel();
+    _sleepTimerLabel.value = null;
+    _controller.pause();
+    try {
+      ref
+          .read(notificationServiceProvider)
+          .showInfo(
+            'Sleep timer paused playback.',
+            title: 'Sleep timer',
+            icon: Icons.bedtime_rounded,
+            duration: const Duration(seconds: 4),
+          );
+    } catch (_) {}
+    if (mounted) setState(() {});
   }
 
   Future<void> _snapshotAudio(int id) async {
@@ -1702,6 +1822,14 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       _rememberedAudio = RememberedTrack.of(
         tracks.where((t) => t.id == id).firstOrNull,
       );
+      final remembered = _rememberedAudio;
+      if (remembered != null) {
+        _seriesPrefs = _seriesPrefs.copyWith(
+          audioLanguage: remembered.language,
+          audioName: remembered.name,
+        );
+        _persistSeriesPrefs();
+      }
     } on Object {
       // A list the engine will not produce is not worth failing an attempt
       // over; the pick simply is not carried this time.
@@ -1725,12 +1853,15 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     try {
       final tracks = await _controller.getAudioTracks();
       if (_disposed || generation != _generation) return;
-      final match = tracks.firstWhereOrNull((track) {
-        final language = (track.language ?? '').trim().toLowerCase();
-        final name = track.name.trim().toLowerCase();
-        return _audioValueMatches(language, preferred) ||
-            _audioValueMatches(name, preferred);
-      });
+      // Hindi/dual-aware matcher (3.4.5): declared tag, then name
+      // mention, then dual/multi — shared with source ranking.
+      final picked = pickTrackForLanguage([
+        for (final track in tracks)
+          TrackChoice(id: track.id, name: track.name, language: track.language),
+      ], preferred);
+      final match = picked == null
+          ? null
+          : tracks.where((t) => t.id == picked.id).firstOrNull;
       if (match != null) {
         if (match.id != activeId) await _controller.setAudioTrack(match.id);
         return;
@@ -1752,6 +1883,34 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       }
     } on Object {
       // Track discovery is best-effort; VLC keeps its own safe default.
+    }
+  }
+
+  /// Auto-selects the preferred subtitle language on embedded tracks
+  /// (3.4.5). Side-cars already matched at add time; an MKV's embedded
+  /// Hindi/English subtitle now gets the same treatment. Skipped when
+  /// the viewer chose subtitles Off, or a per-series subtitle pick is
+  /// being restored instead.
+  Future<void> _applyPreferredSubtitleDefault() async {
+    if (_preferredSubtitleApplied || _disposed) return;
+    _preferredSubtitleApplied = true;
+    if (_subtitlesOffPending || _rememberedSubtitle != null) return;
+    final preferred = _read(subtitleLanguageProvider).trim().toLowerCase();
+    if (preferred.isEmpty || preferred == 'all') return;
+    final generation = _generation;
+    try {
+      final tracks = await _controller.getSubtitleTracks();
+      if (_disposed || generation != _generation || tracks.isEmpty) return;
+      final picked = pickTrackForLanguage([
+        for (final track in tracks)
+          TrackChoice(id: track.id, name: track.name, language: track.language),
+      ], preferred);
+      if (picked == null) return;
+      if (_controller.value.activeSubtitleTrackId != picked.id) {
+        await _controller.setSubtitleTrack(picked.id);
+      }
+    } on Object {
+      // Best-effort, like the audio default.
     }
   }
 
@@ -1778,27 +1937,6 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     return labels[preferred] ?? preferred.toUpperCase();
   }
 
-  bool _audioValueMatches(String value, String preferred) {
-    if (value.isEmpty) return false;
-    if (value == preferred || value.startsWith('$preferred-')) return true;
-    const names = <String, String>{
-      'ar': 'arab',
-      'bn': 'beng',
-      'de': 'german',
-      'en': 'english',
-      'es': 'span',
-      'fr': 'french',
-      'hi': 'hindi',
-      'ja': 'japan',
-      'ko': 'korean',
-      'ru': 'russian',
-      'tr': 'turk',
-      'ur': 'urdu',
-    };
-    final name = names[preferred];
-    return name != null && value.contains(name);
-  }
-
   Future<void> _snapshotSubtitle(int id) async {
     final generation = _generation;
     try {
@@ -1807,6 +1945,15 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       _rememberedSubtitle = RememberedTrack.of(
         tracks.where((t) => t.id == id).firstOrNull,
       );
+      final remembered = _rememberedSubtitle;
+      if (remembered != null) {
+        _seriesPrefs = _seriesPrefs.copyWith(
+          subtitleLanguage: remembered.language,
+          subtitleName: remembered.name,
+          subtitlesOff: false,
+        );
+        _persistSeriesPrefs();
+      }
     } on Object {
       // See above.
     }
@@ -3354,17 +3501,21 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     _sample = null;
     _lastStreamUrl = null;
     _resolved = null;
-    
+
     // Now rather than in _start(): the download lookup below can take a
     // moment, and the startup view is up through it listing whatever
     // sources it is given - which must not be the finished episode's.
     _forgetSources();
     _awaitingFirstOpen = true;
     _pickedBeforeOpen = null;
-    // The next episode's tracks are its own; carrying the last one's pick over
-    // would answer a question this viewer has not been asked yet.
+    // The next episode's track ids are its own, but the viewer's language
+    // choice for this series carries (3.4.5): re-seed from the persisted
+    // per-series prefs (language+name identity, never a stale id), and
+    // re-apply the remembered speed.
     _rememberedAudio = null;
     _rememberedSubtitle = null;
+    _seedRememberedFromSeriesPrefs();
+    _seriesSpeedApplied = false;
     _seenAudioTrackId = null;
     _seenSubtitleTrackId = null;
     _restorePending = false;
@@ -3457,6 +3608,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // state says.
     _applySubtitleDefault(value);
     _rememberTracks(value);
+    _checkSleepTimer(value);
     final recorder = _recorder;
     if (recorder == null) return;
 
@@ -3708,11 +3860,11 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       return true;
     }
     if (bufferGateReleases(
-          phase: _bufferGate,
-          ahead: _bufferedAheadDuration,
-          waited: _gateWaited,
-          remaining: remaining,
-        )) {
+      phase: _bufferGate,
+      ahead: _bufferedAheadDuration,
+      waited: _gateWaited,
+      remaining: remaining,
+    )) {
       _bufferGate = BufferGatePhase.none;
       _gateResumeIssued = true;
       _resetStallClock();
@@ -4260,7 +4412,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     _lockEscape?.cancel();
     _watchdog?.cancel();
     _seekDebounce?.cancel();
-    
+
     _firstFrameDeadline?.cancel();
     _reopenTimer?.cancel();
     // After the controls, which unmount first and stop listening; its hide
@@ -4275,6 +4427,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // notifier allows.
     _panelData.dispose();
     _bufferedFraction.dispose();
+    _sleepTimerLabel.dispose();
     unawaited(_connectivity?.cancel());
     // Unconditional and required: Android keeps delivering over this channel
     // while it tears the PiP window down, and a handler left registered closes
@@ -4474,6 +4627,9 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
                       : null,
                   isFullscreen: _isFullscreen,
                   isLive: _isLive,
+                  onSpeedChosen: _onSpeedChosen,
+                  onSleepTimer: _armSleepTimer,
+                  sleepTimerLabel: _sleepTimerLabel,
                   skipSegments: _skipSegments,
                   // Null on a film and on the last episode, where the chip
                   // keeps its plain seek to the end of the credits because

@@ -60,6 +60,22 @@ extension on QualityPreference {
 String qualityPreferenceLabel(QualityPreference q, AppLocalizations l10n) =>
     q.getLabel(l10n);
 
+/// Data-saver cap (3.4.5): the effective preference is never above [cap],
+/// whatever the Wi-Fi/mobile preference says. `any` under a cap becomes
+/// the cap itself (sort toward it, filter at-or-below in the resolver).
+QualityPreference cappedQualityPreference(
+  QualityPreference preference,
+  QualityPreference cap,
+) {
+  if (cap == QualityPreference.any) return preference;
+  if (preference == QualityPreference.any) return cap;
+  return preference.rank <= cap.rank ? preference : cap;
+}
+
+QualityPreference qualityPreferenceFromName(String? name) => QualityPreference
+    .values
+    .firstWhere((q) => q.name == name, orElse: () => QualityPreference.q720);
+
 /// A file size anywhere in the label, in the shapes indexers write it:
 /// `2.1 GB`, `2,1GiB`, `700 mb`.
 final RegExp _sizeNoise = RegExp(

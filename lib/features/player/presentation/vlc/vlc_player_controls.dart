@@ -12,6 +12,7 @@ import '../../../../core/providers/device_info_provider.dart';
 import '../../../../core/models/torrent_status.dart';
 import '../../../skip/data/skip_service.dart';
 import '../../domain/skip_segments.dart';
+import '../../domain/sleep_timer.dart';
 import '../../domain/volume_routing.dart';
 import '../player_platform_service.dart';
 import '../system_volume.dart';
@@ -89,6 +90,9 @@ class VlcPlayerControls extends ConsumerStatefulWidget {
     this.skipSegments = const <SkipSegment>[],
     this.onSkipOutro,
     this.promptVisible = false,
+    this.onSpeedChosen,
+    this.onSleepTimer,
+    this.sleepTimerLabel,
     this.locked,
     this.systemVolumeFactory,
     super.key,
@@ -177,6 +181,15 @@ class VlcPlayerControls extends ConsumerStatefulWidget {
   /// because a scrim over it would be a window-sized effect layer this file
   /// forbids.
   final bool promptVisible;
+
+  /// A deliberate speed pick from the dialog (3.4.5), for per-series
+  /// persistence. The hold-to-boost 2x deliberately does not report.
+  final ValueChanged<double>? onSpeedChosen;
+
+  /// Sleep timer pick in minutes (3.4.5): 0 off, -1 end of episode.
+  /// Null hides the button.
+  final ValueChanged<int>? onSleepTimer;
+  final ValueListenable<String?>? sleepTimerLabel;
 
   /// How the system media volume is reached, for the form factors that route
   /// through it. Null takes the real platform one; a test passes a fake,
@@ -738,7 +751,47 @@ class _VlcPlayerControlsState extends ConsumerState<VlcPlayerControls> {
     );
   }
 
-  /// Playback speed, applied instantly and not persisted.
+  /// Sleep timer picker (3.4.5): off, a duration, or end of episode.
+  Future<void> _pickSleepTimer() async {
+    final chosen = await showDialog<int>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Sleep timer'),
+        children: [
+          for (final minutes in SleepTimer.choicesMinutes)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, minutes),
+              child: ListTile(
+                leading: Icon(
+                  minutes == 0
+                      ? Icons.bedtime_off_rounded
+                      : Icons.bedtime_rounded,
+                ),
+                title: Text(
+                  minutes == 0
+                      ? 'Off'
+                      : minutes < 0
+                      ? 'End of episode'
+                      : '$minutes minutes',
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    widget.onSleepTimer?.call(chosen);
+    _showToast(
+      chosen == 0
+          ? 'Sleep timer off'
+          : chosen < 0
+          ? 'Sleep at episode end'
+          : 'Sleep in $chosen min',
+    );
+  }
+
+  /// Playback speed, applied instantly; a deliberate pick is persisted
+  /// per series by the screen (3.4.5).
   ///
   /// Deliberately session-scoped: a speed chosen for one talky episode should
   /// not silently apply to the next film.
@@ -761,6 +814,7 @@ class _VlcPlayerControlsState extends ConsumerState<VlcPlayerControls> {
       presets: const <double>[0.5, 1.0, 1.25, 1.5, 2.0],
       onChanged: (speed) {
         widget.controller.setPlaybackSpeed(speed);
+        widget.onSpeedChosen?.call(speed);
         _showToast('${_formatSpeed(speed)}x');
       },
     );
@@ -1593,6 +1647,18 @@ class _VlcPlayerControlsState extends ConsumerState<VlcPlayerControls> {
             onPressed: () => unawaited(_chrome.whileHeld(_pickSpeed)),
           ),
         ),
+      if (widget.onSleepTimer != null)
+        ValueListenableBuilder<String?>(
+          valueListenable:
+              widget.sleepTimerLabel ?? const _NullLabelListenable(),
+          builder: (context, label, _) => PlayerIconButton(
+            icon: Icons.bedtime_rounded,
+            tooltip: label == null ? 'Sleep timer' : 'Sleep timer · $label',
+            isTv: isTv,
+            highlight: label != null,
+            onPressed: () => unawaited(_chrome.whileHeld(_pickSleepTimer)),
+          ),
+        ),
       // Out of the transport group and in here with the rest: the left end is
       // the episode buttons and the clock now. Absent rather than disabled off
       // touch - see [_lockAvailable].
@@ -2364,4 +2430,14 @@ class _HoverChromeHoldState extends State<_HoverChromeHold> {
     onExit: (_) => _release(),
     child: widget.child,
   );
+}
+
+class _NullLabelListenable implements ValueListenable<String?> {
+  const _NullLabelListenable();
+  @override
+  String? get value => null;
+  @override
+  void addListener(VoidCallback listener) {}
+  @override
+  void removeListener(VoidCallback listener) {}
 }

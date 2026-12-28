@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:dio/dio.dart';
 
+import '../../../../core/curation/curated_core.dart';
 import '../../../../core/extensions/extension_manager.dart';
 import '../../../../core/extensions/base_provider.dart';
 import '../../../../core/domain/entity/multimedia_item.dart';
@@ -220,9 +221,12 @@ List<MultimediaItem> boundSearchResults(
   final limit = raw.length > kSearchMaxRawResultsPerProvider
       ? kSearchMaxRawResultsPerProvider
       : raw.length;
+  // Collect past the display cap, then dedup: duplicates of one title
+  // (same normalised title/year/type, 3.4.5) must not eat rail slots
+  // that distinct titles behind them would have filled.
   for (
     var i = 0;
-    i < limit && kept.length < kSearchMaxResultsPerProvider;
+    i < limit && kept.length < kSearchMaxResultsPerProvider * 2;
     i++
   ) {
     final item = raw[i];
@@ -248,7 +252,9 @@ List<MultimediaItem> boundSearchResults(
       ),
     );
   }
-  return kept;
+  return dedupMultimediaItems(kept)
+      .take(kSearchMaxResultsPerProvider)
+      .toList(growable: false);
 }
 
 /// Runs [query] across [providers] with bounded concurrency, a
@@ -538,6 +544,23 @@ Stream<SearchAggregateState> searchAllProviders(
           (preferredAudio == 'hi' && value.contains('hindi'));
     });
   }).toList();
+  // Language-fit ordering (3.4.5): providers advertising the preferred
+  // audio language are asked first, so their rails land first. Stable
+  // for equal scores; no provider is dropped by this.
+  if (preferredAudio != 'all' && preferredAudio.isNotEmpty) {
+    final indexed = providers.asMap().entries.toList()
+      ..sort((a, b) {
+        int score(NovaFlixProvider p) =>
+            p.languages.any((l) => normalizeLanguageCode(l) == preferredAudio)
+            ? 1
+            : 0;
+        final byScore = score(b.value).compareTo(score(a.value));
+        return byScore != 0 ? byScore : a.key.compareTo(b.key);
+      });
+    providers
+      ..clear()
+      ..addAll([for (final e in indexed) e.value]);
+  }
   debugPrint(
     '[SEARCH] query="$query", providerSources=${providers.length} '
     '(installed plugins may fan out into sub-providers)',

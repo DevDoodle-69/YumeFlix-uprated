@@ -18,7 +18,9 @@ import 'package:riverpod_annotation/riverpod_annotation.dart'
     show ProviderListenable;
 import 'package:http/http.dart' as http;
 
+import '../../../core/curation/curated_core.dart';
 import '../../../core/domain/entity/multimedia_item.dart';
+import '../../../core/storage/settings_repository.dart';
 import '../../../core/extensions/base_provider.dart';
 import '../../../core/extensions/extension_manager.dart';
 import '../../../core/extensions/providers.dart';
@@ -450,9 +452,13 @@ Future<ResolvedPlayback> resolvePlayback({
   // drop the picked one out of it entirely.
   var didFallback = false;
   final settings = await _playerSettings(read);
+  // Dedup before ranking (3.4.5): the same link from the primary and an
+  // aggregated provider is one candidate, not two failover slots.
+  // Hand-picked lists are the viewer's own order and stay untouched.
+  final deduped = handPicked ? raw : dedupStreams(raw);
   final streams = handPicked || settings == null
-      ? raw
-      : await _byQuality(raw, settings, (v) => didFallback = v);
+      ? deduped
+      : await _byQuality(read, deduped, settings, (v) => didFallback = v);
   if (streams.isEmpty) {
     throw const StreamResolutionException(StreamResolutionFailure.noStreams);
   }
@@ -552,20 +558,44 @@ Future<PlayerSettings?> _playerSettings(ProviderReader read) async {
 /// rendition they are watching until something else reopens the media, which
 /// is the same answer every other player gives.
 Future<List<StreamResult>> _byQuality(
+  ProviderReader read,
   List<StreamResult> streams,
   PlayerSettings settings,
   void Function(bool) onFallback,
 ) async {
-  final preference = await isOnMeteredNetwork()
+  var preference = await isOnMeteredNetwork()
       ? settings.mobileQuality
       : settings.wifiQuality;
+  var filterMode = settings.qualityFilterMode;
+  String preferredAudio = 'all';
+  try {
+    final repo = read(settingsRepositoryProvider);
+    preferredAudio = repo.getPreferredAudioLanguage();
+    // Data saver (3.4.5): an explicit cap on any network, applied as
+    // at-or-below so a 1080p source cannot open under a 720p cap when a
+    // capped source exists. The filter's own fallback keeps the list
+    // non-empty when nothing fits the cap.
+    if (repo.isDataSaverEnabled()) {
+      preference = cappedQualityPreference(
+        preference,
+        qualityPreferenceFromName(repo.getDataSaverCap()),
+      );
+      filterMode = QualityFilterMode.atOrBelow;
+    }
+  } catch (_) {
+    // Settings unavailable: quality preference alone still applies.
+  }
   final filtered = filterStreamsByQuality(
     streams,
     preference,
-    settings.qualityFilterMode,
+    filterMode,
     onFallback: onFallback,
   );
-  return sortStreamsByQuality(filtered, preference);
+  final byQuality = sortStreamsByQuality(filtered, preference);
+  // Hindi/Dual Audio ranking (3.4.5): for a viewer who picked a content
+  // language, sources advertising it (dual/multi first) open ahead of
+  // other-language sources; quality order holds inside each band.
+  return rankStreamsByLanguage(byQuality, preferredAudio);
 }
 
 /// The source the user last watched this title on, so switching episodes keeps

@@ -139,6 +139,36 @@ class SettingsRepository {
   String getPreferredAudioLanguage() =>
       _storageService.getPreferredAudioLanguage();
 
+  Future<void> setPreferredSubtitleLanguage(String language) =>
+      _storageService.setPreferredSubtitleLanguage(language);
+
+  String getPreferredSubtitleLanguage() =>
+      _storageService.getPreferredSubtitleLanguage();
+
+  Future<void> setDataSaverEnabled(bool enabled) =>
+      _storageService.setDataSaverEnabled(enabled);
+
+  bool isDataSaverEnabled() => _storageService.isDataSaverEnabled();
+
+  Future<void> setDataSaverCap(String cap) =>
+      _storageService.setDataSaverCap(cap);
+
+  String getDataSaverCap() => _storageService.getDataSaverCap();
+
+  /// Per-series playback preferences (speed + audio/subtitle track),
+  /// stored as one JSON string per series key. See
+  /// `features/player/domain/series_playback_prefs.dart`.
+  String? getSeriesPlaybackPrefsJson(String seriesKey) =>
+      _storageService.getString('series_playback_prefs_$seriesKey');
+
+  Future<void> setSeriesPlaybackPrefsJson(String seriesKey, String? json) =>
+      _storageService.setString('series_playback_prefs_$seriesKey', json);
+
+  Future<void> setWinterThemeMode(String mode) =>
+      _storageService.setWinterThemeMode(mode);
+
+  String getWinterThemeMode() => _storageService.getWinterThemeMode();
+
   Future<void> setWatchHistoryEnabled(bool enabled) async {
     await _storageService.setWatchHistoryEnabled(enabled);
   }

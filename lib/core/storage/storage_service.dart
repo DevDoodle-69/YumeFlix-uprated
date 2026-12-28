@@ -480,6 +480,64 @@ class StorageService {
         as String;
   }
 
+  // --- Preferred subtitle language (3.4.5) ---
+  // Persisted (the old subtitle-language provider reset to English every
+  // launch) and used to auto-select an embedded/side-car track.
+  static const String kPreferredSubtitleLanguageKey =
+      'preferred_subtitle_language';
+
+  Future<void> setPreferredSubtitleLanguage(String language) async {
+    await _settingsBox.put(kPreferredSubtitleLanguageKey, language);
+  }
+
+  String getPreferredSubtitleLanguage() {
+    // Settings tiles can build before storage finishes opening (and in
+    // widget tests that never open it); defaults beat a late-init throw.
+    if (!_ready) return 'en';
+    return _settingsBox.get(kPreferredSubtitleLanguageKey, defaultValue: 'en')
+        as String;
+  }
+
+  // --- Data saver quality cap (3.4.5) ---
+  // Explicit cap, separate from the Wi-Fi/mobile quality preferences:
+  // when on, source ranking never prefers above the cap on any network.
+  static const String kDataSaverEnabledKey = 'data_saver_enabled';
+  static const String kDataSaverCapKey = 'data_saver_cap';
+
+  Future<void> setDataSaverEnabled(bool enabled) async {
+    await _settingsBox.put(kDataSaverEnabledKey, enabled);
+  }
+
+  bool isDataSaverEnabled() {
+    if (!_ready) return false;
+    return (_settingsBox.get(kDataSaverEnabledKey, defaultValue: false)
+            as bool?) ??
+        false;
+  }
+
+  /// QualityPreference name ('q480', 'q720', ...). Default 720p.
+  Future<void> setDataSaverCap(String cap) async {
+    await _settingsBox.put(kDataSaverCapKey, cap);
+  }
+
+  String getDataSaverCap() {
+    if (!_ready) return 'q720';
+    return _settingsBox.get(kDataSaverCapKey, defaultValue: 'q720') as String;
+  }
+
+  // --- Winter theme mode (3.4.5): auto / on / off ---
+  static const String kWinterThemeModeKey = 'winter_theme_mode';
+
+  Future<void> setWinterThemeMode(String mode) async {
+    await _settingsBox.put(kWinterThemeModeKey, mode);
+  }
+
+  String getWinterThemeMode() {
+    if (!_ready) return 'auto';
+    return _settingsBox.get(kWinterThemeModeKey, defaultValue: 'auto')
+        as String;
+  }
+
   // --- Watch History Toggle ---
   Future<void> setWatchHistoryEnabled(bool enabled) async {
     await _settingsBox.put('watch_history_enabled', enabled);

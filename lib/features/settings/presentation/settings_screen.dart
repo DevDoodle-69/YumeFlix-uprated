@@ -17,6 +17,7 @@ import 'app_version_provider.dart';
 import 'cache_provider.dart';
 import 'full_screen_mode_provider.dart';
 import 'general_settings_provider.dart';
+import 'widgets/curation_settings_tiles.dart';
 import 'widgets/preferred_audio_language_tile.dart';
 import 'widgets/settings_dialogs.dart';
 import 'widgets/settings_widgets.dart';
@@ -96,6 +97,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             subtitle: 'Install providers, add a repository (Add Repo)',
             onTap: () => const ExtensionsRoute().go(context),
           ),
+          const ExtensionPacksTile(),
           SettingsTile(
             icon: Icons.hub_rounded,
             title: 'Nuvio Plugins',
@@ -119,9 +121,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             icon: Icons.play_circle_outline_rounded,
             title: l10n.player,
             subtitle: 'Default player, gestures, decoding & quality',
-            isLast: true,
             onTap: () => const PlayerSettingsRoute().go(context),
           ),
+          const DataSaverTile(),
         ],
       ),
       SettingsGroup(
@@ -129,6 +131,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         description: 'Audio language, subtitle services and tracking',
         children: [
           const PreferredAudioLanguageTile(),
+          const PreferredSubtitleLanguageTile(),
           SettingsTile(
             icon: Icons.manage_accounts_rounded,
             title: '${l10n.accounts}, ${l10n.network} & ${l10n.downloads}',
@@ -137,6 +140,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             onTap: () => const AccountSettingsRoute().go(context),
           ),
         ],
+      ),
+      const SettingsGroup(
+        title: 'Notifications',
+        description: 'New release alerts',
+        children: [ReleaseNotificationsTile()],
       ),
       _appearanceGroup(context, ref, l10n, themeMode, generalSettings),
       _cacheGroup(context, ref, l10n, generalSettings),
@@ -319,6 +327,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           onChanged: (mode) =>
               ref.read(appThemeModeProvider.notifier).setThemeMode(mode),
         ),
+        const WinterThemeTile(),
         SettingsTile(
           icon: Icons.translate_rounded,
           title: l10n.language,

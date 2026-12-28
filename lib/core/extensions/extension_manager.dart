@@ -780,16 +780,33 @@ class ActiveProvider extends _$ActiveProvider {
     if (state != null || _targetProviderId != null) return;
 
     final settings = ref.read(settingsRepositoryProvider);
-    final packageName = preferredFirstRunProviderId(
+    // Hindi/language core first (3.4.5), aggregator order as fallback.
+    final languagePackage = preferredLanguageProviderId(
       providers.map(
         (provider) => (
           packageName: provider.packageName,
           name: provider.name,
           isDebug: provider.isDebug,
+          languages: provider.languages,
         ),
       ),
+      language: settings.getPreferredAudioLanguage() == 'all'
+          ? 'hi'
+          : settings.getPreferredAudioLanguage(),
       hasSavedSelection: settings.hasActiveProviderSelection(),
     );
+    final packageName =
+        languagePackage ??
+        preferredFirstRunProviderId(
+          providers.map(
+            (provider) => (
+              packageName: provider.packageName,
+              name: provider.name,
+              isDebug: provider.isDebug,
+            ),
+          ),
+          hasSavedSelection: settings.hasActiveProviderSelection(),
+        );
     if (packageName == null) return;
 
     final provider = providers.firstWhere(

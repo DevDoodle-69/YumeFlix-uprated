@@ -18,6 +18,9 @@ class FirstRunPersistedState {
     this.failedPackages = const [],
     this.plannedPackages = const [],
     this.legacyGuideSeen = false,
+    this.selectedLanguage = 'hi',
+    this.languagePicked = false,
+    this.optedInPacks = const {},
   });
 
   /// Setup finished (or was silently completed / explicitly dismissed with
@@ -38,6 +41,13 @@ class FirstRunPersistedState {
 
   /// The pre-3.0 tutorial was shown to this user.
   final bool legacyGuideSeen;
+
+  /// First-open content language (3.4.5), Hindi until picked otherwise.
+  final String selectedLanguage;
+  final bool languagePicked;
+
+  /// Opt-in extension packs (3.4.5).
+  final Set<String> optedInPacks;
 }
 
 class FirstRunSetupPersistence {
@@ -47,6 +57,9 @@ class FirstRunSetupPersistence {
   static const String failedPackagesKey = 'first_run_setup_failed_v1';
   static const String plannedPackagesKey = 'first_run_setup_planned_v1';
   static const String completedAtKey = 'first_run_setup_completed_at_v1';
+  static const String languageKey = 'first_run_content_language_v1';
+  static const String languagePickedKey = 'first_run_language_picked_v1';
+  static const String packsKey = 'first_run_opted_in_packs_v1';
 
   /// Pre-3.0 tutorial flag. Read-only now, for upgrade detection.
   static const String legacyGuideSeenKey = 'home_extension_setup_guide_seen_v1';
@@ -64,6 +77,9 @@ class FirstRunSetupPersistence {
         failedPackages: prefs.getStringList(failedPackagesKey) ?? const [],
         plannedPackages: prefs.getStringList(plannedPackagesKey) ?? const [],
         legacyGuideSeen: prefs.getBool(legacyGuideSeenKey) ?? false,
+        selectedLanguage: prefs.getString(languageKey) ?? 'hi',
+        languagePicked: prefs.getBool(languagePickedKey) ?? false,
+        optedInPacks: (prefs.getStringList(packsKey) ?? const []).toSet(),
       );
     } catch (_) {
       return const FirstRunPersistedState();
@@ -104,6 +120,21 @@ class FirstRunSetupPersistence {
     } catch (_) {
       // Best effort, as above.
     }
+  }
+
+  Future<void> saveLanguage(String code) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(languageKey, code);
+      await prefs.setBool(languagePickedKey, true);
+    } catch (_) {}
+  }
+
+  Future<void> savePacks(Set<String> packs) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(packsKey, packs.toList()..sort());
+    } catch (_) {}
   }
 
   /// Forgets setup state entirely (settings reset / tests). The legacy

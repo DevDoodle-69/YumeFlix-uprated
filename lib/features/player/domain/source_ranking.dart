@@ -18,6 +18,8 @@
 /// `stream_resolver.dart`.
 library;
 
+import '../../../core/curation/curated_core.dart' show healthScore;
+
 /// One health probe's answer for one source.
 class ProbeSample {
   const ProbeSample({
@@ -42,6 +44,14 @@ class ProbeSample {
   /// alone ranked a fast-answering but slow-dripping host first - exactly
   /// the source that then buffers. Throughput is what playback consumes.
   final double? throughputBps;
+
+  /// 0–100 health score (3.4.5): reachable, latency and throughput in
+  /// one number for ranking and badges. 0 when unhealthy.
+  int get health => healthScore(
+    healthy: healthy,
+    latency: latency,
+    throughputBps: throughputBps,
+  );
 }
 
 /// Throughput below which a source cannot sustain even SD video smoothly
@@ -92,7 +102,13 @@ const Duration kProbeSampleTtl = Duration(seconds: 45);
 Duration rankedScore({
   required int priorityPosition,
   required ProbeSample sample,
-}) => sample.latency + throughputPenalty(sample) + kPriorityPenalty * priorityPosition;
+}) =>
+    sample.latency +
+    throughputPenalty(sample) +
+    // Health penalty (3.4.5): a low-health source pays imagined latency
+    // proportional to its score deficit, so fastest *healthy* wins.
+    Duration(milliseconds: (100 - sample.health) * 10) +
+    kPriorityPenalty * priorityPosition;
 
 /// Orders candidate indices best-first from probe evidence.
 ///

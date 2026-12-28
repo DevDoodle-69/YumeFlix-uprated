@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import '../notifications/release_notification_service.dart';
+
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
@@ -105,6 +109,10 @@ class Bootstrap extends _$Bootstrap {
           talker.info('Bootstrap: Loaded user TMDB API key from Nuvio');
         }
       } catch (_) {}
+
+      // Mirror the effective TMDB key for the release-notification
+      // background isolate, which cannot read the Hive settings box.
+      unawaited(ReleaseNotificationService.instance.mirrorTmdbKey());
 
       talker.info('Bootstrap: Initialization complete');
     } catch (e, st) {

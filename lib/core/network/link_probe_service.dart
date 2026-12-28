@@ -30,6 +30,10 @@ class LinkProbeResult {
   final List<HlsVariant> variants;
   final String? failureReason;
 
+  /// Measured probe latency (3.4.5), for health scoring / fastest-first
+  /// ranking. Null when unmeasured (torrent/local).
+  final Duration? latency;
+
   const LinkProbeResult({
     required this.reachable,
     this.statusCode,
@@ -38,7 +42,19 @@ class LinkProbeResult {
     this.supportsRanges = false,
     this.variants = const [],
     this.failureReason,
+    this.latency,
   });
+
+  LinkProbeResult withLatency(Duration value) => LinkProbeResult(
+    reachable: reachable,
+    statusCode: statusCode,
+    contentLength: contentLength,
+    contentType: contentType,
+    supportsRanges: supportsRanges,
+    variants: variants,
+    failureReason: failureReason,
+    latency: value,
+  );
 
   String? get sizeLabel {
     final length = contentLength;
@@ -68,6 +84,11 @@ class LinkProbeService {
 
   final Dio _dio;
   final Map<String, LinkProbeResult> _cache = {};
+  final Map<String, DateTime> _cacheAt = {};
+
+  /// Probe evidence ages out (3.4.5): a host healthy an hour ago is not
+  /// evidence now.
+  static const Duration cacheTtl = Duration(seconds: 45);
   final Map<String, Future<LinkProbeResult>> _inFlight = {};
 
   static const Duration _timeout = Duration(seconds: 8);
@@ -77,18 +98,34 @@ class LinkProbeService {
   Future<LinkProbeResult> probe(
     String url, {
     Map<String, String>? headers,
+    Duration timeout = _timeout,
   }) async {
     final cached = _cache[url];
-    if (cached != null) return cached;
+    final cachedAt = _cacheAt[url];
+    if (cached != null &&
+        cachedAt != null &&
+        DateTime.now().difference(cachedAt) <= cacheTtl) {
+      return cached;
+    }
 
     final pending = _inFlight[url];
     if (pending != null) return pending;
 
-    final future = _probe(url, headers);
+    final stopwatch = Stopwatch()..start();
+    final future = _probe(url, headers, timeout)
+        .timeout(
+          timeout + const Duration(seconds: 1),
+          onTimeout: () => const LinkProbeResult(
+            reachable: false,
+            failureReason: 'Timed out',
+          ),
+        )
+        .then((result) => result.withLatency(stopwatch.elapsed));
     _inFlight[url] = future;
     try {
       final result = await future;
       _cache[url] = result;
+      _cacheAt[url] = DateTime.now();
       return result;
     } finally {
       _inFlight.remove(url)?.ignore();
@@ -98,6 +135,7 @@ class LinkProbeService {
   Future<LinkProbeResult> _probe(
     String url,
     Map<String, String>? headers,
+    Duration timeout,
   ) async {
     if (url.startsWith('magnet:') || url.startsWith('/')) {
       // Torrents can't be HEAD-checked; treat them as usable.
@@ -110,13 +148,15 @@ class LinkProbeService {
         options: Options(
           headers: headers,
           followRedirects: true,
-          receiveTimeout: _timeout,
-          sendTimeout: _timeout,
+          receiveTimeout: timeout,
+          sendTimeout: timeout,
           validateStatus: (status) => status != null && status < 500,
         ),
       );
       final result = _fromHeaders(response.statusCode, response.headers.map);
-      if (result.reachable) return await _withHlsVariants(url, headers, result);
+      if (result.reachable) {
+        return await _withHlsVariants(url, headers, result, timeout);
+      }
     } catch (error) {
       if (kDebugMode) debugPrint('[LinkProbe] HEAD failed: $error');
     }
@@ -130,8 +170,8 @@ class LinkProbeService {
           headers: {...?headers, 'Range': 'bytes=0-1'},
           responseType: ResponseType.bytes,
           followRedirects: true,
-          receiveTimeout: _timeout,
-          sendTimeout: _timeout,
+          receiveTimeout: timeout,
+          sendTimeout: timeout,
           validateStatus: (status) => status != null && status < 500,
         ),
       );
@@ -140,7 +180,9 @@ class LinkProbeService {
         response.headers.map,
         rangedGet: true,
       );
-      if (result.reachable) return await _withHlsVariants(url, headers, result);
+      if (result.reachable) {
+        return await _withHlsVariants(url, headers, result, timeout);
+      }
       return result;
     } catch (error) {
       return LinkProbeResult(
@@ -185,8 +227,9 @@ class LinkProbeService {
   Future<LinkProbeResult> _withHlsVariants(
     String url,
     Map<String, String>? headers,
-    LinkProbeResult base,
-  ) async {
+    LinkProbeResult base, [
+    Duration timeout = _timeout,
+  ]) async {
     final looksHls =
         url.toLowerCase().contains('.m3u8') ||
         (base.contentType?.toLowerCase().contains('mpegurl') ?? false);
@@ -198,8 +241,8 @@ class LinkProbeService {
         options: Options(
           headers: headers,
           responseType: ResponseType.plain,
-          receiveTimeout: _timeout,
-          sendTimeout: _timeout,
+          receiveTimeout: timeout,
+          sendTimeout: timeout,
           validateStatus: (status) => status != null && status < 500,
         ),
       );
@@ -231,5 +274,8 @@ class LinkProbeService {
     }
   }
 
-  void clear() => _cache.clear();
+  void clear() {
+    _cache.clear();
+    _cacheAt.clear();
+  }
 }

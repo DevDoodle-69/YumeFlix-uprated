@@ -7,7 +7,9 @@ import 'package:flutter/widgets.dart'
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/curation/curated_core.dart';
 import '../../core/extensions/extension_manager.dart';
+import '../../core/storage/settings_repository.dart';
 import '../../core/extensions/models/extension_plugin.dart';
 import '../../core/extensions/providers.dart';
 import '../../core/extensions/services/repository_service.dart';
@@ -124,6 +126,7 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState>
   bool _dismissedThisSession = false;
   bool _disposed = false;
   Set<String> _installedPackages = const {};
+  List<String> _plannedPackages = const [];
   Completer<FirstRunSetupState> _completion = Completer<FirstRunSetupState>();
   void Function(FirstRunSetupState state)? _onCompleted;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
@@ -255,6 +258,14 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState>
     try {
       _setState(state.copyWith(phase: FirstRunPhase.checking));
       final persisted = await _persistence.read();
+      _plannedPackages = persisted.plannedPackages;
+      _setState(
+        state.copyWith(
+          selectedLanguage: persisted.selectedLanguage,
+          languagePicked: persisted.languagePicked,
+          optedInPacks: persisted.optedInPacks,
+        ),
+      );
       final probe = await _probe();
       _installedPackages = probe.installedPackages;
 
@@ -274,7 +285,13 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState>
 
       switch (decision) {
         case FirstRunDecision.nothing:
-          _setState(const FirstRunSetupState(phase: FirstRunPhase.complete));
+          _setState(
+            state.copyWith(
+              phase: FirstRunPhase.complete,
+              shouldShow: false,
+              items: const [],
+            ),
+          );
           _completeWaiters();
         case FirstRunDecision.markCompleteSilently:
           // Existing user: no popup, no downloads, just record completion
@@ -282,7 +299,13 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState>
           // result. Fire-and-forget persistence; the decision stands even
           // if the write fails, because installed plugins re-prove it.
           unawaited(_persistence.markComplete());
-          _setState(const FirstRunSetupState(phase: FirstRunPhase.complete));
+          _setState(
+            state.copyWith(
+              phase: FirstRunPhase.complete,
+              shouldShow: false,
+              items: const [],
+            ),
+          );
           _completeWaiters();
         case FirstRunDecision.runSetup:
         case FirstRunDecision.resumeSetup:
@@ -297,11 +320,15 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState>
             ),
           );
           _setState(
-            FirstRunSetupState(
+            state.copyWith(
               phase: FirstRunPhase.discovering,
               shouldShow: !_dismissedThisSession,
               isResume: resume,
-              message: resume ? 'Finishing your setup from last time.' : null,
+              items: const [],
+              message: resume
+                  ? 'Finishing your setup from last time.'
+                  : 'Pick your language — Hindi core providers install first. '
+                        'Extra packs are optional.',
             ),
           );
           _runFuture = _runSetup();
@@ -313,7 +340,13 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState>
       // nothing this launch"; installed plugins keep the app usable and
       // the next launch re-checks.
       if (kDebugMode) debugPrint('FirstRunSetup check failed: $e');
-      _setState(const FirstRunSetupState(phase: FirstRunPhase.complete));
+      _setState(
+        state.copyWith(
+          phase: FirstRunPhase.complete,
+          shouldShow: false,
+          items: const [],
+        ),
+      );
       _completeWaiters();
       return FirstRunDecision.nothing;
     }
@@ -369,6 +402,102 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState>
         _setState(state.copyWith(phase: FirstRunPhase.complete));
         _completeWaiters();
       }
+    }
+  }
+
+  /// First-open language pick (3.4.5): persisted, becomes the preferred
+  /// audio language (so Hindi/dual sources and tracks rank first), and
+  /// steers which providers the curated core installs if discovery has
+  /// not built the install list yet.
+  Future<void> chooseLanguage(String code) async {
+    final normalized = normalizeLanguageCode(code);
+    final language = normalized.isEmpty ? code : normalized;
+    _setState(state.copyWith(selectedLanguage: language, languagePicked: true));
+    await _persistence.saveLanguage(language);
+    try {
+      await ref
+          .read(settingsRepositoryProvider)
+          .setPreferredAudioLanguage(language);
+    } catch (_) {}
+  }
+
+  /// Opt-in extension pack toggle (3.4.5). Takes effect on the install
+  /// list if discovery has not built it yet; after setup, packs install
+  /// from Settings via [installPack]. Never forced.
+  Future<void> setPackOptIn(String packId, bool optedIn) async {
+    final packs = {...state.optedInPacks};
+    if (optedIn) {
+      packs.add(packId);
+    } else {
+      packs.remove(packId);
+    }
+    _setState(state.copyWith(optedInPacks: packs));
+    await _persistence.savePacks(packs);
+  }
+
+  /// Installs one opt-in pack after setup (Settings > Extension packs).
+  /// Reuses discovery + the setup engine and reports through the same
+  /// popup state, so progress/failure rendering is identical. Never
+  /// throws; a discovery failure lands in the offline state.
+  Future<void> installPack(String packId) async {
+    if (state.isBusy) return;
+    try {
+      final persisted = await _persistence.read();
+      _setState(
+        state.copyWith(
+          selectedLanguage: persisted.selectedLanguage,
+          languagePicked: persisted.languagePicked,
+          optedInPacks: {...persisted.optedInPacks, packId},
+          phase: FirstRunPhase.discovering,
+          shouldShow: true,
+          items: const [],
+          clearMessage: true,
+        ),
+      );
+      await _persistence.savePacks(state.optedInPacks);
+      final probe = await _probe();
+      _installedPackages = probe.installedPackages;
+      final discovery = await (_discovererOverride?.call() ?? _discover())
+          .timeout(const Duration(seconds: 60));
+      final plugins = pluginsForPack(
+        discovery.plugins,
+        packId,
+        alreadyPlanned: _installedPackages,
+      );
+      if (plugins.isEmpty) {
+        _setState(
+          state.copyWith(
+            phase: FirstRunPhase.finished,
+            repositoryStatus: FirstRunRepositoryStatus.reachable,
+            items: const [],
+            message: 'This pack is already installed.',
+          ),
+        );
+        _completeWaiters();
+        return;
+      }
+      final items = [
+        for (final plugin in plugins)
+          FirstRunItem(
+            id: 'repo:${plugin.packageName}',
+            packageName: plugin.packageName,
+            name: plugin.name,
+            source: FirstRunItemSource.repository,
+            plugin: plugin,
+          ),
+      ];
+      _setState(
+        state.copyWith(
+          phase: FirstRunPhase.installing,
+          repositoryStatus: FirstRunRepositoryStatus.reachable,
+          items: items,
+        ),
+      );
+      final finished = await _engine().run(items);
+      await _finishRun(finished);
+    } catch (e) {
+      if (kDebugMode) debugPrint('FirstRunSetup installPack failed: $e');
+      await _finishOffline(_offlineMessage(e));
     }
   }
 
@@ -476,9 +605,25 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState>
     final hasBundledRow = state.items.any(
       (i) => i.source == FirstRunItemSource.bundled,
     );
+    // Curated core first (3.4.5): Hindi/dual-audio providers for the
+    // picked language install now; the rest of the repository is opt-in
+    // packs, not a 66-extension wait. A resumed run also keeps whatever
+    // its previous plan promised.
+    final installList = firstOpenInstallList(
+      discovery.plugins,
+      language: state.selectedLanguage,
+      optedInPacks: state.optedInPacks,
+    );
+    final planned = _plannedPackages.toSet();
     final seen = <String>{};
     final repoItems = <FirstRunItem>[];
-    for (final plugin in discovery.plugins) {
+    for (final plugin in [
+      ...installList,
+      for (final p in discovery.plugins)
+        if (planned.contains(p.packageName) &&
+            !installList.any((i) => i.packageName == p.packageName))
+          p,
+    ]) {
       if (!seen.add(plugin.packageName)) continue;
       // Bundled copy already ready: do not overwrite it from the repo in
       // this run. If the bundled install failed, the repo copy is a second
@@ -511,9 +656,10 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState>
         items: items,
         message: discovery.partialFailures > 0
             ? 'Some plugin lists could not be loaded; '
-                  'installing everything that was found.'
-            : null,
-        clearMessage: discovery.partialFailures == 0,
+                  'installing the curated core that was found.'
+            : 'Installing your curated core first. '
+                  'More providers are optional packs in Settings.',
+        clearMessage: false,
       ),
     );
 

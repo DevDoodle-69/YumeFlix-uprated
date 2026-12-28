@@ -17,6 +17,8 @@ library;
 
 import 'dart:async';
 
+import '../../../core/curation/curated_core.dart'
+    show dedupStreams, streamUrlKey;
 import '../../../core/domain/entity/multimedia_item.dart';
 import '../../../core/extensions/base_provider.dart';
 
@@ -79,8 +81,7 @@ class AggregateCache {
   AggregateCache({this.ttl = const Duration(minutes: 10)});
 
   final Duration ttl;
-  final Map<String, ({DateTime at, List<StreamResult> streams})> _entries =
-      {};
+  final Map<String, ({DateTime at, List<StreamResult> streams})> _entries = {};
 
   static String keyFor(MultimediaItem item, Episode? episode) =>
       '${normalizeTitle(item.title)}|${item.year ?? ''}|'
@@ -143,10 +144,9 @@ Future<List<StreamResult>> aggregateSources({
           .loadStreams(token)
           .timeout(kAggregateProviderTimeout);
       for (final stream in streams) {
-        if (stream.url.isEmpty || !seen.add(stream.url)) continue;
+        if (stream.url.isEmpty || !seen.add(streamUrlKey(stream.url))) continue;
         found.add(
-          stream.providerName.trim().isEmpty ||
-                  stream.providerName == 'Unknown'
+          stream.providerName.trim().isEmpty || stream.providerName == 'Unknown'
               ? stream.copyWith(providerName: provider.name)
               : stream,
         );
@@ -163,13 +163,13 @@ Future<List<StreamResult>> aggregateSources({
     }
   }
 
-  final all = Future.wait([
-    for (var i = 0; i < kAggregateConcurrency; i++) worker(),
-  ]).then((_) {
-    settled = true;
-    sharedAggregateCache.put(key, List.of(found), now: DateTime.now());
-    return List<StreamResult>.of(found);
-  });
+  final all =
+      Future.wait([for (var i = 0; i < kAggregateConcurrency; i++) worker()])
+          .then((_) {
+            settled = true;
+            sharedAggregateCache.put(key, List.of(found), now: DateTime.now());
+            return List<StreamResult>.of(found);
+          });
 
   // Grace bound: return what has arrived; late arrivals still populate the
   // cache (and notify) for the next resolve instead of being thrown away.
@@ -187,14 +187,9 @@ Future<List<StreamResult>> aggregateSources({
   return raced;
 }
 
-/// Primary streams first, aggregated extras behind, deduped by URL.
+/// Primary streams first, aggregated extras behind, deduped (3.4.5:
+/// normalised URL + same provider/label/host, not just exact URL).
 List<StreamResult> mergeSources(
   List<StreamResult> primary,
   List<StreamResult> extra,
-) {
-  final seen = <String>{};
-  return [
-    for (final s in [...primary, ...extra])
-      if (s.url.isNotEmpty && seen.add(s.url)) s,
-  ].take(kAggregateMaxStreams).toList();
-}
+) => dedupStreams([...primary, ...extra]).take(kAggregateMaxStreams).toList();

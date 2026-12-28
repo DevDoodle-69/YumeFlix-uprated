@@ -15,6 +15,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'core/theme/theme_provider.dart';
 import 'core/router/app_router.dart';
+import 'core/notifications/release_notification_service.dart';
 import 'core/theme/app_theme.dart';
 import 'core/storage/storage_service.dart';
 import 'core/network/doh_service.dart';
@@ -41,6 +42,7 @@ import 'shared/focus/app_focus.dart';
 import 'shared/widgets/glass_card.dart';
 import 'shared/widgets/loading_indicator.dart';
 import 'shared/widgets/tv_logical_scale.dart';
+import 'shared/widgets/winter_snow_overlay.dart';
 import 'core/widgets/m3_toast_overlay.dart';
 import 'features/settings/presentation/general_settings_provider.dart';
 import 'features/settings/presentation/full_screen_mode_provider.dart';
@@ -55,6 +57,10 @@ void main() async {
   installGlobalErrorHandlers();
 
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Release notifications (3.4.5): local notifications + periodic
+  // WorkManager check. Android-only inside; never blocks first frame.
+  unawaited(ReleaseNotificationService.instance.initialize());
 
   // Cap Flutter's image cache. Default is 1000 entries / 100 MB which is too
   // generous for low-RAM TVs and even most phones — decoded TMDB posters fill
@@ -369,6 +375,16 @@ class _MyAppState extends ConsumerState<MyApp> {
   Widget build(BuildContext context) {
     final themeMode = ref.watch(appThemeModeProvider);
     final appRouter = ref.watch(appRouterProvider);
+    // Notification tap -> TMDB details (also replays a cold-start tap).
+    ReleaseNotificationService.instance.onTap = (target) {
+      final navContext = rootNavigatorKey.currentContext;
+      if (navContext == null) return;
+      TmdbDetailsRoute(
+        movieId: target.tmdbId,
+        mediaType: target.mediaType,
+        placeholderPoster: target.posterUrl,
+      ).push<void>(navContext);
+    };
     final locale = ref.watch(localeProvider);
     final profileAsync = ref.watch(deviceProfileProvider);
 
@@ -450,6 +466,10 @@ class _MyAppState extends ConsumerState<MyApp> {
             // the router to know it, so it sits here - inside
             // `MaterialApp.router`'s builder, i.e. around the Navigator that
             // builds the player route.
+            // Winter theme (3.4.5): light interactive snow, auto
+            // Dec 10–Jan 25, never over the player. Under the toast
+            // layer so toasts stay readable above the snow.
+            result = WinterSnowOverlay(child: result);
             result = M3ToastOverlay(child: result);
 
             // One glass-quality answer for the whole tree: real backdrop

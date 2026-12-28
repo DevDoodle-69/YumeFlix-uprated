@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../core/network/dio_client_provider.dart';
+import '../../../core/storage/settings_repository.dart';
 import '../data/subtitle_providers.dart';
 import '../domain/entity/subtitle_model.dart';
 import '../../settings/presentation/player_settings_provider.dart';
@@ -508,7 +509,9 @@ class SubtitleSearch extends _$SubtitleSearch {
         // Raw subtitle file (typical for OpenSubtitles CDN links)
         final subFile = File("$savePath.srt");
         await subFile.writeAsBytes(bytes);
-        if (kDebugMode) print("[SubtitleDownload] [OK] Saved raw subtitle file");
+        if (kDebugMode) {
+          print("[SubtitleDownload] [OK] Saved raw subtitle file");
+        }
         return subFile.path;
       }
     } on DioException catch (e) {
@@ -547,8 +550,28 @@ class SubtitleSearch extends _$SubtitleSearch {
 
 @riverpod
 class SubtitleLanguage extends _$SubtitleLanguage {
+  /// Preferred subtitle language, persisted (3.4.5). It used to reset to
+  /// English on every launch, so the auto-select only ever matched
+  /// English side-cars no matter what the viewer picked.
   @override
-  String build() => 'en';
+  String build() {
+    try {
+      return ref
+          .read(settingsRepositoryProvider)
+          .getPreferredSubtitleLanguage();
+    } catch (_) {
+      return 'en';
+    }
+  }
 
-  void set(String lang) => state = lang;
+  void set(String lang) {
+    state = lang;
+    unawaited(() async {
+      try {
+        await ref
+            .read(settingsRepositoryProvider)
+            .setPreferredSubtitleLanguage(lang);
+      } catch (_) {}
+    }());
+  }
 }
