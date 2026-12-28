@@ -116,7 +116,7 @@ dependencies:
   # Falls back to encrypted Hive on Linux/Windows where libsecret is missing.
   flutter_secure_storage: ^11.0.0
   flutter_volume_controller: ^2.0.2
-  flutter_local_notifications: ^23.2.0
+  flutter_local_notifications: 19.4.0
   workmanager: ^0.10.11
 
 dependency_overrides:
