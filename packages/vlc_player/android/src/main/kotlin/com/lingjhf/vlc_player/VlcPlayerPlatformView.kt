@@ -269,8 +269,10 @@ internal class VlcPlayerPlatformView(
         stopToken++
         // HLS -> ExoPlayer. Dart marks it explicitly; the extension
         // check is the belt to that brace for any other caller.
-        val wantsExo = mediaOptions.any { it == ":yumeflix-engine=exoplayer" } ||
-            uri.lowercase().substringBefore('?').endsWith(".m3u8")
+        // 3.4.4 SkyStream player: libVLC only. The old native .m3u8 ->
+        // Exo override silently routed primary HLS to ExoPlayer while
+        // Dart guards assumed libVLC — prime skipping suspect. Removed.
+        val wantsExo = false
         if (wantsExo) {
             val mayPlayExo = !autoPlay || requestAudioFocusToPlay()
             errorCode = null
