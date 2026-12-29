@@ -3,9 +3,9 @@ import 'package:yumeflix/core/theme/winter_theme.dart';
 
 void main() {
   test('3.5.0 snow visible counts + TV scale', () {
-    expect(winterFlakeCount(isTv: false, isLowEnd: false), 90);
-    expect(winterFlakeCount(isTv: true, isLowEnd: false), 72);
-    expect(winterFlakeCount(isTv: false, isLowEnd: true), 48);
+    expect(winterFlakeCount(isTv: false, isLowEnd: false), 50);
+    expect(winterFlakeCount(isTv: true, isLowEnd: false), 60);
+    expect(winterFlakeCount(isTv: false, isLowEnd: true), 45);
     expect(winterFlakeScale(isTv: true, isLowEnd: false), greaterThan(1.4));
   });
   test('season auto Dec10-Jan25', () {

@@ -243,8 +243,9 @@ class ReleaseNotificationService {
           : BigTextStyleInformation(body, contentTitle: item.title),
     );
     await _plugin.show(
-      // Stable per title: re-announcing replaces instead of stacking.
-      item.seenKey.hashCode & 0x7fffffff,
+      // Stable per title (FNV-1a; String.hashCode is not stable
+      // across isolates/runs): re-announcing replaces, never stacks.
+      stableNotificationId(item.seenKey),
       item.title,
       body,
       NotificationDetails(android: details),
@@ -299,6 +300,12 @@ Future<void> runReleaseCheck({DateTime? now}) async {
   final candidates = await _fetchCandidates(apiKey, settings.categories);
   if (candidates.isEmpty) return;
 
+  // Permission revoked: defer without marking seen, so releases
+  // still announce if the user re-grants.
+  final service = ReleaseNotificationService.instance;
+  await service.initialize();
+  if (!await service.permissionGranted()) return;
+
   final outcome = evaluateReleaseCheck(
     candidates: candidates,
     previouslySeen: prefs.getStringList(ReleaseNotificationKeys.seen) ?? [],
@@ -307,8 +314,6 @@ Future<void> runReleaseCheck({DateTime? now}) async {
   await prefs.setStringList(ReleaseNotificationKeys.seen, outcome.seenKeys);
 
   if (outcome.toAnnounce.isEmpty) return;
-  final service = ReleaseNotificationService.instance;
-  await service.initialize();
   for (final item in outcome.toAnnounce) {
     await service.showRelease(item);
   }
@@ -400,4 +405,14 @@ List<Map<String, dynamic>> _decodeResults(String body) {
     }
   } catch (_) {}
   return const [];
+}
+
+/// FNV-1a 31-bit notification id, stable across isolates and runs.
+int stableNotificationId(String key) {
+  var hash = 0x811c9dc5;
+  for (final unit in key.codeUnits) {
+    hash ^= unit;
+    hash = (hash * 0x01000193) & 0xffffffff;
+  }
+  return hash & 0x7fffffff;
 }

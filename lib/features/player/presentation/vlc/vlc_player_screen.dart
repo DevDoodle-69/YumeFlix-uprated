@@ -2230,10 +2230,10 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       if (mounted) {
         setState(() => _stage = _Stage.resolving);
         _setStatus(
-          '✗ Failed · $reason — Select Server · ${resolved.streams.length} found',
+          'Failed · $reason — Select Server · ${resolved.streams.length} found',
         );
       }
-      _notify('✗ Failed: $reason. Pick another server.');
+      _notify('Failed: $reason. Pick another server.');
       return;
     }
 

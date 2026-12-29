@@ -331,13 +331,13 @@ class _Flake {
     required bool anywhere,
     double scale = 1.15,
   }) {
-    // 3.5.0 perfect combination: soft round flakes carry the field,
-    // crystal/branch/diamond accents sparkle through it — visible
-    // winter, never a star-glyph storm over text.
-    // Soft round flakes only (3.5.1): crystal/branch strokes read
-    // as large outlined crosses on device. Depth/size/opacity
-    // variation carries the winter look instead.
-    const shape = _FlakeShape.round;
+    // 3.5.2 perfect combination: 80% soft dots carry the field,
+    // 20% real delicate 6-point vector crystals (canvas branches +
+    // barbs, thin strokes, rotation) sparkle through it. No emoji,
+    // no asterisk, no chunky star glyphs.
+    final shape = random.nextDouble() < 0.20
+        ? _FlakeShape.crystal
+        : _FlakeShape.round;
     // Three depth layers: far drift, mid field, near sparkle.
     final layer = random.nextDouble();
     final depth = layer < 0.38
@@ -345,7 +345,11 @@ class _Flake {
         : layer < 0.78
         ? 0.55 + random.nextDouble() * 0.25
         : 0.80 + random.nextDouble() * 0.20;
-    final baseRadius = (1.6 + random.nextDouble() * 2.6) * scale;
+    // Crystal diameter 6-13 dp (radius 3-6.5, TV scale capped);
+    // soft dots smaller.
+    final baseRadius = shape == _FlakeShape.crystal
+        ? (3.0 + random.nextDouble() * 3.5) * math.min(scale, 1.3)
+        : (1.6 + random.nextDouble() * 2.6) * scale;
     return _Flake(
       x: random.nextDouble() * size.width,
       y: anywhere
@@ -355,10 +359,8 @@ class _Flake {
       depth: depth,
       phase: random.nextDouble() * math.pi * 2,
       shape: shape,
-      // Visible ceiling (far ~0.30, near ~0.66): baked into sprite
-      // alpha, balanced so snow reads clearly yet text/posters stay
-      // readable through it.
-      opacity: 0.24 + depth * 0.42,
+      // Alpha 0.22-0.42 by depth: visible, never covering content.
+      opacity: 0.16 + depth * 0.26,
       rotation: random.nextDouble() * math.pi,
       spin: (random.nextDouble() - 0.5) * 0.9,
     );
@@ -437,28 +439,50 @@ class _FlakeSprites {
       final color = (dark ? Colors.white : const Color(0xFF4E86B8)).withValues(
         alpha: bucket / 20,
       );
-      final stroke = Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeWidth = 1.7;
       const center = Offset.zero;
       const r = _spriteRadius;
-      // Soft halo: night glow / day frost bloom behind every flake.
-      canvas.drawCircle(
-        center,
-        r * 0.95,
-        Paint()
-          ..color = color.withValues(alpha: (bucket / 20) * 0.16)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.2),
-      );
-      // Soft disc only — no stroked branches/crystals/crosses.
-      canvas.drawCircle(center, r * 0.52, Paint()..color = color);
-      canvas.drawCircle(
-        center,
-        r * 0.30,
-        Paint()..color = color.withValues(alpha: (bucket / 20) * 0.9),
-      );
+      if (shape == _FlakeShape.crystal) {
+        // Delicate 6-point vector flake: six branches, two barbs
+        // per branch angled back toward the centre, thin round-cap
+        // strokes. Drawn once into the cached sprite.
+        final branch = Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = 1.05;
+        for (var i = 0; i < 6; i++) {
+          final angle = i * math.pi / 3;
+          final dir = Offset(math.cos(angle), math.sin(angle));
+          canvas.drawLine(center, dir * r, branch);
+          for (final (at, len) in [(0.42, 0.34), (0.68, 0.24)]) {
+            final base = dir * (r * at);
+            for (final side in [-1, 1]) {
+              final barbAngle = angle + side * 0.62;
+              // Barbs point outward-forward like real dendrites.
+              final tip = base +
+                  Offset(math.cos(barbAngle), math.sin(barbAngle)) *
+                      (r * len);
+              canvas.drawLine(base, tip, branch);
+            }
+          }
+        }
+        canvas.drawCircle(center, r * 0.10, Paint()..color = color);
+      } else {
+        // Soft dot with a whisper halo.
+        canvas.drawCircle(
+          center,
+          r * 0.95,
+          Paint()
+            ..color = color.withValues(alpha: (bucket / 20) * 0.16)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.2),
+        );
+        canvas.drawCircle(center, r * 0.52, Paint()..color = color);
+        canvas.drawCircle(
+          center,
+          r * 0.30,
+          Paint()..color = color.withValues(alpha: (bucket / 20) * 0.9),
+        );
+      }
       return recorder.endRecording();
     });
   }
@@ -483,74 +507,8 @@ class _SnowPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Frost accents (3.5.0): soft corner frost + a low snow drift,
-    // radial gradients only — no hard edge, no seam, never over text
-    // blocks (corners/bottom strip, very low alpha).
-    final frost = dark ? Colors.white : const Color(0xFF7FB2D9);
-    for (final corner in [
-      Offset.zero,
-      Offset(size.width, 0),
-      Offset(0, size.height),
-      Offset(size.width, size.height),
-    ]) {
-      final rect = Rect.fromCircle(center: corner, radius: size.shortestSide * 0.42);
-      canvas.drawRect(
-        rect,
-        Paint()
-          ..shader = RadialGradient(
-            colors: [
-              frost.withValues(alpha: dark ? 0.10 : 0.13),
-              frost.withValues(alpha: 0),
-            ],
-          ).createShader(rect),
-      );
-    }
-    final driftRect = Rect.fromLTWH(0, size.height - 26, size.width, 26);
-    canvas.drawRect(
-      driftRect,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [frost.withValues(alpha: 0), frost.withValues(alpha: dark ? 0.14 : 0.18)],
-        ).createShader(driftRect),
-    );
-    // 3.4.7 elements restored, enhanced + balanced (3.5.0): snow
-    // caps (drift mounds), icy rim, sparkle glints — visible winter
-    // frame, all low-alpha gradients/shapes with no hard seam and
-    // nothing painted over centre content.
-    final capPaint = Paint()
-      ..color = frost.withValues(alpha: dark ? 0.20 : 0.26)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
-    final moundW = size.width / 5;
-    for (var i = 0; i < 5; i++) {
-      final cx = moundW * i + moundW * (0.35 + 0.14 * math.sin(i * 2.1));
-      final w = moundW * (0.85 + 0.25 * math.cos(i * 1.7));
-      final h = (isTv ? 30.0 : 20.0) * (0.8 + 0.3 * math.sin(i * 3.3 + 1));
-      canvas.drawOval(
-        Rect.fromCenter(center: Offset(cx, size.height + h * 0.35), width: w, height: h),
-        capPaint,
-      );
-    }
-    // Icy rim: inset rounded frame, whisper alpha, brighter at top.
-    final rimRect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(3, 3, size.width - 6, size.height - 6),
-      const Radius.circular(26),
-    );
-    canvas.drawRRect(
-      rimRect,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = isTv ? 3.2 : 2.2
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            frost.withValues(alpha: dark ? 0.34 : 0.40),
-            frost.withValues(alpha: 0.05),
-          ],
-        ).createShader(rimRect.outerRect),
-    );
+    // Flakes only — zero frame: no screen-edge border, frost
+    // outline, corner frost, drift, caps or icy rim anywhere.
     final ordered = [...flakes]..sort((a, b) => a.depth.compareTo(b.depth));
     for (final flake in ordered) {
       final meltScale = 1 - flake.melt * 0.65;

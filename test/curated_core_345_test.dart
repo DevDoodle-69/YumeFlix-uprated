@@ -304,8 +304,8 @@ void main() {
         winterThemeActive(WinterThemeMode.on, DateTime(2026, 6, 1)),
         isTrue,
       );
-      expect(winterFlakeCount(isTv: true, isLowEnd: false), 16);
-      expect(winterFlakeCount(isTv: false, isLowEnd: false), 36);
+      expect(winterFlakeCount(isTv: true, isLowEnd: false), 60);
+      expect(winterFlakeCount(isTv: false, isLowEnd: false), 50);
     });
   });
 

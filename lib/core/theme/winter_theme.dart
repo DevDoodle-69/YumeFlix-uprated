@@ -20,12 +20,11 @@ bool winterThemeActive(WinterThemeMode mode, DateTime now) => switch (mode) {
   WinterThemeMode.auto => isWinterSeason(now),
 };
 
-/// Flake count by device capability (3.5.0): clearly visible snowfall
-/// balanced against readability — 90 phone / 72 TV (larger screen,
-/// bigger flakes) / 48 low-end. Still one ticker + cached sprites,
-/// capped well under the 150–200 researched packages default to.
+/// Flake count by device capability (3.5.2): 50 mobile / 60 TV /
+/// 45 low-end — visible, organic, locked 60fps, one ticker + cached
+/// sprites, never a storm over content.
 int winterFlakeCount({required bool isTv, required bool isLowEnd}) =>
-    isLowEnd ? 48 : (isTv ? 72 : 90);
+    isLowEnd ? 45 : (isTv ? 60 : 50);
 
 /// Flake size multiplier: TV flakes read at 10 feet, so they are
 /// drawn larger; low-end slightly smaller to save fill rate.

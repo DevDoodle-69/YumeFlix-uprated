@@ -21,7 +21,7 @@ class YumeDesign {
   // ── Canvas ──────────────────────────────────────────────────────────
   /// Deep charcoal-navy canvas, sampled from the poster's shadow side.
   /// One dark canvas for the whole app; hero artwork fades into it.
-  static const Color background = Color(0xFF0A1219);
+  static const Color background = Color(0xFF0A1118);
   static const Color surface = Color(0xFF101A23);
   static const Color surfaceRaised = Color(0xFF16222E);
   static const Color surfaceHighest = Color(0xFF1E2D3B);
