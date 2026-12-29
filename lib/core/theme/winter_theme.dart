@@ -20,8 +20,14 @@ bool winterThemeActive(WinterThemeMode mode, DateTime now) => switch (mode) {
   WinterThemeMode.auto => isWinterSeason(now),
 };
 
-/// Flake count by device capability. Light on purpose — researched
-/// packages default to 150–200 flakes, which is a GPU tax on a TV stick
-/// for decoration. This is a whisper of snow, everything stays visible.
+/// Flake count by device capability (3.5.0): clearly visible snowfall
+/// balanced against readability — 90 phone / 72 TV (larger screen,
+/// bigger flakes) / 48 low-end. Still one ticker + cached sprites,
+/// capped well under the 150–200 researched packages default to.
 int winterFlakeCount({required bool isTv, required bool isLowEnd}) =>
-    (isTv || isLowEnd) ? 16 : 36;
+    isLowEnd ? 48 : (isTv ? 72 : 90);
+
+/// Flake size multiplier: TV flakes read at 10 feet, so they are
+/// drawn larger; low-end slightly smaller to save fill rate.
+double winterFlakeScale({required bool isTv, required bool isLowEnd}) =>
+    isTv ? 1.55 : (isLowEnd ? 0.9 : 1.15);

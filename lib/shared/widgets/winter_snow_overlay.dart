@@ -80,7 +80,9 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
   final List<_Flake> _flakes = [];
   final math.Random _random = math.Random(20261210);
   Size _size = Size.zero;
-  int _flakeTarget = 36;
+  int _flakeTarget = 90;
+  double _flakeScale = 1.15;
+  bool _isTv = false;
   bool _resumed = true;
   Duration _lastTick = Duration.zero;
   Offset? _pointer;
@@ -140,7 +142,7 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
   void _ensureFlakes(Size size) {
     _size = size;
     while (_flakes.length < _flakeTarget) {
-      _flakes.add(_Flake.spawn(_random, size, anywhere: true));
+      _flakes.add(_Flake.spawn(_random, size, anywhere: true, scale: _flakeScale));
     }
     if (_flakes.length > _flakeTarget) {
       _flakes.removeRange(_flakeTarget, _flakes.length);
@@ -155,7 +157,7 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
     if (dt <= 0 || dt > 0.1) dt = 1 / 60;
     _frame++;
     // TV/low-end: physics at half rate, painting stays cheap either way.
-    final lowPower = _flakeTarget <= 16;
+    final lowPower = _flakeTarget <= 48 && !_isTv;
     if (lowPower && _frame.isOdd) return;
 
     _elapsed += dt;
@@ -174,7 +176,7 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
       if (flake.y > _size.height + 12 ||
           flake.x < -24 ||
           flake.x > _size.width + 24) {
-        _flakes[i] = _Flake.spawn(_random, _size, anywhere: false);
+        _flakes[i] = _Flake.spawn(_random, _size, anywhere: false, scale: _flakeScale);
       }
     }
     if (mounted) setState(() {});
@@ -191,8 +193,8 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
       for (final flake in _flakes) {
         final delta = Offset(flake.x, flake.y) - event.localPosition;
         final distance = delta.distance;
-        if (distance < 110 && distance > 0.1) {
-          final push = (1 - distance / 110) * 130;
+        if (distance < 150 && distance > 0.1) {
+          final push = (1 - distance / 150) * 190;
           flake.vx += delta.dx / distance * push;
           flake.vy += delta.dy / distance * push - 24;
           flake.spin += (flake.radius > 3 ? 1 : -1) * 2.4;
@@ -205,8 +207,13 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
   Widget build(BuildContext context) {
     ref.watch(winterThemeModeProvider);
     final profile = ref.watch(deviceProfileProvider).asData?.value;
+    _isTv = profile?.isTv ?? false;
     _flakeTarget = winterFlakeCount(
-      isTv: profile?.isTv ?? false,
+      isTv: _isTv,
+      isLowEnd: profile?.isLowEnd ?? false,
+    );
+    _flakeScale = winterFlakeScale(
+      isTv: _isTv,
       isLowEnd: profile?.isLowEnd ?? false,
     );
     final router = ref.watch(appRouterProvider);
@@ -303,14 +310,31 @@ class _Flake {
     math.Random random,
     Size size, {
     required bool anywhere,
+    double scale = 1.15,
   }) {
-    const shape = _FlakeShape.round; // soft circular only, no star glyphs (3.4.8)
-    final depth = 0.35 + random.nextDouble() * 0.65;
-    // Small: a flake crossing a poster or a line of text must
-    // never cover either.
-    final baseRadius = shape == _FlakeShape.round
-        ? 1.0 + random.nextDouble() * 1.5
-        : 2.2 + random.nextDouble() * 2.4;
+    // 3.5.0 perfect combination: soft round flakes carry the field,
+    // crystal/branch/diamond accents sparkle through it — visible
+    // winter, never a star-glyph storm over text.
+    final roll = random.nextDouble();
+    final shape = roll < 0.52
+        ? _FlakeShape.round
+        : roll < 0.78
+        ? _FlakeShape.crystal
+        : roll < 0.92
+        ? _FlakeShape.branch
+        : _FlakeShape.diamond;
+    // Three depth layers: far drift, mid field, near sparkle.
+    final layer = random.nextDouble();
+    final depth = layer < 0.38
+        ? 0.30 + random.nextDouble() * 0.25
+        : layer < 0.78
+        ? 0.55 + random.nextDouble() * 0.25
+        : 0.80 + random.nextDouble() * 0.20;
+    final baseRadius =
+        (shape == _FlakeShape.round
+            ? 1.7 + random.nextDouble() * 2.1
+            : 3.0 + random.nextDouble() * 3.0) *
+        scale;
     return _Flake(
       x: random.nextDouble() * size.width,
       y: anywhere
@@ -320,9 +344,10 @@ class _Flake {
       depth: depth,
       phase: random.nextDouble() * math.pi * 2,
       shape: shape,
-      // Low ceiling (max ~0.42, far flakes ~0.08): baked into the
-      // sprite alpha, so text/posters stay readable through snow.
-      opacity: 0.15 + depth * 0.15,
+      // Visible ceiling (far ~0.30, near ~0.66): baked into sprite
+      // alpha, balanced so snow reads clearly yet text/posters stay
+      // readable through it.
+      opacity: 0.24 + depth * 0.42,
       rotation: random.nextDouble() * math.pi,
       spin: (random.nextDouble() - 0.5) * 0.9,
     );
@@ -355,11 +380,11 @@ class _Flake {
     if (pointer != null) {
       final delta = Offset(x, y) - pointer;
       final distance = delta.distance;
-      if (distance < 96 && distance > 0.1) {
-        final falloff = 1 - distance / 96;
+      if (distance < 135 && distance > 0.1) {
+        final falloff = 1 - distance / 135;
         // Repel: breath on snow.
-        vx += delta.dx / distance * falloff * 120 * dt;
-        vy += delta.dy / distance * falloff * 120 * dt;
+        vx += delta.dx / distance * falloff * 175 * dt;
+        vy += delta.dy / distance * falloff * 175 * dt;
         // Vortex: a moving finger swirls flakes tangentially.
         final speed = pointerVelocity.distance.clamp(0, 28);
         if (speed > 2) {
@@ -398,7 +423,7 @@ class _FlakeSprites {
     return _cache.putIfAbsent(key, () {
       final recorder = ui.PictureRecorder();
       final canvas = Canvas(recorder);
-      final color = (dark ? Colors.white : const Color(0xFF8FBCDD)).withValues(
+      final color = (dark ? Colors.white : const Color(0xFF4E86B8)).withValues(
         alpha: bucket / 20,
       );
       final stroke = Paint()
@@ -408,6 +433,14 @@ class _FlakeSprites {
         ..strokeWidth = 1.7;
       const center = Offset.zero;
       const r = _spriteRadius;
+      // Soft halo: night glow / day frost bloom behind every flake.
+      canvas.drawCircle(
+        center,
+        r * 0.95,
+        Paint()
+          ..color = color.withValues(alpha: (bucket / 20) * 0.16)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.2),
+      );
       switch (shape) {
         case _FlakeShape.diamond:
           final path = Path()
@@ -458,6 +491,38 @@ class _SnowPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    // Frost accents (3.5.0): soft corner frost + a low snow drift,
+    // radial gradients only — no hard edge, no seam, never over text
+    // blocks (corners/bottom strip, very low alpha).
+    final frost = dark ? Colors.white : const Color(0xFF7FB2D9);
+    for (final corner in [
+      Offset.zero,
+      Offset(size.width, 0),
+      Offset(0, size.height),
+      Offset(size.width, size.height),
+    ]) {
+      final rect = Rect.fromCircle(center: corner, radius: size.shortestSide * 0.42);
+      canvas.drawRect(
+        rect,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              frost.withValues(alpha: dark ? 0.10 : 0.13),
+              frost.withValues(alpha: 0),
+            ],
+          ).createShader(rect),
+      );
+    }
+    final driftRect = Rect.fromLTWH(0, size.height - 26, size.width, 26);
+    canvas.drawRect(
+      driftRect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [frost.withValues(alpha: 0), frost.withValues(alpha: dark ? 0.14 : 0.18)],
+        ).createShader(driftRect),
+    );
     for (final flake in flakes) {
       final meltScale = 1 - flake.melt * 0.65;
       final alpha = (flake.opacity * (1 - flake.melt * 0.8)).clamp(0.0, 1.0);

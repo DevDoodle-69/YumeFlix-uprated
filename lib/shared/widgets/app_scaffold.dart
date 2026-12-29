@@ -369,7 +369,14 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
                       color: Theme.of(context).scaffoldBackgroundColor,
                       child: SafeArea(
                         bottom: false,
-                        child: Stack(
+                        // TV overscan-safe margins (3.5.0): sidebar and
+                        // content never sit on the physical edge where
+                        // older TVs crop; tablets keep full bleed.
+                        child: Padding(
+                          padding: profile.isTv
+                              ? const EdgeInsets.fromLTRB(22, 14, 22, 14)
+                              : EdgeInsets.zero,
+                          child: Stack(
                           clipBehavior: Clip.none,
                           children: [
                             // Content in its own traversal group, positioned first (bottom layer)
@@ -416,6 +423,7 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
                                 child: TvFooter(),
                               ),
                           ],
+                          ),
                         ),
                       ),
                     ),
