@@ -254,6 +254,8 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
                             flakes: List.of(_flakes)
                               ..sort((a, b) => a.depth.compareTo(b.depth)),
                             dark: dark,
+                            elapsed: _elapsed,
+                            isTv: _isTv,
                           ),
                           size: constraints.biggest,
                         );
@@ -484,10 +486,17 @@ class _FlakeSprites {
 /// painted accent either obscured content or drew a white arc over
 /// the dock / top edge.
 class _SnowPainter extends CustomPainter {
-  const _SnowPainter({required this.flakes, required this.dark});
+  const _SnowPainter({
+    required this.flakes,
+    required this.dark,
+    this.elapsed = 0,
+    this.isTv = false,
+  });
 
   final List<_Flake> flakes;
   final bool dark;
+  final double elapsed;
+  final bool isTv;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -523,6 +532,62 @@ class _SnowPainter extends CustomPainter {
           colors: [frost.withValues(alpha: 0), frost.withValues(alpha: dark ? 0.14 : 0.18)],
         ).createShader(driftRect),
     );
+    // 3.4.7 elements restored, enhanced + balanced (3.5.0): snow
+    // caps (drift mounds), icy rim, sparkle glints — visible winter
+    // frame, all low-alpha gradients/shapes with no hard seam and
+    // nothing painted over centre content.
+    final capPaint = Paint()
+      ..color = frost.withValues(alpha: dark ? 0.20 : 0.26)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
+    final moundW = size.width / 5;
+    for (var i = 0; i < 5; i++) {
+      final cx = moundW * i + moundW * (0.35 + 0.14 * math.sin(i * 2.1));
+      final w = moundW * (0.85 + 0.25 * math.cos(i * 1.7));
+      final h = (isTv ? 30.0 : 20.0) * (0.8 + 0.3 * math.sin(i * 3.3 + 1));
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset(cx, size.height + h * 0.35), width: w, height: h),
+        capPaint,
+      );
+    }
+    // Icy rim: inset rounded frame, whisper alpha, brighter at top.
+    final rimRect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(3, 3, size.width - 6, size.height - 6),
+      const Radius.circular(26),
+    );
+    canvas.drawRRect(
+      rimRect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = isTv ? 3.2 : 2.2
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            frost.withValues(alpha: dark ? 0.34 : 0.40),
+            frost.withValues(alpha: 0.05),
+          ],
+        ).createShader(rimRect.outerRect),
+    );
+    // Sparkle glints: deterministic twinkles in the frost frame.
+    final sparklePaint = Paint()
+      ..color = frost.withValues(alpha: dark ? 0.85 : 0.75)
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = isTv ? 2.4 : 1.7;
+    for (var i = 0; i < 22; i++) {
+      final seed = i * 137.5;
+      final twinkle = math.sin(elapsed * 2.2 + seed).abs();
+      if (twinkle < 0.72) continue;
+      final x = (seed * 7.13) % size.width;
+      final edge = i % 3;
+      final y = edge == 0
+          ? 10 + (seed % 26)
+          : edge == 1
+          ? size.height - 12 - (seed % 30)
+          : (seed * 3.7) % size.height;
+      final r = (3.2 + twinkle * 4.2) * (isTv ? 1.5 : 1.0);
+      canvas.drawLine(Offset(x - r, y), Offset(x + r, y), sparklePaint);
+      canvas.drawLine(Offset(x, y - r), Offset(x, y + r), sparklePaint);
+    }
     for (final flake in flakes) {
       final meltScale = 1 - flake.melt * 0.65;
       final alpha = (flake.opacity * (1 - flake.melt * 0.8)).clamp(0.0, 1.0);
