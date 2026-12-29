@@ -451,7 +451,7 @@ class DetailsActionButtons extends HookConsumerWidget {
               children: [
                 Expanded(child: playBtn),
                 const SizedBox(width: LayoutConstants.spacingSm),
-                Expanded(child: reserveDownloadSlot ? const ShimmerPlaceholder(borderRadius: 999) : downloadBtn),
+                Expanded(child: reserveDownloadSlot ? ShimmerPlaceholder(borderRadius: 999) : downloadBtn),
               ],
             ),
           )
