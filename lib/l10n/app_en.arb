@@ -362,6 +362,8 @@
   "debugOnlyFeature": "This feature is only available in Debug builds",
   "streamUrl": "Stream URL",
   "play": "Play",
+  "watch": "Watch",
+  "info": "Info",
   "verifyingSourceSize": "Verifying source & size...",
   "fileSaveLocationNotification": "The file will be saved in your Downloads folder.",
   "resumingPlayback": "Resuming Playback",

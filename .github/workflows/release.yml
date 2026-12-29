@@ -1,7 +1,7 @@
 name: Build & Release
 
 on:
-  # Release trigger: v3.5.1 snow tap-through soft flakes scroll preserve.
+  # Release trigger: v3.5.2 hero backdrop title buttons.
   # Push trigger limited to this file: lets a Contents-only token start an
   # Android release build by pushing a workflow change, without every code
   # push auto-releasing. workflow_dispatch remains the normal route.

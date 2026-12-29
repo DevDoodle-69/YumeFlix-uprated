@@ -241,7 +241,7 @@ bool homeHasVisibleContent({
   return data.values.any((rail) => rail.isNotEmpty);
 }
 
-/// Lays a hero title out on word boundaries: at most two lines, the
+/// Lays a hero title out on word boundaries: at most three lines, the
 /// font auto-shrunk (down to [minFontSize]) until the longest single
 /// word fits [maxWidth] and the whole title fits two lines.
 ///
@@ -307,7 +307,7 @@ bool homeHasVisibleContent({
     for (final word in words) {
       if (measure(word, fontSize) > maxWidth) return false;
     }
-    return greedyLines(fontSize).length <= 2;
+    return greedyLines(fontSize).length <= 3;
   }
 
   var fontSize = baseFontSize;
@@ -321,10 +321,10 @@ bool homeHasVisibleContent({
   }
 
   var lines = greedyLines(fontSize);
-  if (lines.length > 2) {
-    // At the shrink floor with a long title: fold the overflow into
-    // line two; the single-line Text ellipsizes it there.
-    lines = [lines.first, lines.skip(1).join(' ')];
+  if (lines.length > 3) {
+    // At the shrink floor with a very long title: fold the overflow
+    // into line three; the single-line Text ellipsizes it there.
+    lines = [lines[0], lines[1], lines.skip(2).join(' ')];
   }
   return (fontSize: fontSize, lines: lines);
 }
@@ -1127,6 +1127,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       DetailsRoute($extra: DetailsRouteExtra(item: item))
                           .push<void>(context);
                     },
+                    onWatch: (item) {
+                      DetailsRoute(
+                        $extra: DetailsRouteExtra(item: item, autoPlay: true),
+                      ).push<void>(context);
+                    },
                   ),
                 )
               else if (!isWidescreen)
@@ -1897,6 +1902,7 @@ class _HomeHero extends StatefulWidget {
   final bool animateArtwork;
   final VoidCallback onNavigateUp;
   final void Function(MultimediaItem item) onTap;
+  final void Function(MultimediaItem item) onWatch;
 
   const _HomeHero({
     super.key,
@@ -1907,6 +1913,7 @@ class _HomeHero extends StatefulWidget {
     required this.animateArtwork,
     required this.onNavigateUp,
     required this.onTap,
+    required this.onWatch,
   });
 
   @override
@@ -1967,13 +1974,20 @@ class _HomeHeroState extends State<_HomeHero>
   void _precacheArtwork() {
     if (!mounted) return;
     for (final item in widget.items) {
-      final url = normalizeArtworkUrl(item.backdropImageUrl);
-      if (url.isEmpty) continue;
-      precacheImage(
-        CachedNetworkImageProvider(url, headers: ArtworkImage.headers),
-        context,
-        onError: (_, _) {},
-      );
+      // Preload the exact candidate the artwork loader will try
+      // first, plus the poster fallback, so a slide never lands on
+      // a blank/washed frame while its backdrop is still loading.
+      final urls = <String>{
+        ...artworkUrlCandidates(item.backdropImageUrl).take(1),
+        ...artworkUrlCandidates(item.posterImageUrl).take(1),
+      };
+      for (final url in urls) {
+        precacheImage(
+          CachedNetworkImageProvider(url, headers: ArtworkImage.headers),
+          context,
+          onError: (_, _) {},
+        );
+      }
     }
   }
 
@@ -1986,6 +2000,9 @@ class _HomeHeroState extends State<_HomeHero>
     }
     if (oldWidget.items.length != widget.items.length) {
       _syncAutoAdvance();
+    }
+    if (!identical(oldWidget.items, widget.items)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _precacheArtwork());
     }
   }
 
@@ -2135,7 +2152,18 @@ class _HomeHeroState extends State<_HomeHero>
         child: Stack(
           fit: StackFit.expand,
           children: [
-            ColoredBox(color: canvas),
+            // Dark cinematic backing, never the (light-theme) canvas:
+            // a loading/failed backdrop must read as a dark panel,
+            // not a blank washed-white frame (Spider-Man slide).
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF16202B), Color(0xFF0B1116)],
+                ),
+              ),
+            ),
             // Artwork: previous slide fading/scaling out under the
             // current one fading in. RepaintBoundary so the crossfade
             // never repaints the rails below. Overscanned so no
@@ -2368,7 +2396,7 @@ class _HomeHeroState extends State<_HomeHero>
                             size,
                           );
                     return SizedBox(
-                      height: widget.isLarge ? 220 : 186,
+                      height: widget.isLarge ? 300 : 252,
                       child: Align(
                         alignment: Alignment.bottomLeft,
                         child: AnimatedBuilder(
@@ -2661,9 +2689,21 @@ class _HomeHeroState extends State<_HomeHero>
         sourceAspectRatio: ImageUtils.backdropAspectRatio,
       ),
       // Transparent: opaque placeholder covered previous slide and
-      // read as image-not-changing during crossfade (3.4.8).
+      // read as image-not-changing during crossfade (3.4.8). The
+      // dark backing gradient behind the stack carries the frame
+      // while loading; on error fall back to the poster art.
       placeholder: (context) => const SizedBox.expand(),
-      errorWidget: (context) => const SizedBox.expand(),
+      errorWidget: (context) => item.posterImageUrl.isEmpty ||
+              item.posterImageUrl == item.backdropImageUrl
+          ? const SizedBox.expand()
+          : ArtworkImage(
+              imageUrl: item.posterImageUrl,
+              fit: BoxFit.cover,
+              width: double.infinity,
+              height: height,
+              placeholder: (_) => const SizedBox.expand(),
+              errorWidget: (_) => const SizedBox.expand(),
+            ),
     );
   }
 
@@ -2691,7 +2731,7 @@ class _HomeHeroState extends State<_HomeHero>
       title: item.title.toUpperCase(),
       maxWidth: maxWidth,
       baseFontSize: baseSize,
-      minFontSize: widget.isLarge ? 34 : 24,
+      minFontSize: widget.isLarge ? 28 : 20,
       style: style,
       textScaler: MediaQuery.textScalerOf(context),
     );
@@ -2734,6 +2774,46 @@ class _HomeHeroState extends State<_HomeHero>
                 label: _formatDuration(item.duration!),
                 icon: Icons.schedule_rounded,
               ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        // Watch / Info on every slide, always: part of the title
+        // block itself so crossfade sequencing can never drop them
+        // on later slides.
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FilledButton.icon(
+              key: const ValueKey('hero-watch-button'),
+              onPressed: () => widget.onWatch(item),
+              icon: const Icon(Icons.play_arrow_rounded, size: 20),
+              label: Text(l10n.watch),
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: Colors.black,
+                minimumSize: const Size(0, 44),
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            FilledButton.icon(
+              key: const ValueKey('hero-info-button'),
+              onPressed: () => widget.onTap(item),
+              icon: const Icon(Icons.info_outline_rounded, size: 20),
+              label: Text(l10n.info),
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.white.withValues(alpha: 0.18),
+                foregroundColor: Colors.white,
+                minimumSize: const Size(0, 44),
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
           ],
         ),
       ],

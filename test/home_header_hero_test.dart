@@ -99,15 +99,27 @@ void main() {
       expect(result.lines, ['TANTARA']);
     });
 
-    test('long title folds into two lines at the shrink floor', () {
+    test('long title wraps to three lines, never truncated', () {
       final result = layout(
         'THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG AGAIN TONIGHT',
         maxWidth: 280,
       );
-      expect(result.lines.length, 2);
+      expect(result.lines.length, lessThanOrEqualTo(3));
       expect(
         result.lines.join(' '),
         'THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG AGAIN TONIGHT',
+      );
+    });
+
+    test('Spider-Man long title keeps every word', () {
+      final result = layout(
+        'SPIDER-MAN ACROSS THE SPIDER-VERSE PART TWO',
+        maxWidth: 300,
+      );
+      expect(result.lines.length, lessThanOrEqualTo(3));
+      expect(
+        result.lines.join(' '),
+        'SPIDER-MAN ACROSS THE SPIDER-VERSE PART TWO',
       );
     });
 
