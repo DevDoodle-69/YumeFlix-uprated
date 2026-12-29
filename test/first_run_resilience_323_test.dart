@@ -61,6 +61,7 @@ void main() {
     );
     final controller = container.read(firstRunSetupProvider.notifier);
     await controller.checkAndStart();
+    await controller.continueOnboarding();
     final end = await controller.waitForCompletion();
     expect(calls, 3);
     expect(slept, const [Duration(seconds: 3), Duration(seconds: 8)]);
@@ -94,6 +95,7 @@ void main() {
     );
     final controller = container.read(firstRunSetupProvider.notifier);
     await controller.checkAndStart();
+    await controller.continueOnboarding();
     var end = await controller.waitForCompletion();
     expect(calls, 3, reason: '3 attempts before offline dialog');
     expect(end.phase, FirstRunPhase.offline);
@@ -133,6 +135,7 @@ void main() {
     );
     final controller = container.read(firstRunSetupProvider.notifier);
     await controller.checkAndStart();
+    await controller.continueOnboarding();
     await controller.waitForCompletion();
     expect(container.read(firstRunSetupProvider).phase, FirstRunPhase.offline);
 

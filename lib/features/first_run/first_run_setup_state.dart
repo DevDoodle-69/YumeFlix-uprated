@@ -185,6 +185,8 @@ class FirstRunSetupState {
     this.selectedLanguage = 'hi',
     this.languagePicked = false,
     this.optedInPacks = const {},
+    this.onboardingStep = 1,
+    this.hasCompletedOnboarding = false,
   });
 
   final FirstRunPhase phase;
@@ -219,6 +221,10 @@ class FirstRunSetupState {
   /// Extension packs the viewer opted into (3.4.5). Empty by default:
   /// first open installs the curated core only, never all 66.
   final Set<String> optedInPacks;
+
+  /// Onboarding step 1 language/packs, 2 install progress, 3 guide.
+  final int onboardingStep;
+  final bool hasCompletedOnboarding;
 
   bool get repositoryReachable =>
       repositoryStatus == FirstRunRepositoryStatus.reachable;
@@ -300,6 +306,8 @@ class FirstRunSetupState {
     String? selectedLanguage,
     bool? languagePicked,
     Set<String>? optedInPacks,
+    int? onboardingStep,
+    bool? hasCompletedOnboarding,
   }) {
     return FirstRunSetupState(
       phase: phase ?? this.phase,
@@ -311,6 +319,9 @@ class FirstRunSetupState {
       selectedLanguage: selectedLanguage ?? this.selectedLanguage,
       languagePicked: languagePicked ?? this.languagePicked,
       optedInPacks: optedInPacks ?? this.optedInPacks,
+      onboardingStep: onboardingStep ?? this.onboardingStep,
+      hasCompletedOnboarding:
+          hasCompletedOnboarding ?? this.hasCompletedOnboarding,
     );
   }
 

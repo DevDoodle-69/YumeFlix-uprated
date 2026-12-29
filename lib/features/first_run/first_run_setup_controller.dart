@@ -264,6 +264,7 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState>
           selectedLanguage: persisted.selectedLanguage,
           languagePicked: persisted.languagePicked,
           optedInPacks: persisted.optedInPacks,
+          hasCompletedOnboarding: persisted.hasCompletedOnboarding,
         ),
       );
       final probe = await _probe();
@@ -299,11 +300,13 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState>
           // result. Fire-and-forget persistence; the decision stands even
           // if the write fails, because installed plugins re-prove it.
           unawaited(_persistence.markComplete());
+          unawaited(_persistence.saveOnboardingComplete());
           _setState(
             state.copyWith(
               phase: FirstRunPhase.complete,
               shouldShow: false,
               items: const [],
+              hasCompletedOnboarding: true,
             ),
           );
           _completeWaiters();
@@ -319,20 +322,29 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState>
               plannedPackages: persisted.plannedPackages,
             ),
           );
+          final waitForChoice =
+              !resume && !persisted.hasCompletedOnboarding;
           _setState(
             state.copyWith(
-              phase: FirstRunPhase.discovering,
+              // Step 1 waits for Continue: NO auto-download before
+              // the language/pack choice is confirmed.
+              phase: waitForChoice
+                  ? FirstRunPhase.idle
+                  : FirstRunPhase.discovering,
               shouldShow: !_dismissedThisSession,
               isResume: resume,
               items: const [],
+              onboardingStep: waitForChoice ? 1 : 2,
               message: resume
                   ? 'Finishing your setup from last time.'
                   : 'Pick your language — Hindi core providers install first. '
                         'Extra packs are optional.',
             ),
           );
-          _runFuture = _runSetup();
-          unawaited(_runFuture!);
+          if (!waitForChoice) {
+            _runFuture = _runSetup();
+            unawaited(_runFuture!);
+          }
       }
       return decision;
     } catch (e) {
@@ -393,6 +405,38 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState>
   /// with failures, setup stays incomplete on disk and the next launch
   /// offers a resume — unless [dontShowAgain] is set, which records
   /// completion and ends the offers for good.
+  /// Pinned-footer Continue / Start Watching (3.5.2 onboarding):
+  /// step 1 -> start installs (step 2), step 2 -> guide (step 3,
+  /// installs may finish in background), step 3 -> done forever.
+  Future<void> continueOnboarding() async {
+    if (state.hasCompletedOnboarding) {
+      await dismiss();
+      return;
+    }
+    switch (state.onboardingStep) {
+      case 1:
+        _setState(
+          state.copyWith(
+            onboardingStep: 2,
+            phase: FirstRunPhase.discovering,
+            clearMessage: true,
+          ),
+        );
+        _runFuture = _runSetup();
+        unawaited(_runFuture!);
+      case 2:
+        _setState(state.copyWith(onboardingStep: 3, clearMessage: true));
+      default:
+        await completeOnboarding();
+    }
+  }
+
+  Future<void> completeOnboarding() async {
+    await _persistence.saveOnboardingComplete();
+    _setState(state.copyWith(hasCompletedOnboarding: true));
+    await dismiss();
+  }
+
   Future<void> dismiss({bool dontShowAgain = false}) async {
     _dismissedThisSession = true;
     _setState(state.copyWith(shouldShow: false));
@@ -452,6 +496,8 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState>
           shouldShow: true,
           items: const [],
           clearMessage: true,
+          onboardingStep: 2,
+          hasCompletedOnboarding: true,
         ),
       );
       await _persistence.savePacks(state.optedInPacks);

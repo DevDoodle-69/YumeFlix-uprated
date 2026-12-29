@@ -385,6 +385,9 @@ void main() {
         expect(decision, FirstRunDecision.runSetup);
         // Popup state is set synchronously with the decision.
         expect(container.read(firstRunSetupProvider).shouldShow, isTrue);
+        // Step 1 waits: no auto-download until Continue.
+        expect(container.read(firstRunSetupProvider).onboardingStep, 1);
+        await controller.continueOnboarding();
 
         final finished = await controller.waitForCompletion();
         expect(finished.phase, FirstRunPhase.finished);
@@ -452,6 +455,7 @@ void main() {
         final controller = container.read(firstRunSetupProvider.notifier);
 
         await controller.checkAndStart();
+        await controller.continueOnboarding();
         final finished = await controller.waitForCompletion();
         expect(finished.phase, FirstRunPhase.offline);
         expect(finished.readyCount, 1); // bundled MovieSubLK
@@ -486,6 +490,7 @@ void main() {
         final controller = container.read(firstRunSetupProvider.notifier);
 
         await controller.checkAndStart();
+        await controller.continueOnboarding();
         final finished = await controller.waitForCompletion();
         expect(finished.phase, FirstRunPhase.finished);
         expect(finished.failedCount, 1);
@@ -545,6 +550,7 @@ void main() {
       final initial = FirstRunSetupState(
         phase: FirstRunPhase.finished,
         shouldShow: true,
+        onboardingStep: 2,
         message: '1 plugin could not be installed.',
         items: [
           _item('Alpha').copyWith(status: FirstRunItemStatus.done),
@@ -578,21 +584,23 @@ void main() {
       expect(find.text('Continue'), findsOneWidget);
       expect(find.text("Don't show again"), findsOneWidget);
 
-      // Continue hides the popup (setup stays incomplete for resume).
+      // Continue advances to the How to Use guide (step 3).
       await tester.tap(find.text('Continue'));
       await tester.pump();
       final container = ProviderScope.containerOf(
         tester.element(find.byType(FirstRunSetupSheet)),
       );
-      expect(container.read(firstRunSetupProvider).shouldShow, isFalse);
+      expect(container.read(firstRunSetupProvider).onboardingStep, 3);
+      expect(find.text('Start Watching'), findsOneWidget);
     });
 
     testWidgets(
-      'finished before first frame still auto-dismisses',
+      'finished sheet never auto-closes',
       (tester) async {
         final initial = FirstRunSetupState(
           phase: FirstRunPhase.finished,
           shouldShow: true,
+          onboardingStep: 2,
           items: [_item('Alpha').copyWith(status: FirstRunItemStatus.done)],
         );
         await tester.pumpWidget(
@@ -615,8 +623,9 @@ void main() {
           tester.element(find.byType(FirstRunSetupSheet)),
         );
         expect(container.read(firstRunSetupProvider).shouldShow, isTrue);
-        await tester.pump(const Duration(milliseconds: 2700));
-        expect(container.read(firstRunSetupProvider).shouldShow, isFalse);
+        await tester.pump(const Duration(seconds: 5));
+        // No auto-close: user taps Continue when ready.
+        expect(container.read(firstRunSetupProvider).shouldShow, isTrue);
       },
     );
 

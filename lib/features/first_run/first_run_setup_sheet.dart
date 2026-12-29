@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -49,7 +48,7 @@ class FirstRunSetupSheet extends ConsumerWidget {
       state: setup,
       useBlur: useBlur,
       onRetry: () => unawaited(controller.retry()),
-      onContinue: () => unawaited(controller.dismiss()),
+      onContinue: () => unawaited(controller.continueOnboarding()),
       onDontShowAgain: () => unawaited(controller.dismiss(dontShowAgain: true)),
       onChooseLanguage: (code) => unawaited(controller.chooseLanguage(code)),
       onTogglePack: (id, optedIn) =>
@@ -162,7 +161,8 @@ Future<void> _showSetupDialog(
   );
 }
 
-class _FirstRunSetupSheetBody extends StatefulWidget {
+
+class _FirstRunSetupSheetBody extends StatelessWidget {
   const _FirstRunSetupSheetBody({
     required this.state,
     required this.useBlur,
@@ -182,363 +182,108 @@ class _FirstRunSetupSheetBody extends StatefulWidget {
   final void Function(String packId, bool optedIn) onTogglePack;
 
   @override
-  State<_FirstRunSetupSheetBody> createState() =>
-      _FirstRunSetupSheetBodyState();
-}
-
-class _FirstRunSetupSheetBodyState extends State<_FirstRunSetupSheetBody> {
-  Timer? _autoDismissTimer;
-  bool _autoDismissArmed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    // Downloads can finish before the popup's first frame (fast
-    // network / resume with everything already installed): the sheet
-    // then first builds already finished, and didUpdateWidget never
-    // fires — arm here too so the brief completion state still
-    // auto-dismisses instead of sticking.
-    _armAutoDismissIfFinished();
-  }
-
-  @override
-  void didUpdateWidget(_FirstRunSetupSheetBody oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _armAutoDismissIfFinished();
-  }
-
-  void _armAutoDismissIfFinished() {
-    // Clean finish: give the success state a moment on screen, then get
-    // out of the way. Any failure keeps the popup up for Retry/Continue.
-    final state = widget.state;
-    if (!_autoDismissArmed &&
-        state.phase == FirstRunPhase.finished &&
-        !state.hasFailures &&
-        state.shouldShow) {
-      _autoDismissArmed = true;
-      _autoDismissTimer = Timer(const Duration(milliseconds: 2600), () {
-        if (mounted) widget.onContinue();
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _autoDismissTimer?.cancel();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final state = widget.state;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final size = MediaQuery.sizeOf(context);
-    final textScaler = MediaQuery.textScalerOf(context);
-    // TV / large screen: wider sheet, larger type and touch targets.
-    // Width-based (not platform-based) so tablets and desktop windows get
-    // the same treatment; text scaling is honoured by the theme sizes.
     final isLarge = size.width >= 840;
-    final maxWidth = isLarge ? 640.0 : 520.0;
+    final maxWidth = isLarge ? 680.0 : 540.0;
     final padding = isLarge ? 28.0 : 20.0;
     final radius = BorderRadius.circular(isLarge ? 28 : 24);
-
-    // Consume the engine's repository status as well as the phase:
-    // unreachable is unreachable even if a future phase presents it
-    // differently, and neither may render as completed progress.
+    final step = state.hasCompletedOnboarding ? 2 : state.onboardingStep;
     final isOffline =
         state.phase == FirstRunPhase.offline || state.repositoryUnreachable;
-    final title = switch (state.phase) {
+    final title = switch (step) {
+      1 => 'Welcome to YumeFlix',
+      3 => 'How to Use',
       _ when isOffline => 'You are offline',
-      FirstRunPhase.finished when state.hasFailures => 'Almost ready',
-      FirstRunPhase.finished => 'You are ready to watch',
+      _ when state.phase == FirstRunPhase.finished && state.hasFailures =>
+        'Almost ready',
+      _ when state.phase == FirstRunPhase.finished => 'You are ready to watch',
       _ => state.isResume ? 'Finishing setup' : 'Setting up YumeFlix',
     };
-    // Offline honesty: the repository was never reached, so there is
-    // no honest percentage or "N of N ready" to show — the old render
-    // showed the bundled plugin alone as "1 of 1 · 100%", implying
-    // setup had completed. Say what is actually true instead: the
-    // bundled plugin (if it landed) is ready, the repository could
-    // not be reached, and Retry is right there.
-    final bundledReadyName = state.bundledReady
-        ? state.items
-              .firstWhere(
-                (i) =>
-                    i.source == FirstRunItemSource.bundled && i.status.isReady,
-              )
-              .name
-        : null;
-    final offlineLine = bundledReadyName != null
-        ? '$bundledReadyName is ready to watch. '
-              "We couldn't reach the plugin repository for the rest."
-        : "We couldn't reach the plugin repository. "
-              'Check your connection and try again.';
-    final subtitle =
-        state.message ??
-        (isOffline
-            ? offlineLine
-            : switch (state.phase) {
-                FirstRunPhase.checking ||
-                FirstRunPhase.discovering => 'Finding your plugins...',
-                FirstRunPhase.installing =>
-                  'Downloading your plugins. This happens once.',
-                FirstRunPhase.finished when !state.hasFailures =>
-                  'All plugins installed.',
-                _ => 'Downloading your plugins. This happens once.',
-              });
-
-    final showRetry =
-        isOffline ||
-        (state.phase == FirstRunPhase.finished && state.hasFailures);
-    final showDontShowAgain = showRetry;
-    final continueLabel = switch (state.phase) {
-      FirstRunPhase.installing ||
-      FirstRunPhase.discovering ||
-      FirstRunPhase.checking => 'Continue in background',
+    final showRetry = step == 2 &&
+        (isOffline ||
+            (state.phase == FirstRunPhase.finished && state.hasFailures));
+    final continueLabel = switch (step) {
+      3 => 'Start Watching',
+      2 when state.isBusy && !state.hasCompletedOnboarding =>
+        'Continue',
       _ => 'Continue',
     };
-    // State API: indeterminate bar while the total is not honestly
-    // known (checking/discovering/unreachable), and no "X of Y" or
-    // percent until totalIsKnown. Finished is terminal — its counts
-    // describe the settled set even if a legacy state never recorded
-    // repository status.
-    final indeterminate = state.progressIsIndeterminate;
-    final showCounts =
-        state.totalIsKnown || state.phase == FirstRunPhase.finished;
-    final preparingLine = bundledReadyName != null
-        ? '$bundledReadyName ready · finding more plugins...'
-        : 'Preparing...';
 
-    // Scrollable: language + pack pickers (3.4.5) make the sheet taller
-    // than small/landscape screens; overflow must never clip controls.
-    final content = SingleChildScrollView(
-      child: Padding(
-        padding: EdgeInsets.all(padding),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    final scrollContent = SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(padding, padding, padding, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                step == 3
+                    ? Icons.play_circle_rounded
+                    : isOffline
+                    ? Icons.cloud_off_rounded
+                    : Icons.extension_rounded,
+                size: isLarge ? 34 : 28,
+                color: colors.primary,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  title,
+                  style: (isLarge
+                          ? theme.textTheme.headlineSmall
+                          : theme.textTheme.titleLarge)
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              if (!state.hasCompletedOnboarding)
+                Text(
+                  'Step $step of 3',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          if (step == 1) ..._stepOne(context, theme, colors),
+          if (step == 2) ..._stepTwo(context, theme, colors, size, isLarge, isOffline),
+          if (step == 3) ..._stepThree(context, theme, colors),
+        ],
+      ),
+    );
+
+    // Pinned footer: Continue always visible, never overlapping the
+    // scrolling list, never auto-closing (no auto-dismiss timer).
+    final footer = Padding(
+      padding: EdgeInsets.fromLTRB(padding, 10, padding, padding),
+      child: FocusTraversalGroup(
+        child: Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          alignment: WrapAlignment.end,
           children: [
-            Row(
-              children: [
-                Icon(
-                  isOffline
-                      ? Icons.cloud_off_rounded
-                      : state.phase == FirstRunPhase.finished &&
-                            !state.hasFailures
-                      ? Icons.check_circle_rounded
-                      : Icons.extension_rounded,
-                  size: isLarge ? 34 : 28,
-                  color: colors.primary,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    title,
-                    style:
-                        (isLarge
-                                ? theme.textTheme.headlineSmall
-                                : theme.textTheme.titleLarge)
-                            ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              subtitle,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onSurfaceVariant,
-                height: 1.35,
+            if (showRetry)
+              TextButton(
+                onPressed: onDontShowAgain,
+                style: _buttonStyle(context, isLarge),
+                child: const Text("Don't show again"),
               ),
-            ),
-            if (state.phase != FirstRunPhase.finished &&
-                state.phase != FirstRunPhase.complete) ...[
-              const SizedBox(height: 16),
-              Text(
-                'Your language',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+            if (showRetry)
+              OutlinedButton.icon(
+                onPressed: onRetry,
+                style: _buttonStyle(context, isLarge),
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Retry'),
               ),
-              const SizedBox(height: 4),
-              Text(
-                'Hindi core providers install first. '
-                'Change it any time in Settings.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final language in kContentLanguages)
-                    ChoiceChip(
-                      label: Text(
-                        language.code == 'all'
-                            ? language.label
-                            : '${language.label} · ${language.nativeLabel}',
-                      ),
-                      selected: state.selectedLanguage == language.code,
-                      onSelected: (_) => widget.onChooseLanguage(language.code),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'Optional packs',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Not needed to start watching. Add them now or later '
-                'in Settings.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final pack in kExtensionPacks)
-                    FilterChip(
-                      label: Text(pack.label),
-                      selected: state.optedInPacks.contains(pack.id),
-                      onSelected: (selected) =>
-                          widget.onTogglePack(pack.id, selected),
-                    ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 18),
-            // Overall progress. Semantics live region so screen readers hear
-            // progress without stealing D-pad focus.
-            if (isOffline)
-              // No bar, no percent, no counts: none of them would be
-              // true. The item rows below still show the bundled
-              // plugin's real state.
-              Semantics(
-                liveRegion: true,
-                label: offlineLine,
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.cloud_off_rounded,
-                      size: 18,
-                      color: colors.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        bundledReadyName != null
-                            ? '$bundledReadyName ready · '
-                                  'repository unreachable'
-                            : 'Repository unreachable',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            else
-              Semantics(
-                liveRegion: true,
-                label: !showCounts
-                    ? preparingLine
-                    : 'Setup ${state.progressPercent} percent, '
-                          '${state.readyCount} of ${state.totalCount} plugins ready',
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
-                      child: LinearProgressIndicator(
-                        value: indeterminate ? null : state.progress,
-                        minHeight: isLarge ? 8 : 6,
-                        backgroundColor: colors.surfaceContainerHighest,
-                        color: colors.primary,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    // One single line for count + percent (3.3.3): two
-                    // separate Texts in a Row garbled/overlapped on device
-                    // at large text scale. Tabular figures stop jitter.
-                    Text(
-                      !showCounts || state.totalCount == 0
-                          ? preparingLine
-                          : '${state.readyCount} of ${state.totalCount} '
-                                'plugins ready'
-                                '${state.hasFailures ? ' · ${state.failedCount} failed' : ''}'
-                                '${indeterminate ? '' : ' · ${state.progressPercent}%'}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            if (state.items.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              Flexible(
-                child: ConstrainedBox(
-                  // Cap the list so the sheet fits phone landscape and TV
-                  // overscan; rows scroll (D-pad scrolls via focus).
-                  constraints: BoxConstraints(
-                    maxHeight:
-                        (size.height * 0.42).clamp(140.0, 420.0) /
-                        textScaler.scale(1).clamp(1.0, 1.6),
-                  ),
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: state.items.length,
-                    itemBuilder: (context, index) =>
-                        _ItemRow(item: state.items[index], isLarge: isLarge),
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 18),
-            FocusTraversalGroup(
-              child: Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                alignment: WrapAlignment.end,
-                children: [
-                  if (showDontShowAgain)
-                    TextButton(
-                      onPressed: widget.onDontShowAgain,
-                      style: _buttonStyle(isLarge),
-                      child: const Text("Don't show again"),
-                    ),
-                  if (showRetry)
-                    OutlinedButton.icon(
-                      onPressed: widget.onRetry,
-                      style: _buttonStyle(isLarge),
-                      icon: const Icon(Icons.refresh_rounded),
-                      label: const Text('Retry'),
-                    ),
-                  FilledButton(
-                    // Autofocus the primary action so a TV remote lands
-                    // somewhere useful immediately.
-                    autofocus: true,
-                    onPressed: widget.onContinue,
-                    style: _buttonStyle(isLarge),
-                    child: Text(continueLabel),
-                  ),
-                ],
-              ),
+            FilledButton(
+              autofocus: true,
+              onPressed: onContinue,
+              style: _buttonStyle(context, isLarge),
+              child: Text(continueLabel),
             ),
           ],
         ),
@@ -551,58 +296,301 @@ class _FirstRunSetupSheetBodyState extends State<_FirstRunSetupSheetBody> {
           ? FirstRunSetupSheet.surfaceAlphaDark
           : FirstRunSetupSheet.surfaceAlphaLight,
     );
-    final border = Border.all(
-      color: colors.outlineVariant.withValues(alpha: 0.55),
-    );
-
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        maxWidth: maxWidth,
-        maxHeight: size.height * 0.9,
-      ),
-      child: Container(
-        margin: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          border: border,
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x59000000),
-              blurRadius: 32,
-              offset: Offset(0, 12),
-            ),
-          ],
+    // Non-dismissible outside tap / system back; zero edge lines:
+    // no border frame on the sheet, ever.
+    return PopScope(
+      canPop: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: maxWidth,
+          maxHeight: size.height * 0.92,
         ),
-        child: ClipRRect(
-          borderRadius: radius,
-          child: widget.useBlur
-              ? BackdropFilter(
-                  filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                  child: ColoredBox(color: fill, child: content),
-                )
-              : ColoredBox(
-                  color: colors.surface.withValues(
-                    alpha: isDark
-                        ? FirstRunSetupSheet.fakeSurfaceAlphaDark
-                        : FirstRunSetupSheet.fakeSurfaceAlphaLight,
-                  ),
-                  child: content,
-                ),
+        child: Container(
+          margin: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x59000000),
+                blurRadius: 32,
+                offset: Offset(0, 12),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: radius,
+            child: ColoredBox(
+              color: fill,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(child: scrollContent),
+                  footer,
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
   }
 
-  ButtonStyle _buttonStyle(bool isLarge) {
+  List<Widget> _stepOne(
+    BuildContext context,
+    ThemeData theme,
+    ColorScheme colors,
+  ) {
+    return [
+      Text(
+        'Pick your language and optional packs. Nothing downloads '
+        'until you tap Continue.',
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: colors.onSurfaceVariant,
+          height: 1.35,
+        ),
+      ),
+      const SizedBox(height: 18),
+      Text(
+        'Your language',
+        style: theme.textTheme.titleSmall?.copyWith(
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      const SizedBox(height: 4),
+      Text(
+        'Hindi core providers install first. Change it any time in Settings.',
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: colors.onSurfaceVariant,
+        ),
+      ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final language in kContentLanguages)
+            ChoiceChip(
+              label: Text(
+                language.code == 'all'
+                    ? language.label
+                    : '${language.label} · ${language.nativeLabel}',
+              ),
+              selected: state.selectedLanguage == language.code,
+              onSelected: (_) => onChooseLanguage(language.code),
+            ),
+        ],
+      ),
+      const SizedBox(height: 18),
+      Text(
+        'Optional packs',
+        style: theme.textTheme.titleSmall?.copyWith(
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      const SizedBox(height: 4),
+      Text(
+        'Not needed to start watching. Add them now or later in Settings.',
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: colors.onSurfaceVariant,
+        ),
+      ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final pack in kExtensionPacks)
+            FilterChip(
+              label: Text(pack.label),
+              selected: state.optedInPacks.contains(pack.id),
+              onSelected: (selected) => onTogglePack(pack.id, selected),
+            ),
+        ],
+      ),
+    ];
+  }
+
+  List<Widget> _stepTwo(
+    BuildContext context,
+    ThemeData theme,
+    ColorScheme colors,
+    Size size,
+    bool isLarge,
+    bool isOffline,
+  ) {
+    final bundledReadyName = state.bundledReady
+        ? state.items
+              .firstWhere(
+                (i) =>
+                    i.source == FirstRunItemSource.bundled && i.status.isReady,
+              )
+              .name
+        : null;
+    final subtitle =
+        state.message ??
+        (isOffline
+            ? "We couldn't reach the plugin repository. "
+                  'Check your connection and try again.'
+            : switch (state.phase) {
+                FirstRunPhase.finished when !state.hasFailures =>
+                  'All plugins installed.',
+                _ => 'Downloading your plugins. This happens once.',
+              });
+    final indeterminate = state.progressIsIndeterminate;
+    final showCounts =
+        state.totalIsKnown || state.phase == FirstRunPhase.finished;
+    return [
+      Text(
+        subtitle,
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: colors.onSurfaceVariant,
+          height: 1.35,
+        ),
+      ),
+      const SizedBox(height: 16),
+      if (isOffline)
+        Row(
+          children: [
+            Icon(
+              Icons.cloud_off_rounded,
+              size: 18,
+              color: colors.onSurfaceVariant,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                bundledReadyName != null
+                    ? '$bundledReadyName ready · repository unreachable'
+                    : 'Repository unreachable',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        )
+      else ...[
+        ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: LinearProgressIndicator(
+            value: indeterminate ? null : state.progress,
+            minHeight: isLarge ? 8 : 6,
+            backgroundColor: colors.surfaceContainerHighest,
+            color: colors.primary,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          !showCounts || state.totalCount == 0
+              ? 'Preparing...'
+              : '${state.readyCount} of ${state.totalCount} plugins ready'
+                    '${state.hasFailures ? ' · ${state.failedCount} failed' : ''}'
+                    '${indeterminate ? '' : ' · ${state.progressPercent}%'}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.onSurfaceVariant,
+            fontWeight: FontWeight.w600,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
+      if (state.items.isNotEmpty) ...[
+        const SizedBox(height: 14),
+        for (final item in state.items)
+          _ItemRow(item: item, isLarge: isLarge),
+      ],
+    ];
+  }
+
+  List<Widget> _stepThree(
+    BuildContext context,
+    ThemeData theme,
+    ColorScheme colors,
+  ) {
+    Widget guide(IconData icon, String title, String body) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 24, color: colors.primary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    body,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return [
+      guide(
+        Icons.hub_rounded,
+        '50+ platforms in one app',
+        'Movies, series and anime from 50+ provider platforms, '
+            'including Hindi dubbed and dual-audio sources.',
+      ),
+      guide(
+        Icons.search_rounded,
+        'Search is at the bottom',
+        'Tap Search in the bottom bar and type any title. '
+            'Results appear as you type.',
+      ),
+      guide(
+        Icons.swap_horiz_rounded,
+        'Switch providers anytime',
+        'Tap the provider pill at the top of Home to switch '
+            'platforms. If one source fails, pick another server '
+            'from the list — the app never forces a broken one.',
+      ),
+      guide(
+        Icons.play_arrow_rounded,
+        'Watch and Info',
+        'Hero Watch starts playback, Info opens details, '
+            'episodes, audio and subtitle tracks.',
+      ),
+      guide(
+        Icons.tv_rounded,
+        'TV remote ready',
+        'On Android TV use the D-pad to move, OK to select, '
+            'and Back to return. Every screen is remote friendly.',
+      ),
+      guide(
+        Icons.notifications_rounded,
+        'New release alerts',
+        'Turn on release notifications in Settings to get new '
+            'movie and series alerts with cover and description.',
+      ),
+    ];
+  }
+
+  ButtonStyle _buttonStyle(BuildContext context, bool isLarge) {
     return ButtonStyle(
-      // Label (and Retry's icon+label group) centred; all three
-      // actions share one height so the row lines up.
       alignment: Alignment.center,
       minimumSize: WidgetStatePropertyAll(Size(0, isLarge ? 56 : 48)),
       padding: WidgetStatePropertyAll(
         EdgeInsets.symmetric(horizontal: isLarge ? 26 : 20, vertical: 12),
       ),
-      // Visible D-pad focus ring on every button, filled or not.
       side: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.focused)) {
           return BorderSide(

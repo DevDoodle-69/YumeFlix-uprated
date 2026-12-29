@@ -541,6 +541,7 @@ void main() {
         final controller = container.read(firstRunSetupProvider.notifier);
 
         await controller.checkAndStart();
+        await controller.continueOnboarding();
         final finished = await controller.waitForCompletion();
 
         expect(finished.phase, FirstRunPhase.offline);

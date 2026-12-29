@@ -21,6 +21,7 @@ class FirstRunPersistedState {
     this.selectedLanguage = 'hi',
     this.languagePicked = false,
     this.optedInPacks = const {},
+    this.hasCompletedOnboarding = false,
   });
 
   /// Setup finished (or was silently completed / explicitly dismissed with
@@ -48,6 +49,7 @@ class FirstRunPersistedState {
 
   /// Opt-in extension packs (3.4.5).
   final Set<String> optedInPacks;
+  final bool hasCompletedOnboarding;
 }
 
 class FirstRunSetupPersistence {
@@ -60,6 +62,7 @@ class FirstRunSetupPersistence {
   static const String languageKey = 'first_run_content_language_v1';
   static const String languagePickedKey = 'first_run_language_picked_v1';
   static const String packsKey = 'first_run_opted_in_packs_v1';
+  static const String onboardingKey = 'hasCompletedOnboarding';
 
   /// Pre-3.0 tutorial flag. Read-only now, for upgrade detection.
   static const String legacyGuideSeenKey = 'home_extension_setup_guide_seen_v1';
@@ -80,6 +83,7 @@ class FirstRunSetupPersistence {
         selectedLanguage: prefs.getString(languageKey) ?? 'hi',
         languagePicked: prefs.getBool(languagePickedKey) ?? false,
         optedInPacks: (prefs.getStringList(packsKey) ?? const []).toSet(),
+        hasCompletedOnboarding: prefs.getBool(onboardingKey) ?? false,
       );
     } catch (_) {
       return const FirstRunPersistedState();
@@ -134,6 +138,13 @@ class FirstRunSetupPersistence {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(packsKey, packs.toList()..sort());
+    } catch (_) {}
+  }
+
+  Future<void> saveOnboardingComplete() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(onboardingKey, true);
     } catch (_) {}
   }
 
