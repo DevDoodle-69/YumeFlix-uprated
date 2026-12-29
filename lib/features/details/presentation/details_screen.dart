@@ -75,6 +75,7 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
   /// during the exit transition used to pop this route and then the shell
   /// under it, closing the app. See [LeaveOnceGuard].
   final LeaveOnceGuard _leaveGuard = LeaveOnceGuard();
+  bool _allowPop = false;
 
   void _popOnce() {
     if (!_leaveGuard.tryLeave()) return;
@@ -84,20 +85,27 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
     Future<void>.delayed(const Duration(milliseconds: 900), () {
       if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
         _leaveGuard.reset();
+        if (_allowPop) setState(() => _allowPop = false);
       }
     });
-    final navigator = Navigator.of(context);
-    if (navigator.canPop()) {
-      navigator.pop();
-    } else {
+    // PopScope(canPop:false) also blocks imperative Navigator.pop();
+    // lift the gate first, then pop next frame (3.4.7 stuck-detail fix).
+    if (!_allowPop) setState(() => _allowPop = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final navigator = Navigator.of(context);
+      if (navigator.canPop()) {
+        navigator.pop();
+      } else {
       // Never exit the app from details (3.1.1: back after player landed
       // on launcher). Root/deep-linked details goes home instead.
-      context.go('/home');
-    }
+        context.go('/home');
+      }
+    });
   }
 
   Widget _guardedBack(Widget child) => PopScope(
-    canPop: false,
+    canPop: _allowPop,
     onPopInvokedWithResult: (didPop, _) {
       if (!didPop) _popOnce();
     },

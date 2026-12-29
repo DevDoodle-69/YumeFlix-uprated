@@ -27,7 +27,7 @@ Future<TmdbDetails?> lightweightDetails(
     final data = await service
         .getDetailsForCarousel(params.id, params.type, language: language)
         .timeout(
-          const Duration(seconds: 10),
+          const Duration(seconds: 6),
           onTimeout: () => throw TimeoutException('Fast-load timed out'),
         );
 

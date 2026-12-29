@@ -26,6 +26,7 @@ import 'download_management_dialog.dart';
 import 'episode_card.dart';
 import '../../../../shared/focus/app_focus.dart';
 import '../../../../shared/widgets/glass_card.dart';
+import '../../../../shared/widgets/shimmer_placeholder.dart';
 
 import 'package:yumeflix/core/providers/device_info_provider.dart';
 import 'package:yumeflix/core/utils/responsive_breakpoints.dart';
@@ -440,14 +441,17 @@ class DetailsActionButtons extends HookConsumerWidget {
       );
     }
 
-    final actionRow = showDownload
+    // Reserve Download slot while details load: Play must not snap
+    // full->half width when Download appears (3.4.7).
+    final reserveDownloadSlot = !showDownload && details == null && !isLivestream;
+    final actionRow = (showDownload || reserveDownloadSlot)
         ? IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(child: playBtn),
                 const SizedBox(width: LayoutConstants.spacingSm),
-                Expanded(child: downloadBtn),
+                Expanded(child: reserveDownloadSlot ? const ShimmerPlaceholder(borderRadius: 999) : downloadBtn),
               ],
             ),
           )

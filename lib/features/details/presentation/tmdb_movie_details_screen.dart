@@ -64,6 +64,7 @@ class _TmdbMovieDetailsScreenState
   /// to pop this route and then the shell under it, closing the app - the
   /// no-sources back-to-search crash. See [LeaveOnceGuard].
   final LeaveOnceGuard _leaveGuard = LeaveOnceGuard();
+  bool _allowPop = false;
 
   void _popOnce() {
     if (!_leaveGuard.tryLeave()) return;
@@ -73,16 +74,23 @@ class _TmdbMovieDetailsScreenState
     Future<void>.delayed(const Duration(milliseconds: 900), () {
       if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
         _leaveGuard.reset();
+        if (_allowPop) setState(() => _allowPop = false);
       }
     });
-    final navigator = Navigator.of(context);
-    if (navigator.canPop()) {
-      navigator.pop();
-    } else {
+    // PopScope(canPop:false) also blocks imperative Navigator.pop();
+    // lift the gate first, then pop next frame (3.4.7 stuck-detail fix).
+    if (!_allowPop) setState(() => _allowPop = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final navigator = Navigator.of(context);
+      if (navigator.canPop()) {
+        navigator.pop();
+      } else {
       // Never exit the app from details (3.1.1: back after player landed
       // on launcher). Root/deep-linked details goes home instead.
-      context.go('/home');
-    }
+        context.go('/home');
+      }
+    });
   }
 
   bool _isDescriptionExpanded = false;
@@ -137,7 +145,7 @@ class _TmdbMovieDetailsScreenState
       _titleOpacity.value = newTitleOpacity;
     }
 
-    final newContentOpacity = (1.0 - (offset / 300)).clamp(0.0, 1.0);
+    final newContentOpacity = (1.0 - (offset / 170)).clamp(0.0, 1.0);
     if (newContentOpacity != _contentOpacity.value) {
       _contentOpacity.value = newContentOpacity;
     }
@@ -196,7 +204,7 @@ class _TmdbMovieDetailsScreenState
                 appBar: AppBar(
                   backgroundColor: Colors.transparent,
                   elevation: 0,
-                  leading: const BackButton(),
+                  leading: IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: _popOnce),
                 ),
                 body: Padding(
                   padding: const EdgeInsets.all(20.0),
@@ -243,7 +251,7 @@ class _TmdbMovieDetailsScreenState
               appBar: AppBar(
                 backgroundColor: Colors.transparent,
                 elevation: 0,
-                leading: const BackButton(),
+                leading: IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: _popOnce),
               ),
               body: Center(
                 child: Column(
@@ -274,7 +282,7 @@ class _TmdbMovieDetailsScreenState
     );
 
     return PopScope(
-      canPop: false,
+      canPop: _allowPop,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _popOnce();
       },
@@ -465,7 +473,7 @@ class _TmdbMovieDetailsScreenState
                 background: ValueListenableBuilder<double>(
                   valueListenable: _scrollOffset,
                   builder: (context, offset, child) {
-                    final contentOffset = -offset * 0.4;
+                    final contentOffset = -offset * 0.12;
                     final parallaxOffset = -offset * 0.1;
 
                     return Stack(

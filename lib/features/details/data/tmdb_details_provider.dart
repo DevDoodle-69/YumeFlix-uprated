@@ -51,7 +51,7 @@ Future<TmdbDetails?> tmdbDetails(Ref ref, MovieDetailsParams params) async {
             service.getTvDetails(params.id, language: language),
             service.getTvExtra(params.id, language: language),
           ]).timeout(
-            const Duration(seconds: 15),
+            const Duration(seconds: 8),
             onTimeout: () => throw TimeoutException('Request timed out'),
           );
       data = results[0];
@@ -62,7 +62,7 @@ Future<TmdbDetails?> tmdbDetails(Ref ref, MovieDetailsParams params) async {
             service.getMovieDetails(params.id, language: language),
             service.getMovieExtra(params.id, language: language),
           ]).timeout(
-            const Duration(seconds: 15),
+            const Duration(seconds: 8),
             onTimeout: () => throw TimeoutException('Request timed out'),
           );
       data = results[0];
