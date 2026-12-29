@@ -34,6 +34,7 @@ android {
             applicationId = "yume.flix.tv.by.nzr"
             versionCode = 100
             versionName = "1.0.0"
+            minSdk = 24
             resValue("string", "app_name", "YumeFlix TV")
         }
     }

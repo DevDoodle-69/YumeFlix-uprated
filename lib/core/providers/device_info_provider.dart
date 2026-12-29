@@ -113,7 +113,7 @@ Future<DeviceProfile> deviceProfile(Ref ref) async {
     isTablet: isTablet,
     isDesktopOS: isDesktopOS,
     physicalRamMb: physicalRamMb,
-    tier: tier,
+    tier: kTvOnly ? DeviceTier.low : tier,
   );
 }
 

@@ -67,8 +67,8 @@ void main() async {
   // generous for low-RAM TVs and even most phones — decoded TMDB posters fill
   // it quickly. Tighter limits force earlier eviction and keep raster smooth.
   PaintingBinding.instance.imageCache
-    ..maximumSize = 200
-    ..maximumSizeBytes = 50 * 1024 * 1024; // 50 MB
+    ..maximumSize = kTvOnly ? 80 : 200
+    ..maximumSizeBytes = (kTvOnly ? 20 : 50) * 1024 * 1024;
 
   // Repaint rainbow for the flicker hunt - see player_debug_flags.dart. A
   // compile-time constant, so a normal build carries no trace of it.
