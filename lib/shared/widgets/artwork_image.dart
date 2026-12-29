@@ -392,7 +392,7 @@ class _ArtworkImageState extends State<ArtworkImage>
       memCacheWidth: widget.memCacheWidth,
       // No flicker through the placeholder when the URL/candidate changes.
       useOldImageOnUrlChange: true,
-      fadeInDuration: const Duration(milliseconds: 120),
+      fadeInDuration: const Duration(milliseconds: 200),
       imageBuilder: (context, imageProvider) {
         _markLoaded();
         return Image(

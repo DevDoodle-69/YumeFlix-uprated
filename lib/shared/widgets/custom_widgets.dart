@@ -384,7 +384,7 @@ class _CustomButtonState extends State<CustomButton> {
       return FilledButton(
         focusNode: _focusNode,
         autofocus: widget.autofocus,
-        onPressed: widget.onPressed,
+        onPressed: widget.onPressed == null ? null : () { HapticFeedback.lightImpact(); widget.onPressed!(); },
         style: FilledButton.styleFrom(
           backgroundColor: widget.backgroundColor ?? colorScheme.primary,
           foregroundColor: colorScheme.onPrimary,
