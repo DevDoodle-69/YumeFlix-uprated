@@ -357,8 +357,8 @@ void main() {
     });
   });
 
-  group('finding 9: settings sticky-header fade', () {
-    testWidgets('gradient scrim sits under the app bar, pointer-free', (
+  group('finding 9: settings header (3.4.8 no fade band)', () {
+    testWidgets('no fade band under app bar; bar opaque', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -381,39 +381,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final fade = find.byKey(const ValueKey('settings-header-fade'));
-      expect(fade, findsOneWidget);
-      final box = tester.widget<DecoratedBox>(fade);
-      final gradient =
-          (box.decoration as BoxDecoration).gradient! as LinearGradient;
-      expect(gradient.colors.first.a, 1);
-      expect(gradient.colors.last.a, 0);
-      // Opaque plateau, not a bare ramp: the ramp alone left row
-      // text half-visible under the title. First half fully opaque.
-      expect(gradient.stops, [0.0, 0.78, 1.0]); // 3.0.9 longer opaque plateau
-      expect(gradient.colors[1].a, 1);
-      expect(
-        find.ancestor(of: fade, matching: find.byType(IgnorePointer)),
-        findsWidgets,
-      );
-      // It hugs the top of the body, directly under the sticky bar.
-      final listTop = tester.getTopLeft(find.byType(ListView)).dy;
-      expect(tester.getTopLeft(fade).dy, listTop);
-      expect(tester.getSize(fade).height, 96);
-      // The bar itself is opaque now (body-top colour), so nothing
-      // scrolls readable under the Settings title.
+      expect(find.byKey(const ValueKey('settings-header-fade')), findsNothing);
       final appBar = tester.widget<AppBar>(find.byType(AppBar));
       expect(appBar.backgroundColor, isNot(Colors.transparent));
       expect(appBar.backgroundColor!.a, 1);
-      // At rest the fade is off — the first group title sits inside
-      // the fade zone and must not be washed. Scrolling turns it on.
-      Opacity fadeOpacity() => tester.widget<Opacity>(
-        find.ancestor(of: fade, matching: find.byType(Opacity)).first,
-      );
-      expect(fadeOpacity().opacity, 0);
-      await tester.drag(find.byType(ListView), const Offset(0, -300));
-      await tester.pumpAndSettle();
-      expect(fadeOpacity().opacity, 1);
     });
   });
 

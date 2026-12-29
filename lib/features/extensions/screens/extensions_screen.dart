@@ -57,14 +57,6 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
   /// is about to destroy can be put back. See [_showRepositoriesTab].
   bool _wantsBodyFocus = false;
 
-  /// Drives the dissolve strip under the tabs: off at rest (the
-  /// first card sits inside the fade zone), fully on after 6 dp of
-  /// scroll. Without it rows were sliced half-readable at the tab
-  /// bar's bottom edge (the Repositories line half-clipped under
-  /// the tabs). Fed by scroll notifications from whichever tab
-  /// list is moving; the horizontal TabBarView is ignored.
-  final ValueNotifier<double> _headerFadeOpacity = ValueNotifier<double>(0);
-
   @override
   void initState() {
     super.initState();
@@ -76,64 +68,14 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen>
   void dispose() {
     _tabController.removeListener(_handleTabSettled);
     _tabController.dispose();
-    _headerFadeOpacity.dispose();
     super.dispose();
   }
 
-  bool _onTabScroll(ScrollNotification notification) {
-    if (notification.metrics.axis != Axis.vertical) return false;
-    // 6 dp ramp, not a slow fade: a half-opacity strip leaves the
-    // row under the tabs readable and sliced.
-    final opacity = (notification.metrics.pixels / 6).clamp(0.0, 1.0);
-    if (opacity != _headerFadeOpacity.value) {
-      _headerFadeOpacity.value = opacity;
-    }
-    return false;
-  }
-
-  /// [child] (the TabBarView) with the under-tabs dissolve strip
-  /// painted over its top edge. Opaque plateau for the first half
-  /// of 64 dp, then dissolving, in the scaffold colour — rows are
-  /// gone before they reach the tabs. Pointer-transparent.
-  Widget _withHeaderFade(Widget child) {
-    return Stack(
-      children: [
-        NotificationListener<ScrollNotification>(
-          onNotification: _onTabScroll,
-          child: child,
-        ),
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          height: 76,
-          child: ValueListenableBuilder<double>(
-            valueListenable: _headerFadeOpacity,
-            builder: (context, opacity, fade) =>
-                Opacity(opacity: opacity, child: fade),
-            child: IgnorePointer(
-              child: Builder(
-                builder: (context) {
-                  final canvas = Theme.of(context).scaffoldBackgroundColor;
-                  return DecoratedBox(
-                    key: const ValueKey('extensions-header-fade'),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [canvas, canvas, canvas.withValues(alpha: 0)],
-                        stops: const [0.0, 0.78, 1.0],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
+  /// No dissolve strip under the tabs (3.4.8): the old 76 dp
+  /// opaque-plateau gradient painted a tall empty band and a
+  /// full-width seam over scrolled rows, same as Settings. Rows
+  /// glide cleanly under the opaque tab bar.
+  Widget _withHeaderFade(Widget child) => child;
 
   /// Shows the Repositories tab, and takes focus with it.
   ///

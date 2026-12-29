@@ -638,23 +638,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 animateArtwork: glassQuality == GlassQuality.real,
               ),
             ),
-            // Scrolled-only scrim under the floating controls:
-            // past the hero, rail content (fan poster, 'View All',
-            // the 'Trending' heading) scrolls under the provider
-            // pill. A dark translucent gradient over a clipped
-            // backdrop blur masks it before it reaches the pill —
-            // content dissolves into soft dark shapes instead of
-            // staying half-readable under the glass, in both
-            // themes (the old opaque canvas plateau was a solid
-            // band, cream in light theme). It is on whenever past
-            // the hero — NOT keyed to wordmark visibility, which
-            // left downward scrolls (wordmark hidden) with no
-            // scrim at all. At the top it is fully off: no
-            // permanent band behind the wordmark. Alpha is tweened
-            // in the gradient itself, never via Opacity, so the
-            // blur is not wrapped in a per-frame saveLayer; fake
-            // glass (TV/low-end) skips the blur and deepens the
-            // gradient instead.
+            // Scrolled-only compact header surface (3.4.8): strictly
+            // status inset + 56 dp, no backdrop blur, no dissolve band
+            // below it. The old status+68 blurred gradient had a white
+            // stop at 84% that painted a full-width seam under the pill
+            // and ghosted cards through the tall band (Undroid 3.4.7).
+            // Cards now glide cleanly under this one compact bar.
             Positioned(
               top: 0,
               left: 0,
@@ -663,41 +652,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 child: ValueListenableBuilder<bool>(
                   valueListenable: _topBarOverHero,
                   builder: (context, overHero, _) {
-                    final fakeGlass =
-                        GlassQualityScope.of(context) == GlassQuality.fake;
                     return TweenAnimationBuilder<double>(
                       tween: Tween<double>(end: overHero ? 0 : 1),
                       duration: const Duration(milliseconds: 200),
                       curve: Curves.easeOut,
                       builder: (context, t, _) {
                         if (t <= 0) return const SizedBox.shrink();
-                        final plateau = 0.90 * t;
-                        return ClipRect(
-                          child: GlassBackdrop(
-                            sigma: YumeDesign.glassSigma,
-                            child: Container(
-                              key: const ValueKey('home-scrolled-top-fade'),
-                              // Status inset + 10 pad + 44 controls =
-                              // the pill's bottom edge at top+54; the
-                              // plateau covers that zone, then 64 dp
-                              // of dissolve below it fades headings
-                              // out on approach.
-                              height: MediaQuery.paddingOf(context).top + 68,
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    const Color(0xFF0B1116).withValues(alpha: plateau),
-                                    const Color(0xFF0B1116).withValues(alpha: plateau),
-                                    Colors.white.withValues(alpha: 0.08 * t),
-                                    Colors.transparent,
-                                  ],
-                                  stops: const [0.0, 0.82, 0.84, 1.0],
-                                ),
-                              ),
-                            ),
-                          ),
+                        return Container(
+                          key: const ValueKey('home-scrolled-top-bar'),
+                          height: MediaQuery.paddingOf(context).top + 56,
+                          color: const Color(0xFF0B1116)
+                              .withValues(alpha: 0.90 * t),
                         );
                       },
                     );

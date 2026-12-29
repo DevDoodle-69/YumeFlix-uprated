@@ -280,7 +280,7 @@ void main() {
   });
 
   group('issue 7: settings/extensions sticky headers', () {
-    testWidgets('settings fade is fully on after a 10 dp scroll', (
+    testWidgets('settings has no header fade band (3.4.8 seam fix)', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -296,39 +296,15 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final fade = find.byKey(const ValueKey('settings-header-fade'));
-      expect(fade, findsOneWidget);
-      expect(tester.getSize(fade).height, 96);
-      final gradient =
-          (tester.widget<DecoratedBox>(fade).decoration as BoxDecoration)
-                  .gradient!
-              as LinearGradient;
-      expect(gradient.stops, [0.0, 0.78, 1.0]); // 3.0.9 longer opaque plateau
-      expect(gradient.colors[0].a, 1);
-      expect(gradient.colors[1].a, 1);
-      expect(gradient.colors[2].a, 0);
+      // 3.4.8: no tall fade band/seam; opaque AppBar alone occludes.
+      expect(find.byKey(const ValueKey('settings-header-fade')), findsNothing);
       final appBar = tester.widget<AppBar>(find.byType(AppBar));
       expect(appBar.backgroundColor!.a, 1);
-
-      Opacity fadeOpacity() => tester.widget<Opacity>(
-        find.ancestor(of: fade, matching: find.byType(Opacity)).first,
-      );
-      expect(fadeOpacity().opacity, 0, reason: 'off at rest');
       final list = tester.widget<ListView>(find.byType(ListView));
-      // Dock-aware bottom padding (floor 124 without injected inset).
       expect((list.padding! as EdgeInsets).bottom, greaterThanOrEqualTo(124));
-      list.controller!.jumpTo(10);
-      await tester.pump();
-      expect(
-        fadeOpacity().opacity,
-        1,
-        reason:
-            'a row 10 dp under the bar must not sit behind a '
-            'half-opacity fade (the half-clipped row)',
-      );
     });
 
-    testWidgets('extensions fade turns on when a tab list scrolls', (
+    testWidgets('extensions has no header fade band (3.4.8 seam fix)', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(360, 700);
@@ -360,24 +336,9 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
-      final fade = find.byKey(const ValueKey('extensions-header-fade'));
-      expect(fade, findsOneWidget);
-      final gradient =
-          (tester.widget<DecoratedBox>(fade).decoration as BoxDecoration)
-                  .gradient!
-              as LinearGradient;
-      expect(gradient.stops, [0.0, 0.78, 1.0]); // 3.0.9 longer opaque plateau
-      expect(gradient.colors[1].a, 1);
+      expect(find.byKey(const ValueKey('extensions-header-fade')), findsNothing);
       final appBar = tester.widget<AppBar>(find.byType(AppBar));
       expect(appBar.backgroundColor!.a, 1);
-
-      Opacity fadeOpacity() => tester.widget<Opacity>(
-        find.ancestor(of: fade, matching: find.byType(Opacity)).first,
-      );
-      expect(fadeOpacity().opacity, 0, reason: 'off at rest');
-      await tester.drag(find.byType(ListView).first, const Offset(0, -160));
-      await tester.pump();
-      expect(fadeOpacity().opacity, 1);
     });
   });
 

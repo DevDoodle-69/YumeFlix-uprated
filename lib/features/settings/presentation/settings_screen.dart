@@ -47,38 +47,6 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  /// Drives the header fade: invisible at rest (the first group
-  /// title sits inside the fade zone and must stay clear), fully on
-  /// once the list has scrolled a few rows under the bar.
-  final ScrollController _scrollController = ScrollController();
-  final ValueNotifier<double> _headerFadeOpacity = ValueNotifier<double>(0);
-
-  @override
-  void initState() {
-    super.initState();
-    _scrollController.addListener(_onScroll);
-  }
-
-  void _onScroll() {
-    if (!_scrollController.hasClients) return;
-    // Ramp over 6 dp, not 20: at 20 a row 10 dp under the bar sat
-    // behind a half-opacity fade — readable and sliced, which is
-    // exactly the half-clipped row this fade exists to prevent.
-    // At rest (offset 0) it is still fully off, so the first group
-    // title inside the fade zone stays clear.
-    final opacity = (_scrollController.offset / 3).clamp(0.0, 1.0);
-    if (opacity != _headerFadeOpacity.value) {
-      _headerFadeOpacity.value = opacity;
-    }
-  }
-
-  @override
-  void dispose() {
-    _scrollController.removeListener(_onScroll);
-    _scrollController.dispose();
-    _headerFadeOpacity.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -197,22 +165,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             stops: const [0, 0.38, 1],
           ),
         ),
-        // Fade under the sticky app bar: the list starts right below
-        // it, so scrolled rows were clipped mid-line at the bar's
-        // bottom edge with a hard cut. A gradient in the body's top
-        // colour, painted over the list's top edge, lets rows
-        // dissolve into the header instead. It needs an opaque
-        // plateau, not just a ramp: a ramp alone leaves row text
-        // half-visible (readable, sliced) under the title — and so
-        // did a slow scroll-driven opacity ramp (see _onScroll).
-        // 72 dp total — fully opaque for the first half (36 dp,
-        // taller than a settings row's text block), then
-        // dissolving — so a row is gone before it reaches the bar.
-        // Scroll-driven opacity: at rest the first group title sits
-        // inside this zone and the fade must not wash it.
-        // Pointer-transparent, no blur, no glow; D-pad focus rings
-        // scrolling under it fade the same way, which is the point —
-        // nothing half-cut at the boundary.
+        // No fade band under the app bar (3.4.8): the old 96 dp
+        // opaque-plateau gradient painted a tall empty band and a
+        // full-width seam over scrolled rows. The opaque AppBar alone
+        // occludes rows; they glide cleanly under it.
         child: Stack(
           children: [
             Center(
@@ -221,7 +177,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 child: FocusTraversalGroup(
                   policy: ReadingOrderTraversalPolicy(),
                   child: ListView(
-                    controller: _scrollController,
                     // The whole page is ~20 rows: keep every group built
                     // once built, so the staggered entrance runs once and
                     // scrolling back never replays it over live rows.
@@ -253,43 +208,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       const SizedBox(height: YumeDesign.sectionGap),
                       const _NovaFlixFooter(),
                     ],
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: 96,
-              child: ValueListenableBuilder<double>(
-                valueListenable: _headerFadeOpacity,
-                builder: (context, opacity, child) =>
-                    Opacity(opacity: opacity, child: child),
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    key: const ValueKey('settings-header-fade'),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          (dark
-                                  ? YumeDesign.surfaceRaised
-                                  : colors.surfaceContainerLow)
-                              .withValues(alpha: 1),
-                          (dark
-                                  ? YumeDesign.surfaceRaised
-                                  : colors.surfaceContainerLow)
-                              .withValues(alpha: 1),
-                          (dark
-                                  ? YumeDesign.surfaceRaised
-                                  : colors.surfaceContainerLow)
-                              .withValues(alpha: 0),
-                        ],
-                        stops: const [0.0, 0.78, 1.0],
-                      ),
-                    ),
                   ),
                 ),
               ),
