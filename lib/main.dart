@@ -288,11 +288,13 @@ class _MyAppState extends ConsumerState<MyApp> {
       // Fire-and-forget: the coordinator checks GitHub at most once a day,
       // in the background, and never blocks startup. Dialogs use the root
       // navigator's context (app_router.dart: rootNavigatorKey).
-      if (!kTvOnly) unawaited(
-        UpdateCoordinator.instance.attach(
-          dialogContext: () => rootNavigatorKey.currentContext,
-        ),
-      );
+      if (!kTvOnly) {
+        unawaited(
+          UpdateCoordinator.instance.attach(
+            dialogContext: () => rootNavigatorKey.currentContext,
+          ),
+        );
+      }
       // --- YumeFlix 2.11.0 in-app updates (Worker C) — end ---
       // Automatic update polling is intentionally disabled for an offline-first experience.
     });
