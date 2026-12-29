@@ -244,7 +244,6 @@ class DetailsActionButtons extends HookConsumerWidget {
     // whatever episodes the item already carries.
     final isLivestream = item.contentType == MultimediaContentType.livestream;
     final episodeList = details?.episodes ?? item.episodes;
-    final isTv = ref.watch(deviceProfileProvider).asData?.value.isTv ?? false;
     final showDownload =
         !isTv &&
         !isLivestream &&
@@ -446,7 +445,7 @@ class DetailsActionButtons extends HookConsumerWidget {
 
     // Reserve Download slot while details load: Play must not snap
     // full->half width when Download appears (3.4.7).
-    final reserveDownloadSlot = !showDownload && details == null && !isLivestream;
+    final reserveDownloadSlot = !isTv && !showDownload && details == null && !isLivestream;
     final actionRow = (showDownload || reserveDownloadSlot)
         ? IntrinsicHeight(
             child: Row(
