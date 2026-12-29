@@ -10,12 +10,12 @@ void main() {
     expect(LayoutConstants.tvOverscanHorizontal, 48);
     expect(LayoutConstants.tvOverscanVertical, 27);
     expect(LayoutConstants.sidebarWidthCompact, 64);
-    expect(LayoutConstants.tvContentLeftInset, 128);
+    expect(LayoutConstants.tvContentLeftInset, 112);
   });
 
   test('TV version name stays 1.0.0, versionCode bumped', () {
     final gradle = read('android/app/build.gradle.kts');
-    expect(gradle, contains('versionCode = 101'));
+    expect(gradle, contains('versionCode = 102'));
     expect(gradle, contains('versionName = "1.0.0"'));
   });
 
