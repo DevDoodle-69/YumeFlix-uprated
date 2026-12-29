@@ -1,3 +1,4 @@
+import 'package:yumeflix/core/config/app_flavor.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -4835,15 +4836,15 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
                   // a button can never open a tab that does not exist.
                   onOpenPanel: (tab) => _openPanel(tab),
                   panelTabs: _panelData.value.tabs,
-                  onEnterPip: _pipAvailable ? _enterPip : null,
-                  onToggleFullscreen: _fullscreenAvailable
+                  onEnterPip: !kTvOnly && _pipAvailable ? _enterPip : null,
+                  onToggleFullscreen: !kTvOnly && _fullscreenAvailable
                       ? _toggleFullscreen
                       : null,
                   isFullscreen: _isFullscreen,
                   isLive: _isLive,
                   onSpeedChosen: _onSpeedChosen,
-                  onSleepTimer: _armSleepTimer,
-                  sleepTimerLabel: _sleepTimerLabel,
+                  onSleepTimer: kTvOnly ? null : _armSleepTimer,
+                  sleepTimerLabel: kTvOnly ? null : _sleepTimerLabel,
                   skipSegments: _skipSegments,
                   // Null on a film and on the last episode, where the chip
                   // keeps its plain seek to the end of the credits because

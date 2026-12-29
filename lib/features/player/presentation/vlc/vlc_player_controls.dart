@@ -1292,6 +1292,14 @@ class _VlcPlayerControlsState extends ConsumerState<VlcPlayerControls> {
       _spaceHeld = true;
       return KeyEventResult.handled;
     }
+    if (key == LogicalKeyboardKey.mediaFastForward) {
+      _seekBy(_seekStep);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.mediaRewind) {
+      _seekBy(-_seekStep);
+      return KeyEventResult.handled;
+    }
     if (key == LogicalKeyboardKey.mediaPlay) {
       widget.controller.play();
       return KeyEventResult.handled;
