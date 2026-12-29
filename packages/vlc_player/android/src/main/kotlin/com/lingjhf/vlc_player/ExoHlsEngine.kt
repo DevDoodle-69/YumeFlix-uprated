@@ -364,7 +364,7 @@ internal class ExoHlsEngine(
             )
         }
         val item = itemBuilder.build()
-        // CacheDataSource + persistent SimpleCache (768 MB LRU):
+        // CacheDataSource + persistent SimpleCache (256 MB LRU):
         // segments already loaded play instantly on seek-back /
         // episode re-open; cache errors fall through to network.
         // 3.4.2: cache init itself must never kill playback — a
@@ -678,7 +678,7 @@ internal class ExoHlsEngine(
         )
 
         const val TICK_MS = 500L
-        const val CACHE_BYTES = 768L * 1024 * 1024
+        const val CACHE_BYTES = 256L * 1024 * 1024
 
         @Volatile private var cache: SimpleCache? = null
 

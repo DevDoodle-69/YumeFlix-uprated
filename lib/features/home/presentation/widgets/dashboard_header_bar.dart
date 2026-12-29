@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yumeflix/core/extensions/extension_manager.dart';
 import 'package:yumeflix/core/providers/device_info_provider.dart';
@@ -49,6 +50,13 @@ class DashboardHeaderBar extends ConsumerWidget {
   /// Called when the user taps the right arrow (hero next).
   final VoidCallback? onNext;
 
+  /// Explicit TV focus graph nodes. Hero Watch UP lands on the
+  /// extension dropdown; dropdown LEFT lands on refresh; refresh
+  /// LEFT falls through to the shell rail; DOWN returns to Watch.
+  final FocusNode? refreshFocusNode;
+  final FocusNode? providerFocusNode;
+  final FocusNode? heroWatchFocusNode;
+
   const DashboardHeaderBar({
     super.key,
     required this.searchFocusNode,
@@ -57,6 +65,9 @@ class DashboardHeaderBar extends ConsumerWidget {
     this.wordmarkColor,
     this.onPrevious,
     this.onNext,
+    this.refreshFocusNode,
+    this.providerFocusNode,
+    this.heroWatchFocusNode,
   });
 
   @override
@@ -69,10 +80,12 @@ class DashboardHeaderBar extends ConsumerWidget {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        8,
-        10,
-        LayoutConstants.dashboardContentPadding,
+      padding: EdgeInsets.fromLTRB(
+        isTv ? 0 : 8,
+        isTv ? LayoutConstants.tvOverscanVertical : 10,
+        isTv
+            ? LayoutConstants.tvOverscanHorizontal
+            : LayoutConstants.dashboardContentPadding,
         10,
       ),
       child: LayoutBuilder(
@@ -131,28 +144,28 @@ class DashboardHeaderBar extends ConsumerWidget {
                       child: WinterWordmark(
                         fontSize: YumeDesign.brandSizeLarge,
                         child: Text(
-                        l10n.appTitle,
-                        maxLines: 1,
-                        // Never ellipsize the brand: it is a non-flex
-                        // Row child (full intrinsic width); the search
-                        // capsule and provider pill shrink instead.
-                        softWrap: false,
-                        overflow: TextOverflow.visible,
-                        style: TextStyle(
-                          fontSize: YumeDesign.brandSizeLarge,
-                          fontFamily: YumeDesign.brandFontFamily,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.2,
-                          color: wordmarkColor ?? theme.colorScheme.onSurface,
-                          height: 1.1,
-                          shadows: const [
-                            Shadow(
-                              color: Colors.black54,
-                              blurRadius: 8,
-                              offset: Offset(0, 1),
-                            ),
-                          ],
-                        ),
+                          l10n.appTitle,
+                          maxLines: 1,
+                          // Never ellipsize the brand: it is a non-flex
+                          // Row child (full intrinsic width); the search
+                          // capsule and provider pill shrink instead.
+                          softWrap: false,
+                          overflow: TextOverflow.visible,
+                          style: TextStyle(
+                            fontSize: YumeDesign.brandSizeLarge,
+                            fontFamily: YumeDesign.brandFontFamily,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.2,
+                            color: wordmarkColor ?? theme.colorScheme.onSurface,
+                            height: 1.1,
+                            shadows: const [
+                              Shadow(
+                                color: Colors.black54,
+                                blurRadius: 8,
+                                offset: Offset(0, 1),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -161,85 +174,88 @@ class DashboardHeaderBar extends ConsumerWidget {
               ),
               const SizedBox(width: 28),
 
-              // Hero prev / next — glass circles.
-              GlassIconButton(
-                icon: Icons.arrow_back_ios_new_rounded,
-                size: 44,
-                tooltip: 'Previous',
-                enabled: hasCarousel,
-                onTap: onPrevious,
-              ),
-              const SizedBox(width: 8),
-              GlassIconButton(
-                icon: Icons.arrow_forward_ios_rounded,
-                size: 44,
-                tooltip: 'Next',
-                enabled: hasCarousel,
-                onTap: onNext,
-              ),
+              // Hero prev / next — glass circles. TV uses D-pad
+              // LEFT/RIGHT on the hero itself; no row arrows there.
+              if (!isTv) ...[
+                GlassIconButton(
+                  icon: Icons.arrow_back_ios_new_rounded,
+                  size: 44,
+                  tooltip: 'Previous',
+                  enabled: hasCarousel,
+                  onTap: onPrevious,
+                ),
+                const SizedBox(width: 8),
+                GlassIconButton(
+                  icon: Icons.arrow_forward_ios_rounded,
+                  size: 44,
+                  tooltip: 'Next',
+                  enabled: hasCarousel,
+                  onTap: onNext,
+                ),
+              ],
               const SizedBox(width: 16),
 
               // Glass search capsule (hidden on TV: sidebar search).
               if (isTv) const Spacer(),
               if (!isTv)
-              Expanded(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 520),
-                    child: CardsWrapper(
-                      scaleFactor: 1.01,
-                      focusNode: searchFocusNode,
-                      onTap: () {
-                        unawaited(
-                          showSearch<void>(
-                            context: context,
-                            delegate: HomeSearchDelegate(),
-                            useRootNavigator: true,
-                            maintainState: true,
-                          ),
-                        );
-                      },
-                      borderRadius: YumeDesign.pillRadius,
-                      child: GlassSurface(
-                        borderRadius: YumeDesign.pillRadius,
-                        sigma: YumeDesign.glassSigmaSmall,
-                        shadow: false,
-                        fill: theme.colorScheme.onSurface.withValues(
-                          alpha: 0.08,
-                        ),
-                        fakeFill: YumeDesign.fakeGlassFill,
-                        borderColor: Colors.white.withValues(alpha: 0.16),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 13,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.search_rounded,
-                              size: 19,
-                              color: theme.colorScheme.onSurfaceVariant,
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 520),
+                      child: CardsWrapper(
+                        scaleFactor: 1.01,
+                        focusNode: searchFocusNode,
+                        onTap: () {
+                          unawaited(
+                            showSearch<void>(
+                              context: context,
+                              delegate: HomeSearchDelegate(),
+                              useRootNavigator: true,
+                              maintainState: true,
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                '${l10n.search}...',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  color: theme.colorScheme.onSurfaceVariant,
+                          );
+                        },
+                        borderRadius: YumeDesign.pillRadius,
+                        child: GlassSurface(
+                          borderRadius: YumeDesign.pillRadius,
+                          sigma: YumeDesign.glassSigmaSmall,
+                          shadow: false,
+                          fill: theme.colorScheme.onSurface.withValues(
+                            alpha: 0.08,
+                          ),
+                          fakeFill: YumeDesign.fakeGlassFill,
+                          borderColor: Colors.white.withValues(alpha: 0.16),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 13,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.search_rounded,
+                                size: 19,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  '${l10n.search}...',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
               const SizedBox(width: 16),
 
               // Refresh — glass circle.
@@ -247,6 +263,24 @@ class DashboardHeaderBar extends ConsumerWidget {
                 icon: Icons.refresh_rounded,
                 size: 44,
                 tooltip: l10n.retry,
+                focusNode: refreshFocusNode,
+                onKeyEvent: (node, event) {
+                  if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+                    return KeyEventResult.ignored;
+                  }
+                  if (event.logicalKey == LogicalKeyboardKey.arrowRight &&
+                      providerFocusNode?.context != null) {
+                    providerFocusNode!.requestFocus();
+                    return KeyEventResult.handled;
+                  }
+                  if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
+                      heroWatchFocusNode?.context != null) {
+                    heroWatchFocusNode!.requestFocus();
+                    return KeyEventResult.handled;
+                  }
+                  // LEFT intentionally ignored: shell bridges to rail.
+                  return KeyEventResult.ignored;
+                },
                 onTap: () => ref.read(homeDataProvider.notifier).fetch(),
               ),
               const SizedBox(width: 10),
@@ -262,7 +296,24 @@ class DashboardHeaderBar extends ConsumerWidget {
                   label:
                       '${l10n.selectProvider}: ${activeProvider?.name ?? ref.read(settingsRepositoryProvider).cachedActiveProviderName ?? l10n.none}',
                   child: CardsWrapper(
-                    scaleFactor: 1.02,
+                    scaleFactor: 1.06,
+                    focusNode: providerFocusNode,
+                    onKeyEvent: (node, event) {
+                      if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+                        return KeyEventResult.ignored;
+                      }
+                      if (event.logicalKey == LogicalKeyboardKey.arrowLeft &&
+                          refreshFocusNode?.context != null) {
+                        refreshFocusNode!.requestFocus();
+                        return KeyEventResult.handled;
+                      }
+                      if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
+                          heroWatchFocusNode?.context != null) {
+                        heroWatchFocusNode!.requestFocus();
+                        return KeyEventResult.handled;
+                      }
+                      return KeyEventResult.ignored;
+                    },
                     onTap: onShowProviderSelector,
                     borderRadius: YumeDesign.pillRadius,
                     child: GlassSurface(

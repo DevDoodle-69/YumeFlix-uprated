@@ -10,7 +10,6 @@ import 'package:yumeflix/core/utils/responsive_breakpoints.dart';
 import 'package:yumeflix/shared/widgets/custom_bottom_nav.dart';
 import 'package:yumeflix/shared/widgets/app_sidebar.dart';
 import 'package:yumeflix/shared/widgets/glass_card.dart';
-import 'package:yumeflix/shared/widgets/tv_footer.dart';
 
 import 'package:yumeflix/l10n/generated/app_localizations.dart';
 
@@ -70,6 +69,34 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
   /// never the branch screens under it.
   final ValueNotifier<bool> _navCompact = ValueNotifier<bool>(false);
 
+  /// Last focused node inside the content area, so D-pad RIGHT from
+  /// the rail returns exactly where the viewer left off instead of
+  /// restarting traversal at the first focusable on the screen.
+  FocusNode? _lastContentFocus;
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_trackContentFocus);
+  }
+
+  void _trackContentFocus() {
+    final primary = FocusManager.instance.primaryFocus;
+    if (primary == null || _sidebarNodes.contains(primary)) return;
+    if (primary.canRequestFocus && primary.context?.mounted == true) {
+      _lastContentFocus = primary;
+    }
+  }
+
+  bool _restoreContentFocus() {
+    final node = _lastContentFocus;
+    if (node != null && node.canRequestFocus && node.context?.mounted == true) {
+      node.requestFocus();
+      return true;
+    }
+    return false;
+  }
+
   /// Accumulated vertical scroll distance in the current direction,
   /// for compact/expand hysteresis (see [_onScrollNotification]).
   double _scrollAccum = 0;
@@ -85,6 +112,7 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
 
   @override
   void dispose() {
+    FocusManager.instance.removeListener(_trackContentFocus);
     _cursorIdleTimer?.cancel();
     _navCompact.dispose();
     for (final n in _sidebarNodes) {
@@ -269,7 +297,22 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
     final primary = FocusManager.instance.primaryFocus;
     if (primary == null) return KeyEventResult.ignored;
 
-    final moved = primary.focusInDirection(TraversalDirection.left);
+    // Explicit focus graph: LEFT from the first foreground column
+    // (first card / hero Watch / first settings row) goes to the rail.
+    // Directional traversal alone could jump diagonally to the header
+    // and strand the viewer there.
+    final renderObject = primary.context?.findRenderObject();
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    var firstColumn = false;
+    if (renderObject is RenderBox &&
+        renderObject.hasSize &&
+        renderObject.attached) {
+      final left = renderObject.localToGlobal(Offset.zero).dx;
+      firstColumn = left <= screenWidth * 0.17;
+    }
+    final moved = firstColumn
+        ? false
+        : primary.focusInDirection(TraversalDirection.left);
     if (moved) {
       return KeyEventResult.handled;
     }
@@ -367,62 +410,80 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
                     },
                     child: Material(
                       color: Theme.of(context).scaffoldBackgroundColor,
-                      child: SafeArea(
-                        bottom: false,
-                        // Full-screen TV (3.5.20): no overscan inset,
-                        // content runs edge to edge.
-                        child: Padding(
-                          padding: EdgeInsets.zero,
-                          child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            // Content in its own traversal group, positioned first (bottom layer)
-                            Positioned.fill(
-                              child: Padding(
-                                padding: const EdgeInsets.only(
-                                  left: LayoutConstants.sidebarWidthCompact,
-                                ),
-                                child: FocusTraversalGroup(
-                                  policy: WidgetOrderTraversalPolicy(),
-                                  child: Focus(
-                                    canRequestFocus: false,
-                                    skipTraversal: true,
-                                    onKeyEvent: _onContentKeyEvent,
-                                    child: widget.navigationShell,
-                                  ),
+                      // No SafeArea: backdrops/video bleed to the
+                      // physical edge. Foreground surfaces carry the
+                      // 48/27 dp overscan-safe insets themselves.
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          // Content in its own traversal group, positioned first (bottom layer)
+                          Positioned.fill(
+                            child: Padding(
+                              padding: EdgeInsets.only(
+                                left: profile.isTv
+                                    ? LayoutConstants.tvContentLeftInset
+                                    : LayoutConstants.sidebarWidthCompact,
+                              ),
+                              child: FocusTraversalGroup(
+                                policy: WidgetOrderTraversalPolicy(),
+                                child: Focus(
+                                  canRequestFocus: false,
+                                  skipTraversal: true,
+                                  onKeyEvent: _onContentKeyEvent,
+                                  child: widget.navigationShell,
                                 ),
                               ),
                             ),
-                            // Sidebar in its own traversal group, positioned second (top layer)
-                            Positioned(
+                          ),
+                          // Soft scrim behind the rail so hero text
+                          // and row headers never collide with it;
+                          // artwork still bleeds underneath to x=0.
+                          if (profile.isTv)
+                            const Positioned(
                               left: 0,
                               top: 0,
                               bottom: 0,
-                              width: LayoutConstants.sidebarWidthCompact,
-                              child: FocusTraversalGroup(
-                                policy: WidgetOrderTraversalPolicy(),
-                                child: AppSidebar(
-                                  currentIndex: _sidebarIndexForBranch(
-                                    widget.navigationShell.currentIndex,
+                              width: 208,
+                              child: IgnorePointer(
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.centerLeft,
+                                      end: Alignment.centerRight,
+                                      colors: [
+                                        Color(0x8C000000),
+                                        Color(0x00000000),
+                                      ],
+                                    ),
                                   ),
-                                  onItemTapped: (int index) =>
-                                      _onSidebarItemTapped(index, context),
-                                  focusNodes: _sidebarNodes,
                                 ),
                               ),
                             ),
-                            // Settings carries its own footer; showing
-                            // the shell footer there duplicated it.
-                            if (widget.navigationShell.currentIndex == 1)
-                              const Positioned(
-                                left: LayoutConstants.sidebarWidthCompact,
-                                right: 0,
-                                bottom: 0,
-                                child: TvFooter(),
+                          // Sidebar in its own traversal group, positioned second (top layer)
+                          Positioned(
+                            left: profile.isTv
+                                ? LayoutConstants.tvOverscanHorizontal
+                                : 0,
+                            top: 0,
+                            bottom: 0,
+                            width: LayoutConstants.sidebarWidthCompact,
+                            child: FocusTraversalGroup(
+                              policy: WidgetOrderTraversalPolicy(),
+                              child: AppSidebar(
+                                currentIndex: _sidebarIndexForBranch(
+                                  widget.navigationShell.currentIndex,
+                                ),
+                                onItemTapped: (int index) =>
+                                    _onSidebarItemTapped(index, context),
+                                focusNodes: _sidebarNodes,
+                                onMoveRight: _restoreContentFocus,
                               ),
-                          ],
+                            ),
                           ),
-                        ),
+                          // No footer overlay on Home/Search (or any
+                          // shell branch). The single plain footer
+                          // lives at the end of Settings only.
+                        ],
                       ),
                     ),
                   ),

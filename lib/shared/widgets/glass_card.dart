@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/theme/design_tokens.dart';
 import '../focus/app_focus.dart';
@@ -433,6 +434,8 @@ class GlassIconButton extends StatefulWidget {
   /// dark icon on a near-transparent white fill over a dark backdrop
   /// (and on fake glass, a dark icon on the dark fake fill).
   final bool onArtwork;
+  final FocusNode? focusNode;
+  final FocusOnKeyEventCallback? onKeyEvent;
 
   const GlassIconButton({
     super.key,
@@ -444,6 +447,8 @@ class GlassIconButton extends StatefulWidget {
     this.enabled = true,
     this.quality,
     this.onArtwork = false,
+    this.focusNode,
+    this.onKeyEvent,
   });
 
   @override
@@ -504,6 +509,8 @@ class _GlassIconButtonState extends State<GlassIconButton> {
     final tappable = Material(
       color: Colors.transparent,
       child: InkWell(
+        focusNode: widget.focusNode,
+        onKeyEvent: widget.onKeyEvent,
         customBorder: const CircleBorder(),
         onTap: widget.enabled ? widget.onTap : null,
         onFocusChange: (focused) => setState(() => _focused = focused),

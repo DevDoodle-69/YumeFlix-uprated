@@ -97,6 +97,10 @@ class CardsWrapper extends StatefulWidget {
   /// small, and it never fires for keyboard/D-pad activation.
   final bool pressFeedback;
 
+  /// Explicit D-pad graph hook (TV header/hero). Return handled to
+  /// claim a direction; ignored falls through to activation/traversal.
+  final FocusOnKeyEventCallback? onKeyEvent;
+
   const CardsWrapper({
     super.key,
     required this.child,
@@ -109,6 +113,7 @@ class CardsWrapper extends StatefulWidget {
     this.onFocusChange,
     this.scaleOnDirectionalFocus = false,
     this.pressFeedback = true,
+    this.onKeyEvent,
   });
 
   @override
@@ -327,6 +332,8 @@ class _CardsWrapperState extends State<CardsWrapper>
       focusNode: _node,
       onFocusChange: _onFocusChange,
       onKeyEvent: (node, event) {
+        final custom = widget.onKeyEvent?.call(node, event);
+        if (custom == KeyEventResult.handled) return custom!;
         if (event.logicalKey == LogicalKeyboardKey.select ||
             event.logicalKey == LogicalKeyboardKey.enter ||
             event.logicalKey == LogicalKeyboardKey.space) {

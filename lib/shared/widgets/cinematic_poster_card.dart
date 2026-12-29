@@ -3,6 +3,7 @@ import 'artwork_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/config/app_flavor.dart';
 import '../../core/theme/design_tokens.dart';
 import '../../core/utils/image_utils.dart';
 import '../../core/utils/responsive_breakpoints.dart';
@@ -120,6 +121,12 @@ class CinematicPosterCard extends ConsumerWidget {
                     ? ImageUtils.posterAspectRatio
                     : ImageUtils.backdropAspectRatio,
               ),
+              memCacheHeight: constraints.maxHeight.isFinite
+                  ? (constraints.maxHeight *
+                            MediaQuery.devicePixelRatioOf(context))
+                        .round()
+                        .clamp(1, 720)
+                  : null,
               placeholder: (context) =>
                   ShimmerPlaceholder(borderRadius: YumeDesign.radiusCard),
               errorWidget: (context) => ThumbnailErrorPlaceholder(label: title),
@@ -136,10 +143,12 @@ class CinematicPosterCard extends ConsumerWidget {
       child: CardsWrapper(
         onTap: onTap,
         focusNode: focusNode,
-        scaleFactor: isDesktop
+        scaleFactor: kTvOnly
+            ? 1.06
+            : isDesktop
             ? YumeDesign.focusScaleTv
             : YumeDesign.focusScaleTouch,
-        scaleOnDirectionalFocus: titleInside,
+        scaleOnDirectionalFocus: kTvOnly || titleInside,
         borderRadius: YumeDesign.cardRadius,
         child: SizedBox(
           width: cardWidth,

@@ -20,8 +20,8 @@ class ThumbnailErrorPlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final bg = theme.colorScheme.onPrimaryFixed;
-    final fg = theme.colorScheme.onSurface.withValues(alpha: 0.3);
+    const bg = Color(0xFF161A22);
+    final fg = Colors.white.withValues(alpha: 0.72);
     final size = iconSize ?? 32.0;
 
     return LayoutBuilder(
@@ -41,8 +41,11 @@ class ThumbnailErrorPlaceholder extends StatelessWidget {
           return Container(
             width: double.infinity,
             height: double.infinity,
-            color: bg,
-            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: bg,
+              border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+            ),
+            padding: const EdgeInsets.all(12),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -78,7 +81,10 @@ class ThumbnailErrorPlaceholder extends StatelessWidget {
             : size;
 
         return Container(
-          color: bg,
+          decoration: BoxDecoration(
+            color: bg,
+            border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+          ),
           child: Center(
             child: Icon(
               label != null && label!.isNotEmpty

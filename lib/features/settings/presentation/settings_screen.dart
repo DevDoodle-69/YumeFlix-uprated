@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -49,7 +50,6 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -99,7 +99,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             SettingsTile(
               icon: Icons.info_outline_rounded,
               title: l10n.version,
-              subtitle: ref.watch(appVersionProvider).when(
+              subtitle: ref
+                  .watch(appVersionProvider)
+                  .when(
                     data: (version) => version,
                     loading: () => l10n.calculating,
                     error: (_, _) => 'YumeFlix TV',
@@ -110,68 +112,68 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ],
         ),
       ] else ...[
-      SettingsGroup(
-        title: 'Sources & Extensions',
-        description: 'Where streams come from',
-        children: [
-          SettingsTile(
-            icon: Icons.extension_rounded,
-            title: 'Extensions & Repositories',
-            subtitle: 'Install providers, add a repository (Add Repo)',
-            onTap: () => const ExtensionsRoute().go(context),
-          ),
-          const ExtensionPacksTile(),
-          SettingsTile(
-            icon: Icons.hub_rounded,
-            title: 'Nuvio Plugins',
-            subtitle: 'Manage and configure Nuvio scrapers',
-            onTap: () => const NuvioPluginsRoute().go(context),
-          ),
-          SettingsTile(
-            icon: Icons.dashboard_customize_rounded,
-            title: 'Stremio Add-ons',
-            subtitle: 'Manage and discover installed add-ons',
-            isLast: true,
-            onTap: () => const AddonsRoute().go(context),
-          ),
-        ],
-      ),
-      SettingsGroup(
-        title: 'Playback & Video Quality',
-        description: 'Player, quality, decoding, gestures and controls',
-        children: [
-          SettingsTile(
-            icon: Icons.play_circle_outline_rounded,
-            title: l10n.player,
-            subtitle: 'Default player, gestures, decoding & quality',
-            onTap: () => const PlayerSettingsRoute().go(context),
-          ),
-          const DataSaverTile(),
-        ],
-      ),
-      SettingsGroup(
-        title: 'Subtitles & Audio',
-        description: 'Audio language, subtitle services and tracking',
-        children: [
-          const PreferredAudioLanguageTile(),
-          const PreferredSubtitleLanguageTile(),
-          SettingsTile(
-            icon: Icons.manage_accounts_rounded,
-            title: '${l10n.accounts}, ${l10n.network} & ${l10n.downloads}',
-            subtitle: 'Subtitles, tracking, network, DNS & downloads',
-            isLast: true,
-            onTap: () => const AccountSettingsRoute().go(context),
-          ),
-        ],
-      ),
-      const SettingsGroup(
-        title: 'Notifications',
-        description: 'New release alerts',
-        children: [ReleaseNotificationsTile()],
-      ),
-      _appearanceGroup(context, ref, l10n, themeMode, generalSettings),
-      _cacheGroup(context, ref, l10n, generalSettings),
-      _aboutGroup(context, ref, l10n),
+        SettingsGroup(
+          title: 'Sources & Extensions',
+          description: 'Where streams come from',
+          children: [
+            SettingsTile(
+              icon: Icons.extension_rounded,
+              title: 'Extensions & Repositories',
+              subtitle: 'Install providers, add a repository (Add Repo)',
+              onTap: () => const ExtensionsRoute().go(context),
+            ),
+            const ExtensionPacksTile(),
+            SettingsTile(
+              icon: Icons.hub_rounded,
+              title: 'Nuvio Plugins',
+              subtitle: 'Manage and configure Nuvio scrapers',
+              onTap: () => const NuvioPluginsRoute().go(context),
+            ),
+            SettingsTile(
+              icon: Icons.dashboard_customize_rounded,
+              title: 'Stremio Add-ons',
+              subtitle: 'Manage and discover installed add-ons',
+              isLast: true,
+              onTap: () => const AddonsRoute().go(context),
+            ),
+          ],
+        ),
+        SettingsGroup(
+          title: 'Playback & Video Quality',
+          description: 'Player, quality, decoding, gestures and controls',
+          children: [
+            SettingsTile(
+              icon: Icons.play_circle_outline_rounded,
+              title: l10n.player,
+              subtitle: 'Default player, gestures, decoding & quality',
+              onTap: () => const PlayerSettingsRoute().go(context),
+            ),
+            const DataSaverTile(),
+          ],
+        ),
+        SettingsGroup(
+          title: 'Subtitles & Audio',
+          description: 'Audio language, subtitle services and tracking',
+          children: [
+            const PreferredAudioLanguageTile(),
+            const PreferredSubtitleLanguageTile(),
+            SettingsTile(
+              icon: Icons.manage_accounts_rounded,
+              title: '${l10n.accounts}, ${l10n.network} & ${l10n.downloads}',
+              subtitle: 'Subtitles, tracking, network, DNS & downloads',
+              isLast: true,
+              onTap: () => const AccountSettingsRoute().go(context),
+            ),
+          ],
+        ),
+        const SettingsGroup(
+          title: 'Notifications',
+          description: 'New release alerts',
+          children: [ReleaseNotificationsTile()],
+        ),
+        _appearanceGroup(context, ref, l10n, themeMode, generalSettings),
+        _cacheGroup(context, ref, l10n, generalSettings),
+        _aboutGroup(context, ref, l10n),
       ],
     ];
 
@@ -227,9 +229,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         // occludes rows; they glide cleanly under it.
         child: Stack(
           children: [
-            Center(
+            Align(
+              alignment: kTvOnly ? Alignment.topLeft : Alignment.center,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 800),
+                constraints: BoxConstraints(maxWidth: kTvOnly ? 820 : 800),
                 child: FocusTraversalGroup(
                   policy: ReadingOrderTraversalPolicy(),
                   child: ListView(
@@ -249,9 +252,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     // injected inset.)
                     padding: EdgeInsets.fromLTRB(
                       0,
-                      LayoutConstants.spacingSm,
-                      0,
-                      CustomBottomNavBar.contentBottomPadding(context) > 124
+                      kTvOnly
+                          ? LayoutConstants.tvOverscanVertical
+                          : LayoutConstants.spacingSm,
+                      kTvOnly ? LayoutConstants.tvOverscanHorizontal : 0,
+                      kTvOnly
+                          ? LayoutConstants.tvOverscanVertical
+                          : CustomBottomNavBar.contentBottomPadding(context) >
+                                124
                           ? CustomBottomNavBar.contentBottomPadding(context)
                           : 124,
                     ),
@@ -398,13 +406,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           onTap: () => showResetDataDialog(context, ref),
         ),
         if (!kTvOnly)
-        SettingsTile(
-          icon: Icons.delete_forever_rounded,
-          title: l10n.factoryReset,
-          subtitle: l10n.factoryResetSubtitle,
-          isLast: true,
-          onTap: () => showFactoryResetDialog(context, ref),
-        ),
+          SettingsTile(
+            icon: Icons.delete_forever_rounded,
+            title: l10n.factoryReset,
+            subtitle: l10n.factoryResetSubtitle,
+            isLast: true,
+            onTap: () => showFactoryResetDialog(context, ref),
+          ),
       ],
     );
   }
@@ -441,50 +449,97 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 }
 
-class _NovaFlixFooter extends StatelessWidget {
+class _NovaFlixFooter extends StatefulWidget {
   const _NovaFlixFooter();
+
+  @override
+  State<_NovaFlixFooter> createState() => _NovaFlixFooterState();
+}
+
+class _NovaFlixFooterState extends State<_NovaFlixFooter> {
+  final FocusNode _focusNode = FocusNode(debugLabel: 'settings-footer');
+  bool _focused = false;
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  void _open() => launchUrl(
+    Uri.parse('https://www.instagram.com/me._.nzr'),
+    mode: LaunchMode.externalApplication,
+  );
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    // Plain centred footer, never a button look: tap quietly
-    // opens the creator Instagram.
+    // The single footer in the app: plain centred text at the end of
+    // Settings, never an overlay and never a button look. D-pad focus
+    // shows a ring; OK/tap quietly opens the creator Instagram.
     return Semantics(
       button: true,
       label: 'Made with love by NZ R, open Instagram',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => launchUrl(
-          Uri.parse('https://www.instagram.com/me._.nzr'),
-          mode: LaunchMode.externalApplication,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-          child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(
-            'Made With',
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: colors.onSurfaceVariant),
-          ),
-          const SizedBox(width: 5),
-          Icon(
-            Icons.favorite_rounded,
-            size: 15,
-            color: Theme.of(context).brightness == Brightness.dark
-                ? YumeDesign.accentLight
-                : colors.primary,
-          ),
-          const SizedBox(width: 5),
-          Text(
-            'By NZ R',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: colors.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
+      child: Focus(
+        focusNode: _focusNode,
+        onFocusChange: (focused) {
+          if (mounted && _focused != focused) {
+            setState(() => _focused = focused);
+          }
+        },
+        onKeyEvent: (node, event) {
+          if (event is KeyDownEvent &&
+              (event.logicalKey == LogicalKeyboardKey.select ||
+                  event.logicalKey == LogicalKeyboardKey.enter ||
+                  event.logicalKey == LogicalKeyboardKey.space)) {
+            _open();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _open,
+          child: Center(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+              decoration: BoxDecoration(
+                border: Border.all(
+                  color: _focused ? Colors.white : Colors.transparent,
+                  width: 2.5,
+                  strokeAlign: BorderSide.strokeAlignOutside,
+                ),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    'Made With',
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: colors.onSurfaceVariant),
+                  ),
+                  const SizedBox(width: 5),
+                  Icon(
+                    Icons.favorite_rounded,
+                    size: 15,
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? YumeDesign.accentLight
+                        : colors.primary,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    'By NZ R',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-            ],
           ),
         ),
       ),

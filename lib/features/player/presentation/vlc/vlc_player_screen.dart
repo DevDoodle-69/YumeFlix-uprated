@@ -1,4 +1,5 @@
 import 'package:yumeflix/core/config/app_flavor.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -332,6 +333,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// 3.4.1 every CineHD HLS source died in ExoPlayer and the ladder
   /// burned all of them without ever trying the other engine.
   final Set<int> _exoFailedIndexes = <int>{};
+  final Set<int> _vlcFallbackIndexes = <int>{};
   Timer? _seekDebounce;
 
   /// Rate window for the catch-up fast-forward detector: position and
@@ -862,7 +864,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // the disk cache on return, so dropping the decoded copies for the
     // length of playback is cheap insurance on exactly the devices
     // that crash.
-    if (deviceTier == DeviceTier.low) {
+    if (kTvOnly || deviceTier == DeviceTier.low) {
       PaintingBinding.instance.imageCache.clear();
       PaintingBinding.instance.imageCache.clearLiveImages();
     }
@@ -1187,6 +1189,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       _revertTo = null;
       _tried.clear();
       _exoFailedIndexes.clear();
+      _vlcFallbackIndexes.clear();
       _failoverBudget.reset();
       _consecutiveRecoveries = 0;
 
@@ -1215,7 +1218,9 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
             _stage = _Stage.resolving;
           });
           _setStatus(
-            'Select Server · ${resolved.streams.length} found — tap one',
+            kTvOnly
+                ? 'Select Server · ${resolved.streams.length} found — Press OK to select'
+                : 'Select Server · ${resolved.streams.length} found — tap one',
           );
         }
         return;
@@ -1243,7 +1248,11 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         _awaitingFirstOpen = true;
         if (mounted) {
           setState(() => _stage = _Stage.resolving);
-          _setStatus('Select Server · ${_candidates.length} found — tap one');
+          _setStatus(
+            kTvOnly
+                ? 'Select Server · ${_candidates.length} found — Press OK to select'
+                : 'Select Server · ${_candidates.length} found — tap one',
+          );
         }
         _publishPanelData();
         return;
@@ -1296,7 +1305,11 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       _publishPanelData();
     });
     if (streams.isNotEmpty && _manualServerPick) {
-      _setStatus('Select Server · ${streams.length} found — tap one');
+      _setStatus(
+        kTvOnly
+            ? 'Select Server · ${streams.length} found — Press OK to select'
+            : 'Select Server · ${streams.length} found — tap one',
+      );
     }
   }
 
@@ -1443,7 +1456,9 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
 
     // The outgoing attempt's last position goes to history before it is
     // forgotten: the sample is cleared on the next line.
-    try { _flushProgress(); } catch (_) {}
+    try {
+      _flushProgress();
+    } catch (_) {}
 
     // Per attempt, not per session. "Did this source play" and the
     // end-of-media check both ask about this media, and a sample left behind
@@ -1568,8 +1583,20 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // retry (forceExo) when libVLC cannot start an HLS stream or
     // races on it. The chunk cache keeps direct files only.
     _attemptKind = kind;
-    // 3.4.4 SkyStream player: libVLC only. Exo fallback removed.
-    _attemptUsesExo = false;
+    // Phone keeps the proven SkyStream libVLC path untouched.
+    // TV: Media3 primary for HLS/direct/live (multi-audio MKV and
+    // HLS crash class on low-end chipsets), libVLC same-source
+    // fallback pre-frame, then next server. Torrent/ClearKey/DASH
+    // stay libVLC. Explicit marker only; no extension override.
+    final tvExoSuitable =
+        kTvOnly &&
+        !forceVlc &&
+        !isTorrent &&
+        clearKey == null &&
+        (kind == SourceKind.hls ||
+            kind == SourceKind.directFile ||
+            kind == SourceKind.live);
+    _attemptUsesExo = tvExoSuitable || (kTvOnly && forceExo && !forceVlc);
     {
       // Bypass/fallback path: any cache from a previous source stops here,
       // it must not keep downloading behind a torrent/live/direct attempt.
@@ -1585,51 +1612,60 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
           : await _deliverableUri(uri, headers);
       if (_disposed || generation != _generation) return;
     }
-    await _controller.setMedia(
-      VlcMediaSource(
-        uri: mediaUri,
-        httpHeaders: vlcHeaders,
-        startPosition: startAt,
-        // A live input takes its latency from --live-caching. The instance
-        // config carries it too; naming it per-media as well keeps the
-        // interval correct for a source only recognised as live at open
-        // time, whatever the instance was constructed with.
-        //
-        // The rendition ceiling rides here only once it has been lowered from
-        // the seeded value, which is already on the instance config.
-        mediaOptions: <String>[
-          if (_attemptUsesExo) kExoEngineOption,
-          if (_attemptUsesExo) ':yumeflix-max-height=$_adaptiveMaxHeight',
-          // HLS fallback (cache refused: live/external-audio/parse
-          // failure) plays direct from origin; give libVLC a real
-          // read-ahead window so segment fetches never starve the
-          // clock into catch-up racing. Cached HLS reads localhost
-          // at disk speed and needs no such latency.
-          ':network-caching=${_isLive ? kLiveCachingMs : kNetworkCachingMs}',
-          if (_isLive) ':adaptive-livedelay=8000',
-          // SkyStream buffer plan per media: HLS/DASH read-ahead in
-          // seconds via adaptive-maxbuffer (was missing entirely);
-          // direct files via prefetch ring.
-          if (!_isLive && (kind == SourceKind.hls || kind == SourceKind.dash))
-            ':adaptive-maxbuffer=${_adaptiveBufferSeconds * 1000}',
-          if (!_isLive && kind != SourceKind.hls && kind != SourceKind.dash)
-            ':prefetch-buffer-size=${_bufferMb * 1024}',
-          if (_adaptiveMaxHeight != _deviceAdaptiveMaxHeight)
-            ':adaptive-maxheight=$_adaptiveMaxHeight',
-          // Per-media, so it overrides the instance's hardware preference
-          // for this open only: the retry for a picture that never arrived,
-          // bypassing a wedged MediaCodec/surface path.
-          if (softwareDecode) ':avcodec-hw=none',
-          // HEVC/x265 at 720p+ in software is a slideshow on most phones
-          // and every stick — the frozen picture with running audio. Force
-          // the hardware path per-media for those labels (and for a frozen-
-          // guard decode flip); the guard flips back if this chipset's hw
-          // path is the broken one.
-          if (!softwareDecode && _attemptHardwareDecode) ':avcodec-hw=any',
-        ],
-      ),
-      autoPlay: true,
-    );
+    try {
+      await _controller.setMedia(
+        VlcMediaSource(
+          uri: mediaUri,
+          httpHeaders: vlcHeaders,
+          startPosition: startAt,
+          // A live input takes its latency from --live-caching. The instance
+          // config carries it too; naming it per-media as well keeps the
+          // interval correct for a source only recognised as live at open
+          // time, whatever the instance was constructed with.
+          //
+          // The rendition ceiling rides here only once it has been lowered from
+          // the seeded value, which is already on the instance config.
+          mediaOptions: <String>[
+            if (_attemptUsesExo) kExoEngineOption,
+            if (_attemptUsesExo) ':yumeflix-max-height=$_adaptiveMaxHeight',
+            // HLS fallback (cache refused: live/external-audio/parse
+            // failure) plays direct from origin; give libVLC a real
+            // read-ahead window so segment fetches never starve the
+            // clock into catch-up racing. Cached HLS reads localhost
+            // at disk speed and needs no such latency.
+            ':network-caching=${kTvOnly
+                ? 1500
+                : _isLive
+                ? kLiveCachingMs
+                : kNetworkCachingMs}',
+            if (_isLive) ':adaptive-livedelay=8000',
+            // SkyStream buffer plan per media: HLS/DASH read-ahead in
+            // seconds via adaptive-maxbuffer (was missing entirely);
+            // direct files via prefetch ring.
+            if (!_isLive && (kind == SourceKind.hls || kind == SourceKind.dash))
+              ':adaptive-maxbuffer=${_adaptiveBufferSeconds * 1000}',
+            if (!_isLive && kind != SourceKind.hls && kind != SourceKind.dash)
+              ':prefetch-buffer-size=${_bufferMb * 1024}',
+            if (_adaptiveMaxHeight != _deviceAdaptiveMaxHeight)
+              ':adaptive-maxheight=$_adaptiveMaxHeight',
+            // Per-media, so it overrides the instance's hardware preference
+            // for this open only: the retry for a picture that never arrived,
+            // bypassing a wedged MediaCodec/surface path.
+            if (softwareDecode) ':avcodec-hw=none',
+            // HEVC/x265 at 720p+ in software is a slideshow on most phones
+            // and every stick — the frozen picture with running audio. Force
+            // the hardware path per-media for those labels (and for a frozen-
+            // guard decode flip); the guard flips back if this chipset's hw
+            // path is the broken one.
+            if (!softwareDecode && _attemptHardwareDecode) ':avcodec-hw=any',
+          ],
+        ),
+        autoPlay: true,
+      );
+    } on Object catch (error) {
+      if (_disposed || generation != _generation) return;
+      return _failAttempt('player could not open this source: $error');
+    }
     if (_disposed || generation != _generation) return;
     // From here every tick is this attempt's. Restarted here as well as above:
     // everything between the two is setup — torrent preparation, a proxy
@@ -1662,20 +1698,24 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       sideCars.add(deliverable);
       sideCarLanguages.add(sub.lang);
     }
-    await addSideCarSubtitles(
-      _controller,
-      sideCars,
-      // Off has no preference to express: the batch still runs, because the
-      // Subtitles menu can only offer tracks that exist, but naming a language
-      // here would cost a round trip to select a track [_applySubtitleDefault]
-      // turns straight back off - and would show it for those two frames.
-      enable: _subtitlesOffPending
-          ? null
-          : preferredSubtitleIndexForChain(
-              sideCarLanguages,
-              _subtitleLanguageChain(),
-            ),
-    );
+    try {
+      await addSideCarSubtitles(
+        _controller,
+        sideCars,
+        // Off has no preference to express: the batch still runs, because the
+        // Subtitles menu can only offer tracks that exist, but naming a language
+        // here would cost a round trip to select a track [_applySubtitleDefault]
+        // turns straight back off - and would show it for those two frames.
+        enable: _subtitlesOffPending
+            ? null
+            : preferredSubtitleIndexForChain(
+                sideCarLanguages,
+                _subtitleLanguageChain(),
+              ),
+      );
+    } on Object {
+      // A side-car subtitle failure must never kill playback.
+    }
     if (_disposed || generation != _generation) return;
     // Only now, and only when the engine is there to hear it. Every native
     // hardcodes libVLC's select flag on, so an add that lands after a disable
@@ -2226,6 +2266,21 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     if (_disposed) return;
     final resolved = _resolved;
     if (resolved == null) return;
+    // TV Media3 failed pre-frame: same source on libVLC before any
+    // list/next-server move. Manual picks get this too.
+    if (kTvOnly &&
+        _attemptUsesExo &&
+        !_sawFrames &&
+        !_vlcFallbackIndexes.contains(_attemptIndex)) {
+      _vlcFallbackIndexes.add(_attemptIndex);
+      _setStatus('Trying another player engine…');
+      _scheduleReopen(
+        () => unawaited(
+          _openAttempt(_attemptIndex, startAt: _resumePosition, forceVlc: true),
+        ),
+      );
+      return;
+    }
     if (_manualServerPick && !_sawFrames) {
       _markFailed(_attemptIndex);
       _awaitingFirstOpen = true;
@@ -3412,6 +3467,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
         _awaitingFirstOpen = false;
         _tried.clear();
         _exoFailedIndexes.clear();
+        _vlcFallbackIndexes.clear();
         _failoverBudget.reset();
         unawaited(_openAttempt(index, startAt: _resumePosition));
         return;
@@ -3438,6 +3494,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       // of the walk that already failed.
       _tried.clear();
       _exoFailedIndexes.clear();
+      _vlcFallbackIndexes.clear();
       _failoverBudget.reset();
       _attemptRetries = 0;
       _consecutiveRecoveries = 0;
@@ -3506,6 +3563,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // A deliberate switch, not a failure: the walk that led here is over.
     _tried.clear();
     _exoFailedIndexes.clear();
+    _vlcFallbackIndexes.clear();
     _revertTo = null;
     await _openAttempt(_attemptIndex, startAt: Duration.zero);
   }
@@ -3617,6 +3675,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     if (_disposed) return;
     _tried.clear();
     _exoFailedIndexes.clear();
+    _vlcFallbackIndexes.clear();
     _revertTo = null;
     _attemptRetries = 0;
     _liveReconnects = 0;
@@ -4330,7 +4389,9 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // details route asserted portrait per rebuild — the spin loop. The
     // service now treats a delivered restore as final; dispose remains
     // only as the retry if this request failed at the channel.
-    try { _orientation.onBack(_form); } catch (_) {}
+    try {
+      _orientation.onBack(_form);
+    } catch (_) {}
     if (!mounted) return;
     final navigator = Navigator.of(context);
     // The player is normally pushed over something. If it is not - a deep link
@@ -4627,10 +4688,14 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // restore issued on Back; the only restore when the route leaves
     // without Back.
     _orientation.dispose(_form);
-    SystemChrome.setEnabledSystemUIMode(
-      SystemUiMode.manual,
-      overlays: SystemUiOverlay.values,
-    );
+    if (kTvOnly) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    } else {
+      SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.manual,
+        overlays: SystemUiOverlay.values,
+      );
+    }
     super.dispose();
   }
 
@@ -5049,6 +5114,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     if (_disposed || !mounted || _leaveGuard.isLeaving) return;
     _tried.clear();
     _exoFailedIndexes.clear();
+    _vlcFallbackIndexes.clear();
     _revertTo = null;
     _attemptRetries = 0;
     _liveReconnects = 0;
@@ -5083,6 +5149,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     };
     _tried.clear();
     _exoFailedIndexes.clear();
+    _vlcFallbackIndexes.clear();
     _revertTo = null;
     _attemptRetries = 0;
     _liveReconnects = 0;
@@ -5101,7 +5168,11 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
 
   Widget _statusPill(String text) => SafeArea(
     child: Padding(
-      padding: const EdgeInsets.only(top: 12),
+      padding: EdgeInsets.only(
+        top: kTvOnly ? 27 : 12,
+        left: kTvOnly ? 48 : 0,
+        right: kTvOnly ? 48 : 0,
+      ),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: Colors.black.withValues(alpha: 0.72),

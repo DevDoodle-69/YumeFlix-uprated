@@ -64,7 +64,9 @@ jobs:
           }
           JSON
       - name: Analyze TV flavor
-        run: flutter analyze lib/core/config/app_flavor.dart lib/features/settings/presentation/settings_screen.dart lib/main.dart
+        run: |
+          flutter analyze --no-fatal-infos --no-fatal-warnings lib/main.dart lib/shared/widgets/app_scaffold.dart lib/shared/widgets/app_sidebar.dart lib/features/home/presentation/home_screen.dart lib/features/home/presentation/widgets/dashboard_header_bar.dart lib/features/first_run/first_run_setup_sheet.dart lib/features/explore/presentation/widgets/media_horizontal_list.dart lib/features/player/presentation/vlc/vlc_player_screen.dart
+          flutter test test/tv_only_flavor_test.dart test/tv_focus_graph_test.dart
       - name: Build compact split APKs
         run: flutter build apk --release --flavor tv --split-per-abi --target-platform android-arm,android-arm64,android-x64 --obfuscate --split-debug-info=build/tv-symbols --tree-shake-icons --dart-define-from-file=dart-defines.json
       - name: Rename

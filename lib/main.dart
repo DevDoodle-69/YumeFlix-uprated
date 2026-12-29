@@ -59,6 +59,17 @@ void main() async {
 
   WidgetsFlutterBinding.ensureInitialized();
 
+  if (kTvOnly) {
+    // Dart half of the native immersive window in MainActivity:
+    // sticky immersive keeps every backdrop/video edge-to-edge while
+    // foreground widgets apply the 48/27 dp overscan-safe insets.
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    await SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+  }
+
   // Release notifications (3.4.5): local notifications + periodic
   // WorkManager check. Android-only inside; never blocks first frame.
   if (!kTvOnly) unawaited(ReleaseNotificationService.instance.initialize());
@@ -376,7 +387,9 @@ class _MyAppState extends ConsumerState<MyApp> {
 
   @override
   Widget build(BuildContext context) {
-    final themeMode = kTvOnly ? ThemeMode.dark : ref.watch(appThemeModeProvider);
+    final themeMode = kTvOnly
+        ? ThemeMode.dark
+        : ref.watch(appThemeModeProvider);
     final appRouter = ref.watch(appRouterProvider);
     // Notification tap -> TMDB details (also replays a cold-start tap).
     ReleaseNotificationService.instance.onTap = (target) {

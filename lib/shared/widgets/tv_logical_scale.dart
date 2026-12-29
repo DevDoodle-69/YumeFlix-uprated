@@ -38,6 +38,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/config/app_flavor.dart';
 import '../../core/router/app_router.dart';
 
 /// The width, in logical pixels, a television lays out in.
@@ -101,7 +102,10 @@ class TvLogicalScale extends StatelessWidget {
     // This comparison was the wrong way round when this widget was written -
     // it returned early for exactly the 960 dp panel it exists for, so on a
     // real set the whole thing was a no-op and everything stayed oversized.
-    if (scale >= 1) return child;
+    // TV-only build: always lay out at 1280 logical, even when the
+    // panel reports 1920 dp (density 1) — otherwise every card/title
+    // is oversized and the right edge clips (real-TV evidence).
+    if (scale >= 1 && !kTvOnly) return child;
 
     final logical = size / scale;
     return MediaQuery(

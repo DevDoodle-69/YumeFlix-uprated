@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:yumeflix/core/config/app_flavor.dart';
 import 'package:yumeflix/core/router/app_router.dart';
+import 'package:yumeflix/core/utils/layout_constants.dart';
 import 'package:yumeflix/core/services/notification_service.dart';
 import 'package:yumeflix/shared/widgets/glass_card.dart';
 import 'package:yumeflix/shared/widgets/custom_bottom_nav.dart';
@@ -88,13 +90,23 @@ class _M3ToastOverlayState extends ConsumerState<M3ToastOverlay> {
                             : Alignment.bottomCenter,
                         child: Padding(
                           padding: EdgeInsets.only(
-                            left: isWideLayout ? 24 : 16,
-                            right: isWideLayout ? 24 : 16,
+                            left: kTvOnly
+                                ? LayoutConstants.tvOverscanHorizontal
+                                : isWideLayout
+                                ? 24
+                                : 16,
+                            right: kTvOnly
+                                ? LayoutConstants.tvOverscanHorizontal
+                                : isWideLayout
+                                ? 24
+                                : 16,
                             // On a phone the toast must clear the floating
                             // dock, not sit on top of it: SafeArea already
                             // added the system inset, so add the dock's
                             // reserved height above it plus a 12 dp gap.
-                            bottom: isWideLayout
+                            bottom: kTvOnly
+                                ? LayoutConstants.tvOverscanVertical
+                                : isWideLayout
                                 ? 24
                                 : CustomBottomNavBar.reservedHeightFor(
                                         context,

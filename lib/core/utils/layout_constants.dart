@@ -32,8 +32,19 @@ class LayoutConstants {
 
   // Dashboard layout (widescreen)
   static const double sidebarWidthExpanded = 230;
-  static const double sidebarWidthCompact = 80;
+  static const double sidebarWidthCompact = 64;
   static const double contentCardRadius = 24;
   static const double dashboardHeaderHeight = 56;
   static const double dashboardContentPadding = 16;
+
+  /// Android TV overscan-safe foreground insets. Backdrops and video
+  /// deliberately ignore these and bleed to the physical panel edge;
+  /// every interactive/readable foreground surface stays inside them.
+  static const double tvOverscanHorizontal = 48;
+  static const double tvOverscanVertical = 27;
+
+  /// Left foreground inset inside the shell content area: the 64 dp
+  /// rail itself starts at the 48 dp overscan line, so readable
+  /// content begins after rail + a 16 dp breathing gap.
+  static const double tvContentLeftInset = 128;
 }

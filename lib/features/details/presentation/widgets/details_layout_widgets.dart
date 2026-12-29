@@ -178,6 +178,10 @@ class DetailsActionButtons extends HookConsumerWidget {
 
     final playBtn = CustomButton(
       isPrimary: true,
+      // 10-foot contrast on TV: white on deep green, never pale
+      // text on a bright fill.
+      backgroundColor: isTv ? const Color(0xFF1E7E45) : null,
+      foregroundColor: isTv ? Colors.white : null,
       focusNode: playFocusNode,
       autofocus: true,
       // 3.4.1: Resume/Play never sits disabled while details load —
@@ -445,7 +449,8 @@ class DetailsActionButtons extends HookConsumerWidget {
 
     // Reserve Download slot while details load: Play must not snap
     // full->half width when Download appears (3.4.7).
-    final reserveDownloadSlot = !isTv && !showDownload && details == null && !isLivestream;
+    final reserveDownloadSlot =
+        !isTv && !showDownload && details == null && !isLivestream;
     final actionRow = (showDownload || reserveDownloadSlot)
         ? IntrinsicHeight(
             child: Row(
@@ -453,7 +458,11 @@ class DetailsActionButtons extends HookConsumerWidget {
               children: [
                 Expanded(child: playBtn),
                 const SizedBox(width: LayoutConstants.spacingSm),
-                Expanded(child: reserveDownloadSlot ? ShimmerPlaceholder(borderRadius: 999) : downloadBtn),
+                Expanded(
+                  child: reserveDownloadSlot
+                      ? ShimmerPlaceholder(borderRadius: 999)
+                      : downloadBtn,
+                ),
               ],
             ),
           )

@@ -12,6 +12,7 @@
     <application
         android:label="YumeFlix TV"
         android:banner="@drawable/tv_banner"
+        android:largeHeap="false"
         tools:replace="android:label">
         <activity
             android:name=".MainActivity"
@@ -23,7 +24,7 @@
             android:resizeableActivity="true"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"
-            android:supportsPictureInPicture="true"
+            android:supportsPictureInPicture="false"
             android:windowSoftInputMode="adjustResize"
             tools:node="replace">
             <meta-data

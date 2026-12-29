@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../../core/config/app_flavor.dart';
 import '../../../../core/domain/entity/multimedia_item.dart';
+import '../../../../core/utils/layout_constants.dart';
 import '../../../../core/utils/image_fallbacks.dart';
 import '../../../../shared/widgets/thumbnail_error_placeholder.dart';
 import '../../../../shared/widgets/expandable_text.dart';
@@ -99,7 +101,7 @@ class DetailsDesktopHero extends ConsumerWidget {
                   (MediaQuery.sizeOf(context).width *
                           MediaQuery.devicePixelRatioOf(context))
                       .round(),
-              fadeInDuration: const Duration(milliseconds: 300),
+              fadeInDuration: const Duration(milliseconds: 120),
               // Flat canvas while loading (no full-screen shimmer on
               // TV); the gradients above melt it into the scaffold.
               placeholder: (_, _) => ColoredBox(color: scaffoldColor),
@@ -156,13 +158,20 @@ class DetailsDesktopHero extends ConsumerWidget {
         // ── Layer 4: Scrollable content ──
         Positioned.fill(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 60, vertical: 60),
+            padding: EdgeInsets.fromLTRB(
+              kTvOnly ? LayoutConstants.tvOverscanHorizontal : 60,
+              kTvOnly ? LayoutConstants.tvOverscanVertical + 27 : 60,
+              kTvOnly ? LayoutConstants.tvOverscanHorizontal : 60,
+              kTvOnly ? LayoutConstants.tvOverscanVertical : 60,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // ── Hero content (constrained to left 55%) ──
                 SizedBox(
-                  width: MediaQuery.sizeOf(context).width * 0.55,
+                  width:
+                      MediaQuery.sizeOf(context).width *
+                      (kTvOnly ? 0.52 : 0.55),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -173,7 +182,7 @@ class DetailsDesktopHero extends ConsumerWidget {
                         child: displayItem.logoUrl != null
                             ? CachedNetworkImage(
                                 imageUrl: displayItem.logoUrl!,
-                                height: 200,
+                                height: kTvOnly ? 120 : 200,
                                 alignment: Alignment.centerLeft,
                                 fit: BoxFit.contain,
                                 fadeInDuration: const Duration(
@@ -278,7 +287,7 @@ class DetailsDesktopHero extends ConsumerWidget {
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
         color: textColor,
-        fontSize: 56,
+        fontSize: kTvOnly ? 40 : 56,
         fontWeight: FontWeight.bold,
         height: 1.1,
       ),

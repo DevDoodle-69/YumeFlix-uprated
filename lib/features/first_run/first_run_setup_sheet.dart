@@ -1,9 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/config/app_flavor.dart';
 import '../../core/curation/curated_core.dart';
+import '../../core/utils/layout_constants.dart';
 import 'first_run_setup_controller.dart';
 import 'first_run_setup_state.dart';
 
@@ -153,7 +156,10 @@ Future<void> _showSetupDialog(
         return Dialog(
           backgroundColor: Colors.transparent,
           elevation: 0,
-          insetPadding: const EdgeInsets.all(16),
+          insetPadding: EdgeInsets.symmetric(
+            horizontal: kTvOnly ? LayoutConstants.tvOverscanHorizontal : 16,
+            vertical: kTvOnly ? LayoutConstants.tvOverscanVertical : 16,
+          ),
           child: FirstRunSetupSheet(useBlur: useBlur),
         );
       },
@@ -161,8 +167,7 @@ Future<void> _showSetupDialog(
   );
 }
 
-
-class _FirstRunSetupSheetBody extends StatelessWidget {
+class _FirstRunSetupSheetBody extends StatefulWidget {
   const _FirstRunSetupSheetBody({
     required this.state,
     required this.useBlur,
@@ -180,6 +185,55 @@ class _FirstRunSetupSheetBody extends StatelessWidget {
   final VoidCallback onDontShowAgain;
   final ValueChanged<String> onChooseLanguage;
   final void Function(String packId, bool optedIn) onTogglePack;
+
+  @override
+  State<_FirstRunSetupSheetBody> createState() =>
+      _FirstRunSetupSheetBodyState();
+}
+
+class _FirstRunSetupSheetBodyState extends State<_FirstRunSetupSheetBody> {
+  final FocusNode _continueFocusNode = FocusNode(
+    debugLabel: 'first-run-continue',
+  );
+  bool _continueFocused = false;
+
+  FirstRunSetupState get state => widget.state;
+  bool get useBlur => widget.useBlur;
+  VoidCallback get onRetry => widget.onRetry;
+  VoidCallback get onContinue => widget.onContinue;
+  VoidCallback get onDontShowAgain => widget.onDontShowAgain;
+  ValueChanged<String> get onChooseLanguage => widget.onChooseLanguage;
+  void Function(String, bool) get onTogglePack => widget.onTogglePack;
+
+  @override
+  void initState() {
+    super.initState();
+    _requestContinueFocus();
+  }
+
+  @override
+  void didUpdateWidget(covariant _FirstRunSetupSheetBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.state.onboardingStep != widget.state.onboardingStep ||
+        oldWidget.state.hasCompletedOnboarding !=
+            widget.state.hasCompletedOnboarding) {
+      _requestContinueFocus();
+    }
+  }
+
+  void _requestContinueFocus() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _continueFocusNode.context != null) {
+        _continueFocusNode.requestFocus();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _continueFocusNode.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -202,13 +256,13 @@ class _FirstRunSetupSheetBody extends StatelessWidget {
       _ when state.phase == FirstRunPhase.finished => 'You are ready to watch',
       _ => state.isResume ? 'Finishing setup' : 'Setting up YumeFlix',
     };
-    final showRetry = step == 2 &&
+    final showRetry =
+        step == 2 &&
         (isOffline ||
             (state.phase == FirstRunPhase.finished && state.hasFailures));
     final continueLabel = switch (step) {
       3 => 'Start Watching',
-      2 when state.isBusy && !state.hasCompletedOnboarding =>
-        'Continue',
+      2 when state.isBusy && !state.hasCompletedOnboarding => 'Continue',
       _ => 'Continue',
     };
 
@@ -232,10 +286,11 @@ class _FirstRunSetupSheetBody extends StatelessWidget {
               Expanded(
                 child: Text(
                   title,
-                  style: (isLarge
-                          ? theme.textTheme.headlineSmall
-                          : theme.textTheme.titleLarge)
-                      ?.copyWith(fontWeight: FontWeight.w700),
+                  style:
+                      (isLarge
+                              ? theme.textTheme.headlineSmall
+                              : theme.textTheme.titleLarge)
+                          ?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
               if (!state.hasCompletedOnboarding)
@@ -250,7 +305,8 @@ class _FirstRunSetupSheetBody extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           if (step == 1) ..._stepOne(context, theme, colors),
-          if (step == 2) ..._stepTwo(context, theme, colors, size, isLarge, isOffline),
+          if (step == 2)
+            ..._stepTwo(context, theme, colors, size, isLarge, isOffline),
           if (step == 3) ..._stepThree(context, theme, colors),
         ],
       ),
@@ -279,11 +335,37 @@ class _FirstRunSetupSheetBody extends StatelessWidget {
                 icon: const Icon(Icons.refresh_rounded),
                 label: const Text('Retry'),
               ),
-            FilledButton(
-              autofocus: true,
-              onPressed: onContinue,
-              style: _buttonStyle(context, isLarge),
-              child: Text(continueLabel),
+            Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: (node, event) {
+                if (event is KeyDownEvent &&
+                    (event.logicalKey == LogicalKeyboardKey.select ||
+                        event.logicalKey == LogicalKeyboardKey.enter ||
+                        event.logicalKey == LogicalKeyboardKey.space ||
+                        event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
+                  onContinue();
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: AnimatedScale(
+                scale: _continueFocused ? 1.06 : 1,
+                duration: const Duration(milliseconds: 150),
+                child: FilledButton(
+                  key: const ValueKey('first-run-continue-button'),
+                  focusNode: _continueFocusNode,
+                  autofocus: true,
+                  onFocusChange: (focused) {
+                    if (mounted && _continueFocused != focused) {
+                      setState(() => _continueFocused = focused);
+                    }
+                  },
+                  onPressed: onContinue,
+                  style: _buttonStyle(context, isLarge),
+                  child: Text(continueLabel),
+                ),
+              ),
             ),
           ],
         ),
@@ -343,7 +425,7 @@ class _FirstRunSetupSheetBody extends StatelessWidget {
     return [
       Text(
         'Pick your language and optional packs. Nothing downloads '
-        'until you tap Continue.',
+        '${kTvOnly ? 'until you press OK on Continue.' : 'until you tap Continue.'}',
         style: theme.textTheme.bodyMedium?.copyWith(
           color: colors.onSurfaceVariant,
           height: 1.35,
@@ -498,8 +580,7 @@ class _FirstRunSetupSheetBody extends StatelessWidget {
       ],
       if (state.items.isNotEmpty) ...[
         const SizedBox(height: 14),
-        for (final item in state.items)
-          _ItemRow(item: item, isLarge: isLarge),
+        for (final item in state.items) _ItemRow(item: item, isLarge: isLarge),
       ],
     ];
   }
@@ -553,20 +634,20 @@ class _FirstRunSetupSheetBody extends StatelessWidget {
       guide(
         Icons.search_rounded,
         'Search is at the bottom',
-        'Tap Search in the bottom bar and type any title. '
+        '${kTvOnly ? 'Use Search on the left rail and type any title. ' : 'Tap Search in the bottom bar and type any title. '}'
             'Results appear as you type.',
       ),
       guide(
         Icons.swap_horiz_rounded,
         'Switch providers anytime',
-        'Tap the provider pill at the top of Home to switch '
+        '${kTvOnly ? 'Press UP to the provider pill, then OK to switch ' : 'Tap the provider pill at the top of Home to switch '}'
             'platforms. If one source fails, pick another server '
             'from the list — the app never forces a broken one.',
       ),
       guide(
         Icons.play_arrow_rounded,
         'Watch',
-        'Tap the hero artwork to open details, Watch starts playback, '
+        '${kTvOnly ? 'Press OK on Watch to start playback, ' : 'Tap the hero artwork to open details, Watch starts playback, '}'
             'episodes, audio and subtitle tracks.',
       ),
       guide(
@@ -593,9 +674,10 @@ class _FirstRunSetupSheetBody extends StatelessWidget {
       ),
       side: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.focused)) {
-          return BorderSide(
-            color: Theme.of(context).colorScheme.primary,
+          return const BorderSide(
+            color: Colors.white,
             width: 2.5,
+            strokeAlign: BorderSide.strokeAlignOutside,
           );
         }
         return null;

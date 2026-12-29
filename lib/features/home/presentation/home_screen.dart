@@ -11,6 +11,7 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:yumeflix/core/config/app_flavor.dart';
 import 'package:yumeflix/core/domain/entity/multimedia_item.dart';
 import 'package:yumeflix/core/extensions/base_provider.dart';
 import 'package:yumeflix/core/extensions/extension_manager.dart';
@@ -383,6 +384,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   // the dock) and when nothing can scroll.
   final ValueNotifier<bool> _showBottomFade = ValueNotifier(true);
   final FocusNode _searchFocusNode = FocusNode();
+  final FocusNode _refreshFocusNode = FocusNode(debugLabel: 'tv-refresh');
+  final FocusNode _providerFocusNode = FocusNode(debugLabel: 'tv-provider');
+  final FocusNode _heroWatchFocusNode = FocusNode(debugLabel: 'tv-hero-watch');
   final GlobalKey<_HomeHeroState> _heroKey = GlobalKey<_HomeHeroState>();
 
   // Startup skeleton gate (see HomeStartupGate). [_gateBypassed] is
@@ -522,6 +526,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _topBarOverHero.dispose();
     _showBottomFade.dispose();
     _searchFocusNode.dispose();
+    _refreshFocusNode.dispose();
+    _providerFocusNode.dispose();
+    _heroWatchFocusNode.dispose();
     _minDisplayTimer?.cancel();
     _artworkCapTimer?.cancel();
     super.dispose();
@@ -573,46 +580,72 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
     final Widget scaffold;
     if (isWidescreen) {
-      // Fixed glass header above the scroll view: branding left,
-      // search capsule + provider pill right, hero arrows. Search
-      // stays reachable however far the rails are scrolled.
+      final header = ValueListenableBuilder<bool>(
+        valueListenable: _wordmarkVisible,
+        builder: (context, wordmarkVisible, _) => DashboardHeaderBar(
+          searchFocusNode: _searchFocusNode,
+          refreshFocusNode: _refreshFocusNode,
+          providerFocusNode: _providerFocusNode,
+          heroWatchFocusNode: _heroWatchFocusNode,
+          wordmarkVisible: true, // TV/widescreen: pinned, never vanishes
+          wordmarkColor: widget.wordmarkColor,
+          onShowProviderSelector: () => _showProviderSelector(context),
+          onPrevious: hasHero ? () => _heroKey.currentState?.previous() : null,
+          onNext: hasHero ? () => _heroKey.currentState?.next() : null,
+        ),
+      );
+      final body = _startupGate(
+        state: homeDataAsync,
+        heroItems: heroItems,
+        isWidescreen: true,
+        child: _buildBody(
+          context,
+          homeDataAsync,
+          heroItems,
+          history,
+          generalSettings.watchHistoryEnabled,
+          syncedProgressAsync,
+          isWidescreen: true,
+          isTv: isTv,
+          animateArtwork: glassQuality == GlassQuality.real,
+        ),
+      );
       scaffold = Scaffold(
         backgroundColor: Colors.transparent,
-        body: Column(
-          children: [
-            ValueListenableBuilder<bool>(
-              valueListenable: _wordmarkVisible,
-              builder: (context, wordmarkVisible, _) => DashboardHeaderBar(
-                searchFocusNode: _searchFocusNode,
-                wordmarkVisible: true, // TV/widescreen: pinned, never vanishes
-                wordmarkColor: widget.wordmarkColor,
-                onShowProviderSelector: () => _showProviderSelector(context),
-                onPrevious: hasHero
-                    ? () => _heroKey.currentState?.previous()
-                    : null,
-                onNext: hasHero ? () => _heroKey.currentState?.next() : null,
+        // TV: header floats over the full-bleed hero (wordmark pinned,
+        // controls inside overscan) instead of reserving a dead band
+        // above a rounded panel. Tablet/desktop keep the column.
+        body: isTv
+            ? Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fill(child: body),
+                  const Positioned(
+                    left: -128,
+                    right: 0,
+                    top: 0,
+                    height: 132,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0x99000000), Color(0x00000000)],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(left: 0, right: 0, top: 0, child: header),
+                ],
+              )
+            : Column(
+                children: [
+                  header,
+                  Expanded(child: body),
+                ],
               ),
-            ),
-            Expanded(
-              child: _startupGate(
-                state: homeDataAsync,
-                heroItems: heroItems,
-                isWidescreen: true,
-                child: _buildBody(
-                  context,
-                  homeDataAsync,
-                  heroItems,
-                  history,
-                  generalSettings.watchHistoryEnabled,
-                  syncedProgressAsync,
-                  isWidescreen: true,
-                  isTv: isTv,
-                  animateArtwork: glassQuality == GlassQuality.real,
-                ),
-              ),
-            ),
-          ],
-        ),
       );
     } else {
       // Phone: hero art runs full-bleed under a background-less top
@@ -813,12 +846,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         child: WinterWordmark(
                           fontSize: YumeDesign.brandSize,
                           child: Text(
-                          l10n.appTitle,
-                          maxLines: 1,
-                          // Never ellipsize the brand: its slot is
-                          // measured to fit (see LayoutBuilder above).
-                          softWrap: false,
-                          overflow: TextOverflow.visible,
+                            l10n.appTitle,
+                            maxLines: 1,
+                            // Never ellipsize the brand: its slot is
+                            // measured to fit (see LayoutBuilder above).
+                            softWrap: false,
+                            overflow: TextOverflow.visible,
                           ),
                         ),
                       );
@@ -999,7 +1032,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     required bool isWidescreen,
   }) {
     if (isWidescreen) {
-      return MediaQuery.paddingOf(context).bottom + 32;
+      return LayoutConstants.tvOverscanVertical + 16;
     }
     return CustomBottomNavBar.reservedHeightFor(context) + 24;
   }
@@ -1079,7 +1112,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           providerName: activeProvider.name,
           onRetry: () => ref.read(homeDataProvider.notifier).fetch(),
           onSetupExtensions: () => const ExtensionsRoute().push<void>(context),
-          onGoToDownloads: isTv ? null : () => const LibraryRoute().push<void>(context),
+          onGoToDownloads: isTv
+              ? null
+              : () => const LibraryRoute().push<void>(context),
           bottomPadding: _homeBottomPadding(
             context,
             isWidescreen: isWidescreen,
@@ -1095,7 +1130,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           errorDetails: message,
           onRetry: () => ref.read(homeDataProvider.notifier).fetch(),
           onSetupExtensions: () => const ExtensionsRoute().push<void>(context),
-          onGoToDownloads: isTv ? null : () => const LibraryRoute().push<void>(context),
+          onGoToDownloads: isTv
+              ? null
+              : () => const LibraryRoute().push<void>(context),
           bottomPadding: _homeBottomPadding(
             context,
             isWidescreen: isWidescreen,
@@ -1123,13 +1160,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     scrollController: _scrollController,
                     isLarge: isWidescreen,
                     autofocus: isTv,
+                    watchFocusNode: _heroWatchFocusNode,
+                    isTv: isTv,
                     animateArtwork: animateArtwork,
                     // Widescreen only: phone has no top Search (the
                     // dock has it), so the node is unattached there.
                     onNavigateUp: () {
-                      if (_searchFocusNode.context != null) {
-                        _searchFocusNode.requestFocus();
-                      }
+                      final target = isTv
+                          ? _providerFocusNode
+                          : _searchFocusNode;
+                      if (target.context != null) target.requestFocus();
                     },
                     onTap: (item) {
                       DetailsRoute($extra: DetailsRouteExtra(item: item))
@@ -1573,7 +1613,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       context,
       providers: providers,
       activeProvider: activeProvider,
-    );
+    ).whenComplete(() {
+      // BACK / OK / Close all restore focus to the dropdown pill.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _providerFocusNode.context != null) {
+          _providerFocusNode.requestFocus();
+        }
+      });
+    });
   }
 
   /// Full home skeleton: hero, fanned Trending trio (phone) and
@@ -1621,7 +1668,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       dpr: MediaQuery.devicePixelRatioOf(context),
     );
     final canvas = Theme.of(context).scaffoldBackgroundColor;
-    final inset = isWidescreen
+    final inset = kTvOnly
+        ? LayoutConstants.tvContentLeftInset
+        : isWidescreen
         ? LayoutConstants.dashboardContentPadding
         : YumeDesign.pageInset;
 
@@ -1632,7 +1681,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       height: heroHeight,
       width: double.infinity,
       child: ClipRRect(
-        borderRadius: isWidescreen ? YumeDesign.panelRadius : BorderRadius.zero,
+        borderRadius: isWidescreen && !kTvOnly
+            ? YumeDesign.panelRadius
+            : BorderRadius.zero,
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -1739,6 +1790,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             child: IgnorePointer(child: ColoredBox(color: canvas)),
           ),
         ],
+      );
+    }
+    if (kTvOnly) {
+      return Transform.translate(
+        offset: const Offset(-LayoutConstants.tvContentLeftInset, 0),
+        child: OverflowBox(
+          alignment: Alignment.centerLeft,
+          minWidth: size.width,
+          maxWidth: size.width,
+          child: SizedBox(width: size.width, child: hero),
+        ),
       );
     }
     return Padding(
@@ -1932,6 +1994,8 @@ class _HomeHero extends StatefulWidget {
   final ScrollController scrollController;
   final bool isLarge;
   final bool autofocus;
+  final FocusNode? watchFocusNode;
+  final bool isTv;
   final bool animateArtwork;
   final VoidCallback onNavigateUp;
   final void Function(MultimediaItem item) onTap;
@@ -1943,6 +2007,8 @@ class _HomeHero extends StatefulWidget {
     required this.scrollController,
     required this.isLarge,
     required this.autofocus,
+    this.watchFocusNode,
+    this.isTv = false,
     required this.animateArtwork,
     required this.onNavigateUp,
     required this.onTap,
@@ -1965,6 +2031,11 @@ class _HomeHeroState extends State<_HomeHero>
   Timer? _timer;
   final Map<String, Future<void>> _precacheFutures = {};
   bool _advancePending = false;
+  final FocusNode _heroContainerNode = FocusNode(
+    debugLabel: 'hero-container-skip',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
 
   late final AnimationController _crossfade = AnimationController(
     vsync: this,
@@ -2051,6 +2122,7 @@ class _HomeHeroState extends State<_HomeHero>
     WidgetsBinding.instance.removeObserver(this);
     _crossfade.dispose();
     _kenBurns.dispose();
+    _heroContainerNode.dispose();
     super.dispose();
   }
 
@@ -2173,7 +2245,9 @@ class _HomeHeroState extends State<_HomeHero>
       isLarge: widget.isLarge,
       dpr: MediaQuery.devicePixelRatioOf(context),
     );
-    final inset = widget.isLarge
+    final inset = widget.isTv
+        ? LayoutConstants.tvContentLeftInset
+        : widget.isLarge
         ? LayoutConstants.dashboardContentPadding
         : YumeDesign.pageInset;
     final item = widget.items[_index];
@@ -2428,8 +2502,8 @@ class _HomeHeroState extends State<_HomeHero>
             // change when a 1-line title follows a 2-line one.
             Positioned(
               left: inset,
-              right: inset,
-              bottom: 34,
+              right: widget.isTv ? LayoutConstants.tvOverscanHorizontal : inset,
+              bottom: widget.isTv ? 54 : 34,
               // Fade out before the scrolling title can collide
               // with the floating search/provider controls
               // (phone only; widescreen has a real header).
@@ -2521,7 +2595,7 @@ class _HomeHeroState extends State<_HomeHero>
                 // target; the offsets shrink by the same amounts so
                 // the dots themselves do not move.
                 left: inset - 3,
-                bottom: 6,
+                bottom: widget.isTv ? 18 : 6,
                 child: Row(
                   children: [
                     for (var i = 0; i < widget.items.length; i++)
@@ -2569,7 +2643,24 @@ class _HomeHeroState extends State<_HomeHero>
     // overlapping the next section's top padding — the seam
     // insurance described above. IgnorePointer: it must never eat
     // a tap meant for the section below.
-    final framed = widget.isLarge
+    final framed = widget.isTv
+        // True full-bleed: artwork extends left under the rail to the
+        // physical edge and right to the edge; only foreground text /
+        // buttons (positioned inside) respect overscan. No rounded
+        // panel, no border, no outer margin.
+        ? Transform.translate(
+            offset: const Offset(-LayoutConstants.tvContentLeftInset, 0),
+            child: OverflowBox(
+              alignment: Alignment.centerLeft,
+              minWidth: MediaQuery.sizeOf(context).width,
+              maxWidth: MediaQuery.sizeOf(context).width,
+              child: SizedBox(
+                width: MediaQuery.sizeOf(context).width,
+                child: hero,
+              ),
+            ),
+          )
+        : widget.isLarge
         ? Padding(
             padding: const EdgeInsets.fromLTRB(
               LayoutConstants.dashboardContentPadding,
@@ -2614,7 +2705,8 @@ class _HomeHeroState extends State<_HomeHero>
           );
 
     return FocusableActionDetector(
-      autofocus: widget.autofocus,
+      autofocus: widget.autofocus && !widget.isTv,
+      focusNode: widget.isTv ? _heroContainerNode : null,
       mouseCursor: SystemMouseCursors.click,
       shortcuts: const <ShortcutActivator, Intent>{
         SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
@@ -2785,14 +2877,16 @@ class _HomeHeroState extends State<_HomeHero>
     // Smart length tiers: long names start smaller so they settle
     // into two balanced lines instead of a tall paragraph block.
     final titleLen = item.title.trim().length;
-    final baseSize = rawBase * 0.92 *
+    final baseSize =
+        rawBase *
+        0.92 *
         (titleLen > 42
             ? 0.68
             : titleLen > 30
-                ? 0.78
-                : titleLen > 22
-                    ? 0.88
-                    : 1.0);
+            ? 0.78
+            : titleLen > 22
+            ? 0.88
+            : 1.0);
     final maxWidth = size.width * (widget.isLarge ? 0.62 : 0.88);
     // Measure with the same style the Text renders with (family from
     // the theme, so the painter and the paragraph agree), then lay
@@ -2860,18 +2954,56 @@ class _HomeHeroState extends State<_HomeHero>
         const SizedBox(height: 14),
         // Watch only: tapping the hero artwork itself opens
         // details (_activate), so an Info button is redundant.
-        FilledButton.icon(
-          key: const ValueKey('hero-watch-button'),
-          onPressed: () => widget.onWatch(item),
-          icon: const Icon(Icons.play_arrow_rounded, size: 20),
-          label: Text(l10n.watch),
-          style: FilledButton.styleFrom(
-            backgroundColor: Colors.white,
-            foregroundColor: Colors.black,
-            minimumSize: const Size(0, 44),
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(999),
+        Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: (node, event) {
+            if (!widget.isTv ||
+                (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
+              return KeyEventResult.ignored;
+            }
+            if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+              widget.onNavigateUp();
+              return KeyEventResult.handled;
+            }
+            if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+              previous();
+              return KeyEventResult.handled;
+            }
+            if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+              next(manual: true);
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: FilledButton.icon(
+            key: const ValueKey('hero-watch-button'),
+            focusNode: widget.watchFocusNode,
+            autofocus: widget.isTv,
+            onPressed: () => widget.onWatch(item),
+            icon: const Icon(Icons.play_arrow_rounded, size: 20),
+            label: Text(l10n.watch),
+            style: ButtonStyle(
+              backgroundColor: const WidgetStatePropertyAll(Colors.white),
+              foregroundColor: const WidgetStatePropertyAll(Colors.black),
+              minimumSize: const WidgetStatePropertyAll(Size(0, 44)),
+              padding: const WidgetStatePropertyAll(
+                EdgeInsets.symmetric(horizontal: 20),
+              ),
+              shape: WidgetStatePropertyAll(
+                RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              side: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.focused)
+                    ? const BorderSide(
+                        color: Colors.white,
+                        width: 2.5,
+                        strokeAlign: BorderSide.strokeAlignOutside,
+                      )
+                    : BorderSide.none,
+              ),
             ),
           ),
         ),
@@ -3045,6 +3177,9 @@ class _ProviderSelectorDialog extends StatefulWidget {
 class _ProviderSelectorDialogState extends State<_ProviderSelectorDialog> {
   final ScrollController _scrollController = ScrollController();
   final ScrollController _chipsScrollController = ScrollController();
+  final FocusNode _activeProviderFocusNode = FocusNode(
+    debugLabel: 'tv-active-provider',
+  );
   bool _didInitialScroll = false;
 
   /// Whether the filter-chip row can still scroll each way; drives
@@ -3076,6 +3211,7 @@ class _ProviderSelectorDialogState extends State<_ProviderSelectorDialog> {
   @override
   void dispose() {
     _chipsScrollController.removeListener(_syncChipFades);
+    _activeProviderFocusNode.dispose();
     _scrollController.dispose();
     _chipsScrollController.dispose();
     super.dispose();
@@ -3106,7 +3242,10 @@ class _ProviderSelectorDialogState extends State<_ProviderSelectorDialog> {
       title: Text(l10n.selectProvider),
       // Phone-width margin so the dialog never touches the screen
       // edges; content/actions keep their own padding below.
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: kTvOnly ? LayoutConstants.tvOverscanHorizontal : 16,
+        vertical: kTvOnly ? LayoutConstants.tvOverscanVertical : 24,
+      ),
       contentPadding: const EdgeInsets.fromLTRB(0, 20, 0, 0),
       // Close is a pinned footer, separate from the scrolling
       // provider list: AlertDialog actions never scroll with the
@@ -3254,6 +3393,9 @@ class _ProviderSelectorDialogState extends State<_ProviderSelectorDialog> {
                             _scrollController.position.maxScrollExtent;
                         _scrollController.jumpTo(offset.clamp(0.0, maxScroll));
                       }
+                      if (_activeProviderFocusNode.context != null) {
+                        _activeProviderFocusNode.requestFocus();
+                      }
                     });
                   }
 
@@ -3285,6 +3427,9 @@ class _ProviderSelectorDialogState extends State<_ProviderSelectorDialog> {
                                   title: Text(l10n.none),
                                   leading: const Radio<String?>(value: null),
                                   autofocus: index == targetIndex,
+                                  focusNode: index == targetIndex
+                                      ? _activeProviderFocusNode
+                                      : null,
                                   onTap: () {
                                     ref
                                         .read(activeProviderProvider.notifier)
@@ -3323,6 +3468,9 @@ class _ProviderSelectorDialogState extends State<_ProviderSelectorDialog> {
                             child: Center(
                               child: ListTile(
                                 autofocus: index == targetIndex,
+                                focusNode: index == targetIndex
+                                    ? _activeProviderFocusNode
+                                    : null,
                                 title: Row(
                                   children: [
                                     Flexible(

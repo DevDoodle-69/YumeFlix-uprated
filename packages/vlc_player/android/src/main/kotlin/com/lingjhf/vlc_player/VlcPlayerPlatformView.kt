@@ -216,6 +216,7 @@ internal class VlcPlayerPlatformView(
     /// this player.
     private var trackRevision = 0
     private var viewsAttached = false
+    @Volatile private var pendingPlayAfterAttach = false
     private var detachingViews = false
     private var attachViewsPosted = false
     @Volatile private var disposed = false
@@ -272,7 +273,9 @@ internal class VlcPlayerPlatformView(
         // 3.4.4 SkyStream player: libVLC only. The old native .m3u8 ->
         // Exo override silently routed primary HLS to ExoPlayer while
         // Dart guards assumed libVLC — prime skipping suspect. Removed.
-        val wantsExo = false
+        // Explicit Dart marker ONLY. No extension inference: the old
+        // silent .m3u8 override fought Dart guards (skipping class).
+        val wantsExo = mediaOptions.contains(":yumeflix-engine=exoplayer")
         if (wantsExo) {
             val mayPlayExo = !autoPlay || requestAudioFocusToPlay()
             errorCode = null
@@ -352,7 +355,21 @@ internal class VlcPlayerPlatformView(
             mediaPlayer.media = media
             media.release()
             if (autoPlay && mayPlay) {
-                mediaPlayer.play()
+                // Never start the decoder into a missing/zero surface
+                // (Opening crash class on low-end TV). Play lands on
+                // attach; timeout fallback below covers odd drivers.
+                if (viewsAttached) {
+                    runCatching { mediaPlayer.play() }
+                } else {
+                    pendingPlayAfterAttach = true
+                    mainHandler.postDelayed({
+                        if (!disposed && pendingPlayAfterAttach && !exoActive) {
+                            pendingPlayAfterAttach = false
+                            scheduleAttachViews()
+                            runCatching { mediaPlayer.play() }
+                        }
+                    }, 1500)
+                }
             }
             mainHandler.post { result.success(null) }
             } catch (error: RuntimeException) {
@@ -415,13 +432,15 @@ internal class VlcPlayerPlatformView(
         }
         stopToken++
         clearInterruption()
-        if (exoActive) {
-            if (requestAudioFocusToPlay()) exo.play()
-            result.success(null)
+        try {
+            if (exoActive) {
+                if (requestAudioFocusToPlay()) exo.play()
+            } else if (requestAudioFocusToPlay()) {
+                if (viewsAttached) mediaPlayer.play() else pendingPlayAfterAttach = true
+            }
+        } catch (error: RuntimeException) {
+            result.error(ERROR_PLAYBACK, error.message, null)
             return
-        }
-        if (requestAudioFocusToPlay()) {
-            mediaPlayer.play()
         }
         result.success(null)
     }
@@ -434,7 +453,8 @@ internal class VlcPlayerPlatformView(
         // moment expects the next press of play to be instant, and handing
         // audio back only to snatch it again interrupts whatever took it.
         clearInterruption()
-        if (exoActive) exo.pause() else mediaPlayer.pause()
+        pendingPlayAfterAttach = false
+        runCatching { if (exoActive) exo.pause() else mediaPlayer.pause() }
         result.success(null)
     }
 
@@ -470,7 +490,12 @@ internal class VlcPlayerPlatformView(
         if (!ensureActive(result)) {
             return
         }
-        if (exoActive) exo.seekTo(milliseconds) else mediaPlayer.time = milliseconds.coerceAtLeast(0L)
+        try {
+            if (exoActive) exo.seekTo(milliseconds) else mediaPlayer.time = milliseconds.coerceAtLeast(0L)
+        } catch (error: RuntimeException) {
+            result.error(ERROR_PLAYBACK, error.message, null)
+            return
+        }
         sendSnapshot()
         result.success(null)
     }
@@ -627,7 +652,8 @@ internal class VlcPlayerPlatformView(
             result.success(null)
             return
         }
-        if (!mediaPlayer.setAudioTrack(id)) {
+        val audioOk = runCatching { mediaPlayer.setAudioTrack(id) }.getOrDefault(false)
+        if (!audioOk) {
             result.error("track_not_found", "Audio track $id was not found.", null)
             return
         }
@@ -656,7 +682,8 @@ internal class VlcPlayerPlatformView(
             result.success(null)
             return
         }
-        if (!mediaPlayer.setSpuTrack(id)) {
+        val spuOk = runCatching { mediaPlayer.setSpuTrack(id) }.getOrDefault(false)
+        if (!spuOk) {
             result.error("track_not_found", "Subtitle track $id was not found.", null)
             return
         }
@@ -668,7 +695,7 @@ internal class VlcPlayerPlatformView(
         if (!ensureActive(result)) {
             return
         }
-        if (exoActive) exo.disableTextTracks() else mediaPlayer.setSpuTrack(-1)
+        runCatching { if (exoActive) exo.disableTextTracks() else mediaPlayer.setSpuTrack(-1) }
         sendSnapshot(force = true)
         result.success(null)
     }
@@ -686,7 +713,10 @@ internal class VlcPlayerPlatformView(
             result.success(null)
             return
         }
-        if (!mediaPlayer.addSlave(IMedia.Slave.Type.Subtitle, Uri.parse(uri), true)) {
+        val slaveOk = runCatching {
+            mediaPlayer.addSlave(IMedia.Slave.Type.Subtitle, Uri.parse(uri), true)
+        }.getOrDefault(false)
+        if (!slaveOk) {
             result.error("add_subtitle_failed", "Failed to add subtitle: $uri", null)
             return
         }
@@ -787,6 +817,8 @@ internal class VlcPlayerPlatformView(
     }
 
     override fun onFlutterViewDetached() {
+        pendingPlayAfterAttach = false
+        runCatching { if (exoActive) exo.pause() else mediaPlayer.pause() }
         detachViewsIfNeeded()
     }
 
@@ -1089,6 +1121,10 @@ internal class VlcPlayerPlatformView(
             }
         }
         viewsAttached = true
+        if (pendingPlayAfterAttach && !exoActive) {
+            pendingPlayAfterAttach = false
+            runCatching { mediaPlayer.play() }
+        }
     }
 
     /// libVLC has opened its display and knows the picture it will draw.

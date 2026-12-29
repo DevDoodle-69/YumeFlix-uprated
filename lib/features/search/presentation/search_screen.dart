@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/app_flavor.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/utils/layout_constants.dart';
 import '../../../core/utils/responsive_breakpoints.dart';
@@ -301,38 +302,46 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       // now what the screen paints.
       return Scaffold(
         backgroundColor: theme.scaffoldBackgroundColor,
-        body: Column(
-          children: [
-            const SizedBox(height: 24),
-            SearchHeaderBar(
-              textController: _controller,
-              searchFocusNode: _focusNode,
-              clearButtonFocusNode: _clearButtonFocusNode,
-              moviesShowsFocusNode: _moviesShowsFocusNode,
-              liveTvFocusNode: _liveTvFocusNode,
-              isCompact: false,
-              // The recents and suggestions hang under the field as a
-              // flyout here rather than covering the results, which on a
-              // desktop-sized window would blank most of the screen to show
-              // four rows of text.
-              flyout: _buildFlyout(context),
-              onDismissFlyout: () {
-                if (mounted) setState(() => _isPanelOpen = false);
-              },
-              onSubmitted: _submitSearch,
-              onChanged: (val) {
-                ref
-                    .read(searchSuggestionControllerProvider.notifier)
-                    .onQueryChanged(val);
-              },
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 24.0),
-                child: _buildResultsView(context),
+        body: Padding(
+          padding: EdgeInsets.only(
+            right: kTvOnly ? LayoutConstants.tvOverscanHorizontal : 0,
+            bottom: kTvOnly ? LayoutConstants.tvOverscanVertical : 0,
+          ),
+          child: Column(
+            children: [
+              SizedBox(
+                height: kTvOnly ? LayoutConstants.tvOverscanVertical : 24,
               ),
-            ),
-          ],
+              SearchHeaderBar(
+                textController: _controller,
+                searchFocusNode: _focusNode,
+                clearButtonFocusNode: _clearButtonFocusNode,
+                moviesShowsFocusNode: _moviesShowsFocusNode,
+                liveTvFocusNode: _liveTvFocusNode,
+                isCompact: false,
+                // The recents and suggestions hang under the field as a
+                // flyout here rather than covering the results, which on a
+                // desktop-sized window would blank most of the screen to show
+                // four rows of text.
+                flyout: _buildFlyout(context),
+                onDismissFlyout: () {
+                  if (mounted) setState(() => _isPanelOpen = false);
+                },
+                onSubmitted: _submitSearch,
+                onChanged: (val) {
+                  ref
+                      .read(searchSuggestionControllerProvider.notifier)
+                      .onQueryChanged(val);
+                },
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 24.0),
+                  child: _buildResultsView(context),
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }

@@ -323,6 +323,7 @@ class CustomButton extends StatefulWidget {
   final bool isOutlined;
   final FocusNode? focusNode;
   final Color? backgroundColor;
+  final Color? foregroundColor;
   final OutlinedBorder? shape;
   final bool showFocusHighlight;
 
@@ -335,6 +336,7 @@ class CustomButton extends StatefulWidget {
     this.isOutlined = false,
     this.focusNode,
     this.backgroundColor,
+    this.foregroundColor,
     this.shape,
     this.showFocusHighlight = true,
   });
@@ -384,10 +386,15 @@ class _CustomButtonState extends State<CustomButton> {
       return FilledButton(
         focusNode: _focusNode,
         autofocus: widget.autofocus,
-        onPressed: widget.onPressed == null ? null : () { HapticFeedback.lightImpact(); widget.onPressed!(); },
+        onPressed: widget.onPressed == null
+            ? null
+            : () {
+                HapticFeedback.lightImpact();
+                widget.onPressed!();
+              },
         style: FilledButton.styleFrom(
           backgroundColor: widget.backgroundColor ?? colorScheme.primary,
-          foregroundColor: colorScheme.onPrimary,
+          foregroundColor: widget.foregroundColor ?? colorScheme.onPrimary,
           disabledBackgroundColor: colorScheme.onSurface.withValues(
             alpha: 0.12,
           ),

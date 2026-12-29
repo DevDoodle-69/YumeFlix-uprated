@@ -53,11 +53,17 @@ class AppSidebar extends ConsumerStatefulWidget {
   final ValueChanged<int> onItemTapped;
   final List<FocusNode> focusNodes;
 
+  /// D-pad RIGHT from the rail: restore the last content focus.
+  /// Returns false when there is nothing to restore, letting normal
+  /// directional traversal take over.
+  final bool Function()? onMoveRight;
+
   const AppSidebar({
     super.key,
     required this.currentIndex,
     required this.onItemTapped,
     required this.focusNodes,
+    this.onMoveRight,
   });
 
   @override
@@ -171,7 +177,7 @@ class _AppSidebarState extends ConsumerState<AppSidebar> {
       color: Colors.transparent,
       clipBehavior: Clip.none,
       child: Container(
-        width: LayoutConstants.sidebarWidthCompact, // 80.0
+        width: LayoutConstants.sidebarWidthCompact, // 64 dp TV rail
         alignment: Alignment.center,
         clipBehavior: Clip.none,
         child: ValueListenableBuilder<double>(
@@ -276,6 +282,7 @@ class _AppSidebarState extends ConsumerState<AppSidebar> {
                         index: i,
                         focusNodes: widget.focusNodes,
                         isDpadMode: isDpadMode,
+                        onMoveRight: widget.onMoveRight,
                       ),
                     );
                   }),
@@ -299,6 +306,7 @@ class _SidebarDockItem extends ConsumerStatefulWidget {
   final int index;
   final List<FocusNode> focusNodes;
   final bool isDpadMode;
+  final bool Function()? onMoveRight;
 
   const _SidebarDockItem({
     required this.focusNode,
@@ -310,6 +318,7 @@ class _SidebarDockItem extends ConsumerStatefulWidget {
     required this.index,
     required this.focusNodes,
     required this.isDpadMode,
+    this.onMoveRight,
   });
 
   @override
@@ -370,6 +379,11 @@ class _SidebarDockItemState extends ConsumerState<_SidebarDockItem> {
           if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
             if (widget.index < widget.focusNodes.length - 1) {
               widget.focusNodes[widget.index + 1].requestFocus();
+              return KeyEventResult.handled;
+            }
+          }
+          if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+            if (widget.onMoveRight?.call() == true) {
               return KeyEventResult.handled;
             }
           }

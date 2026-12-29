@@ -154,6 +154,7 @@ class ArtworkImage extends StatefulWidget {
   final double? width;
   final double? height;
   final int? memCacheWidth;
+  final int? memCacheHeight;
   final Widget Function(BuildContext context)? placeholder;
   final Widget Function(BuildContext context)? errorWidget;
   final Alignment alignment;
@@ -165,6 +166,7 @@ class ArtworkImage extends StatefulWidget {
     this.width,
     this.height,
     this.memCacheWidth,
+    this.memCacheHeight,
     this.placeholder,
     this.errorWidget,
     this.alignment = Alignment.center,
@@ -324,7 +326,17 @@ class _ArtworkImageState extends State<ArtworkImage>
 
   Widget _error(BuildContext context) =>
       widget.errorWidget?.call(context) ??
-      SizedBox(width: widget.width, height: widget.height);
+      Container(
+        width: widget.width,
+        height: widget.height,
+        decoration: BoxDecoration(
+          color: const Color(0xFF161A22),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+        ),
+        child: const Center(
+          child: Icon(Icons.movie_outlined, color: Colors.white38, size: 32),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -364,6 +376,7 @@ class _ArtworkImageState extends State<ArtworkImage>
         height: widget.height,
         alignment: widget.alignment,
         cacheWidth: widget.memCacheWidth,
+        cacheHeight: widget.memCacheHeight,
         // Keep the last decoded frame while a retry candidate loads:
         // without this every fallback switch flickers through the
         // placeholder even when a picture was already on screen.
@@ -390,9 +403,12 @@ class _ArtworkImageState extends State<ArtworkImage>
       height: widget.height,
       alignment: widget.alignment,
       memCacheWidth: widget.memCacheWidth,
+      memCacheHeight: widget.memCacheHeight,
+      maxWidthDiskCache: widget.memCacheWidth,
+      maxHeightDiskCache: widget.memCacheHeight,
       // No flicker through the placeholder when the URL/candidate changes.
       useOldImageOnUrlChange: true,
-      fadeInDuration: const Duration(milliseconds: 200),
+      fadeInDuration: const Duration(milliseconds: 120),
       imageBuilder: (context, imageProvider) {
         _markLoaded();
         return Image(

@@ -7,6 +7,7 @@ import '../../../../core/router/app_router.dart';
 
 import 'package:yumeflix/l10n/generated/app_localizations.dart';
 
+import '../../../../core/config/app_flavor.dart';
 import '../../../../core/utils/layout_constants.dart';
 import '../../../../shared/widgets/cards_wrapper.dart';
 
@@ -143,11 +144,19 @@ class _MediaHorizontalListState extends ConsumerState<MediaHorizontalList> {
 
     final isDesktop = context.isDesktop;
 
-    final double cardWidth = isDesktop
-        ? (_isPortrait ? 200.0 : 300.0)
-        : (_isPortrait ? 130.0 : 200.0);
+    // TV: fixed 140x210 (2:3) posters everywhere. Stable geometry
+    // means focus scale never collides and returning from Details
+    // never reflows or flashes blank cards.
+    final bool portrait = kTvOnly || _isPortrait;
+    final double cardWidth = kTvOnly
+        ? 140.0
+        : isDesktop
+        ? (portrait ? 200.0 : 300.0)
+        : (portrait ? 130.0 : 200.0);
 
-    final double imageHeight = cardWidth / (_isPortrait ? (2 / 3) : (16 / 9));
+    final double imageHeight = kTvOnly
+        ? 210.0
+        : cardWidth / (portrait ? (2 / 3) : (16 / 9));
     // 2.6.0: with the title on the card (`inside`) the rail is exactly the
     // image height; with the title below it keeps the old 40 dp label strip.
     final titleInside =
@@ -155,7 +164,8 @@ class _MediaHorizontalListState extends ConsumerState<MediaHorizontalList> {
         'inside';
     // 43 = 8 gap + title line + 2 + meta line; 40 clipped the meta
     // descenders in below mode (the default).
-    final double listHeight = imageHeight + (titleInside ? 0.0 : 43.0);
+    final double listHeight =
+        imageHeight + (titleInside ? 0.0 : 43.0) + (kTvOnly ? 16.0 : 0.0);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -163,11 +173,15 @@ class _MediaHorizontalListState extends ConsumerState<MediaHorizontalList> {
         // Header — one header language for every rail (SectionHeader).
         Padding(
           padding: EdgeInsets.fromLTRB(
-            isDesktop
+            kTvOnly
+                ? 0
+                : isDesktop
                 ? LayoutConstants.dashboardContentPadding
                 : LayoutConstants.spacingMd,
             LayoutConstants.spacingLg,
-            isDesktop
+            kTvOnly
+                ? LayoutConstants.tvOverscanHorizontal
+                : isDesktop
                 ? LayoutConstants.dashboardContentPadding
                 : LayoutConstants.spacingMd,
             LayoutConstants.spacingSm,
@@ -179,7 +193,7 @@ class _MediaHorizontalListState extends ConsumerState<MediaHorizontalList> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 // Desktop arrow buttons — before the View All pill.
-                if (isDesktop) ...[
+                if (isDesktop && !kTvOnly) ...[
                   _HeaderArrowButton(
                     icon: Icons.arrow_back_ios_new,
                     onTap: () => _scrollBy(-400),
@@ -219,7 +233,9 @@ class _MediaHorizontalListState extends ConsumerState<MediaHorizontalList> {
           height: listHeight, // Adjusted for 2:3 ratio within list
           child: Builder(
             builder: (context) {
-              final double spacing = isDesktop
+              final double spacing = kTvOnly
+                  ? 18.0
+                  : isDesktop
                   ? LayoutConstants.spacingLg
                   : LayoutConstants.spacingSm;
 
@@ -229,10 +245,19 @@ class _MediaHorizontalListState extends ConsumerState<MediaHorizontalList> {
               return ListView.separated(
                 controller: _scrollController,
                 clipBehavior: Clip.none,
-                padding: EdgeInsets.symmetric(
-                  horizontal: isDesktop
+                padding: EdgeInsets.fromLTRB(
+                  kTvOnly
+                      ? 0
+                      : isDesktop
                       ? LayoutConstants.dashboardContentPadding
                       : LayoutConstants.spacingMd,
+                  kTvOnly ? 8 : 0,
+                  kTvOnly
+                      ? LayoutConstants.tvOverscanHorizontal
+                      : isDesktop
+                      ? LayoutConstants.dashboardContentPadding
+                      : LayoutConstants.spacingMd,
+                  kTvOnly ? 8 : 0,
                 ),
                 scrollDirection: Axis.horizontal,
                 itemCount: widget.mediaList.length,
@@ -242,17 +267,23 @@ class _MediaHorizontalListState extends ConsumerState<MediaHorizontalList> {
                   final imageUrl = item.posterImageUrl;
                   final itemTitle = item.title;
                   final prefix = widget.heroTagPrefix ?? 'list';
-                  final uniqueTag =
-                      '${prefix}_${widget.title}_${item.id}_${itemTitle.hashCode}_$index';
+                  // Stable identity, never index-only: the same
+                  // title keeps its element/image across rebuilds,
+                  // provider refreshes and Details returns.
+                  final stableId =
+                      '${item.source ?? ''}|${item.id}|${item.url}';
+                  final uniqueTag = '${prefix}_${widget.title}_$stableId';
 
                   return StaggeredEntrance(
+                    key: ValueKey('rail-${widget.title}-$stableId'),
                     index: index,
                     child: MultimediaCard(
+                      key: ValueKey('card-${widget.title}-$stableId'),
                       width: cardWidth,
                       imageUrl: imageUrl,
                       title: itemTitle,
                       heroTag: uniqueTag,
-                      isPortrait: _isPortrait,
+                      isPortrait: portrait,
                       // Real metadata, already on the item — rating chip
                       // and year • duration line on the card.
                       rating: item.score,

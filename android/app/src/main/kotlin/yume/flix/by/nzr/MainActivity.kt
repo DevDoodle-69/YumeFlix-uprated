@@ -14,6 +14,9 @@ import android.content.pm.Signature
 import android.os.Build
 import android.util.Rational
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.content.FileProvider
 import java.io.File
 import java.security.MessageDigest
@@ -237,6 +240,7 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         installBoundedCrashRecovery()
         super.onCreate(savedInstanceState)
+        applyTvImmersiveWindow()
         // Tamper protection: a copy re-signed by APK Editor / MT Manager (or
         // any other certificate) must not run. Checked before the Flutter UI
         // becomes usable; on mismatch a non-dismissible warning is shown and
@@ -372,6 +376,32 @@ class MainActivity : FlutterActivity() {
             previousUncaughtHandler?.uncaughtException(thread, throwable)
                 ?: android.os.Process.killProcess(android.os.Process.myPid())
         }
+    }
+
+    /**
+     * True edge-to-edge immersive window on Android TV: decor does not
+     * fit system windows, status/navigation bars stay hidden, and a
+     * swipe only reveals them transiently. Phone builds keep the
+     * platform default because their status bar is part of the design.
+     */
+    private fun applyTvImmersiveWindow() {
+        val isTv = packageName.endsWith(".tv.by.nzr") ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+            packageManager.hasSystemFeature("android.hardware.type.television")
+        if (!isTv) return
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Some TV launchers / HDMI switches restore the bars when the
+        // activity regains focus; re-hide them without touching layout.
+        if (hasFocus) applyTvImmersiveWindow()
     }
 
     override fun onDestroy() {

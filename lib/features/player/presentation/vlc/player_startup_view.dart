@@ -17,7 +17,9 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../../../core/config/app_flavor.dart';
 import '../../../../core/utils/image_utils.dart';
+import '../../../../core/utils/layout_constants.dart';
 import '../../../../l10n/generated/app_localizations.dart';
 import '../../../../shared/widgets/custom_widgets.dart';
 import '../../domain/source_row_status.dart';
@@ -182,9 +184,12 @@ class _PlayerStartupViewState extends State<PlayerStartupView> {
         const ColoredBox(color: Colors.black),
         if (showBackdrop)
           Transform.scale(
-            scale: 1.15,
+            scale: kTvOnly ? 1 : 1.15,
             child: ImageFiltered(
-              imageFilter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              // No full-screen blur layer on low-RAM TV (OOM class).
+              imageFilter: kTvOnly
+                  ? ui.ImageFilter.blur(sigmaX: 0, sigmaY: 0)
+                  : ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
               child: CachedNetworkImage(
                 imageUrl: backdrop,
                 fit: BoxFit.cover,
@@ -218,7 +223,12 @@ class _PlayerStartupViewState extends State<PlayerStartupView> {
           child: LayoutBuilder(
             builder: (context, constraints) => Center(
               child: Padding(
-                padding: const EdgeInsets.all(24),
+                padding: EdgeInsets.symmetric(
+                  horizontal: kTvOnly
+                      ? LayoutConstants.tvOverscanHorizontal
+                      : 24,
+                  vertical: kTvOnly ? LayoutConstants.tvOverscanVertical : 24,
+                ),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 640),
                   child: _content(l10n, constraints.maxHeight - 48),
