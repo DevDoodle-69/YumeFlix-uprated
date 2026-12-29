@@ -392,13 +392,18 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                       // 12 dp left, matching the bookmark's 12 dp right
                       // gap; 7+42+7 fills the 56 dp bar exactly.
                       padding: const EdgeInsets.fromLTRB(10, 5, 0, 5),
-                      child: GlassIconButton(
-                        size: 46,
-                        onArtwork: true,
-                        icon: Icons.arrow_back_rounded,
+                      // Plain 48dp IconButton, same handler as system
+                      // Back: glass button tap was dead on device (3.4.8).
+                      child: IconButton(
+                        icon: const Icon(Icons.arrow_back_rounded),
                         tooltip: MaterialLocalizations.of(context)
                             .backButtonTooltip,
-                        onTap: _popOnce,
+                        onPressed: _popOnce,
+                        style: IconButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          backgroundColor: Colors.black.withValues(alpha: 0.32),
+                          foregroundColor: Colors.white,
+                        ),
                       ),
                     ),
                   ),

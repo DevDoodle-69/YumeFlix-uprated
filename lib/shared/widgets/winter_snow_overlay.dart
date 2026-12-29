@@ -304,7 +304,7 @@ class _Flake {
     Size size, {
     required bool anywhere,
   }) {
-    final shape = _FlakeShape.values[random.nextInt(_FlakeShape.values.length)];
+    const shape = _FlakeShape.round; // soft circular only, no star glyphs (3.4.8)
     final depth = 0.35 + random.nextDouble() * 0.65;
     // Small: a flake crossing a poster or a line of text must
     // never cover either.
@@ -322,7 +322,7 @@ class _Flake {
       shape: shape,
       // Low ceiling (max ~0.42, far flakes ~0.08): baked into the
       // sprite alpha, so text/posters stay readable through snow.
-      opacity: 0.15 + depth * 0.20,
+      opacity: 0.15 + depth * 0.15,
       rotation: random.nextDouble() * math.pi,
       spin: (random.nextDouble() - 0.5) * 0.9,
     );

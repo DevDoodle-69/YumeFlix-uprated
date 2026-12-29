@@ -254,7 +254,7 @@ class YumeDesign {
   /// Hero carousel: how long a slide holds before auto-advancing, and
   /// how long the crossfade between slides takes. Auto-advance pauses
   /// on focus, pointer interaction and when scrolled off screen.
-  static const Duration heroHoldDuration = Duration(seconds: 6);
+  static const Duration heroHoldDuration = Duration(milliseconds: 5500);
   static const Duration heroCrossfadeDuration = Duration(milliseconds: 600);
 
   /// Fan centre-card idle float: one slow breath up/down. Transform

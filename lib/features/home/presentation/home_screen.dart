@@ -661,8 +661,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         return Container(
                           key: const ValueKey('home-scrolled-top-bar'),
                           height: MediaQuery.paddingOf(context).top + 56,
-                          color: const Color(0xFF0B1116)
-                              .withValues(alpha: 0.90 * t),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0B1116)
+                                .withValues(alpha: t),
+                            border: Border(
+                              bottom: BorderSide(
+                                color: Colors.white.withValues(alpha: 0.06 * t),
+                              ),
+                            ),
+                          ),
                         );
                       },
                     );
@@ -774,7 +781,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 width: wordmarkWidth,
                 child: ValueListenableBuilder<bool>(
                   valueListenable: _wordmarkVisible,
-                  builder: (context, visible, child) {
+                  builder: (context, _, child) {
+                    const visible = true; // wordmark+pill move together (3.4.8)
                     return IgnorePointer(
                       ignoring: !visible,
                       child: ExcludeSemantics(
@@ -2410,9 +2418,11 @@ class _HomeHeroState extends State<_HomeHero>
                           );
                           // Incoming: starts at t=0.30 (outgoing already
                           // ~85% faded), eases out to rest.
-                          final inT = YumeDesign.curveEntrance.transform(
-                            ((t - 0.25) / 0.50).clamp(0.0, 1.0),
-                          );
+                          final inT = t <= 0.25
+                              ? 0.0
+                              : YumeDesign.curveEntrance.transform(
+                                  ((t - 0.25) / 0.50).clamp(0.0, 1.0),
+                                );
                           return Stack(
                             alignment: Alignment.bottomLeft,
                             children: [
@@ -2629,6 +2639,7 @@ class _HomeHeroState extends State<_HomeHero>
       children: [
         if (_previousIndex != null)
           AnimatedBuilder(
+            key: ValueKey('hero-prev-${widget.items[_previousIndex!].url}-$_previousIndex'),
             animation: _crossfade,
             builder: (context, _) {
               final t = Curves.easeInOutCubic.transform(_crossfade.value);
@@ -2646,6 +2657,7 @@ class _HomeHeroState extends State<_HomeHero>
             },
           ),
         AnimatedBuilder(
+          key: ValueKey('hero-cur-${item.url}-$_index'),
           animation: Listenable.merge([_crossfade, _kenBurns]),
           builder: (context, _) {
             final t = _previousIndex == null
@@ -2682,8 +2694,10 @@ class _HomeHeroState extends State<_HomeHero>
         height: height,
         sourceAspectRatio: ImageUtils.backdropAspectRatio,
       ),
-      placeholder: (context) => const ColoredBox(color: YumeDesign.surface),
-      errorWidget: (context) => const ColoredBox(color: YumeDesign.surface),
+      // Transparent: opaque placeholder covered previous slide and
+      // read as image-not-changing during crossfade (3.4.8).
+      placeholder: (context) => const SizedBox.expand(),
+      errorWidget: (context) => const SizedBox.expand(),
     );
   }
 

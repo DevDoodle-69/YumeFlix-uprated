@@ -81,7 +81,7 @@ class _ContinueWatchingCardState extends ConsumerState<ContinueWatchingCard> {
   /// above the ~3-4 arcmin where a hairline starts to disappear. On a phone at
   /// 25 cm the same 4 dp subtends ~8.7 arcmin. The bar was never too thin; it
   /// was missing its track.
-  static const double _progressBarHeight = 4;
+  static const double _progressBarHeight = 3;
 
   bool _isHovered = false;
   bool _isFocused = false;

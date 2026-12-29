@@ -72,7 +72,7 @@ class ExploreSearchController extends _$ExploreSearchController {
 
     if (_debounce?.isActive ?? false) _debounce!.cancel();
 
-    _debounce = Timer(const Duration(milliseconds: 500), () async {
+    _debounce = Timer(const Duration(milliseconds: 350), () async {
       try {
         final mode = ref.read(exploreModeProvider);
         final List<MultimediaItem> results;
