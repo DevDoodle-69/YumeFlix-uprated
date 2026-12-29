@@ -76,6 +76,18 @@ class UpdateRelease {
     this.minSupportedVersion,
   });
 
+  UpdateRelease copyWith({bool? forced}) => UpdateRelease(
+        version: version,
+        tag: tag,
+        notes: notes,
+        apkUrl: apkUrl,
+        apkName: apkName,
+        apkSize: apkSize,
+        apkSha256: apkSha256,
+        forced: forced ?? this.forced,
+        minSupportedVersion: minSupportedVersion,
+      );
+
   /// Local file name for the downloaded APK. Derived from the asset name so
   /// a stale file for another version can never be mistaken for this one.
   String get localFileName => apkName;

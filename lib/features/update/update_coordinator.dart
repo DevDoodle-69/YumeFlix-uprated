@@ -22,6 +22,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/notifications/release_notification_service.dart';
 import 'app_update_installer.dart';
 import 'forced_update_gate.dart';
 import 'update_decision.dart';
@@ -97,6 +98,11 @@ class UpdateCoordinator with WidgetsBindingObserver {
     _attached = true;
     _dialogContextProvider = dialogContext;
     WidgetsBinding.instance.addObserver(this);
+    // Tapping the system update notification opens the update popup
+    // directly (bypassing debounce/dismissal).
+    ReleaseNotificationService.instance.onUpdateTap = (_) {
+      unawaited(_checkAndPrompt(force: true));
+    };
     try {
       final prefs = await SharedPreferences.getInstance();
       _store = UpdateStore(prefs, clock: _clock);
@@ -146,12 +152,23 @@ class UpdateCoordinator with WidgetsBindingObserver {
 
   /// The one debounced check entry point. Fire-and-forget, never throws,
   /// never blocks startup, and at most once a day.
-  Future<void> maybeCheck() async {
+  Future<void> maybeCheck() => _checkAndPrompt(force: false);
+
+  Future<void> _checkAndPrompt({required bool force}) async {
     final store = _store;
     final context = _dialogContext();
-    if (!_attached || store == null || context == null || _checking) return;
+    if (!_attached || store == null || _checking) return;
+    if (context == null) {
+      // Navigator not mounted yet: retry shortly instead of dropping
+      // the check until the next foreground.
+      Future<void>.delayed(
+        const Duration(seconds: 3),
+        () => unawaited(_checkAndPrompt(force: force)),
+      );
+      return;
+    }
     if (_downloadActive || _dialogOpen) return;
-    if (!isUpdateCheckDue(store.lastCheckMs, _clock())) return;
+    if (!force && !isUpdateCheckDue(store.lastCheckMs, _clock())) return;
     _checking = true;
     try {
       // Record the attempt before fetching: a failed check still counts
@@ -168,15 +185,34 @@ class UpdateCoordinator with WidgetsBindingObserver {
         forcedUpdatePending.value = null;
         return;
       }
-      if (isForcedFor(release, currentVersion)) {
-        forcedUpdatePending.value = release;
+      final effective = isForcedFor(release, currentVersion)
+          ? release.copyWith(forced: true)
+          : release;
+      if (effective.forced) {
+        forcedUpdatePending.value = effective;
       }
-      await store.recordFirstSeen(release.version);
+      await store.recordFirstSeen(effective.version);
+      // System notification, once per version (3.5.19). Only marked
+      // notified when actually posted, so a denied permission can
+      // still surface it after the user grants it.
+      if (store.notifiedVersion != effective.version) {
+        final shown = await ReleaseNotificationService.instance
+            .showAppUpdateNotification(
+              version: effective.version,
+              forced: effective.forced,
+            );
+        if (shown) await store.recordNotified(effective.version);
+      }
+      if (force) {
+        await _showPrompt(store, effective);
+        return;
+      }
+      final release2 = effective;
 
-      final downloadedValid = await _hasVerifiedDownload(store, release);
+      final downloadedValid = await _hasVerifiedDownload(store, release2);
       final isWifi = await _isWifi();
       final action = decideUpdateAction(
-        release: release,
+        release: release2,
         store: store,
         now: _clock(),
         isWifi: isWifi,
@@ -186,11 +222,11 @@ class UpdateCoordinator with WidgetsBindingObserver {
         case UpdateAction.none:
           return;
         case UpdateAction.prompt:
-          await _showPrompt(store, release);
+          await _showPrompt(store, release2);
         case UpdateAction.autoDownload:
-          await _startDownload(release, wifiOnly: true, showDialog: false);
+          await _startDownload(release2, wifiOnly: true, showDialog: false);
         case UpdateAction.offerInstall:
-          await _offerInstall(store, release);
+          await _offerInstall(store, release2);
       }
     } catch (_) {
       // Any failure in the whole chain is silent by design.

@@ -21,6 +21,7 @@ typedef UpdateClock = DateTime Function();
 class UpdateStore {
   static const String _lastCheckKey = 'app_update.last_check_ms';
   static const String _dismissedVersionKey = 'app_update.dismissed_version';
+  static const String _notifiedVersionKey = 'app_update.notified_version';
   static const String _downloadedVersionKey =
       'app_update.downloaded_version';
   static const String _downloadedPathKey = 'app_update.downloaded_path';
@@ -103,6 +104,14 @@ class UpdateStore {
     if (dismissedVersion == version) {
       await _prefs.remove(_dismissedVersionKey);
     }
+  }
+
+  /// Version a system notification was already posted for (dedup:
+  /// one notification per version, ever).
+  String? get notifiedVersion => _prefs.getString(_notifiedVersionKey);
+
+  Future<void> recordNotified(String version) async {
+    await _prefs.setString(_notifiedVersionKey, version);
   }
 
   // -- verified download --------------------------------------------------

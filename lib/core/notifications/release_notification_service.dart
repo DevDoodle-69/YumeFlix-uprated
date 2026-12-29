@@ -42,6 +42,19 @@ class ReleaseNotificationService {
   void Function(ReleaseTapTarget target)? _onTap;
   ReleaseTapTarget? _pendingTap;
 
+  /// App-update notification tap (payload `app_update:<version>`).
+  void Function(String version)? _onUpdateTap;
+  String? _pendingUpdateTap;
+
+  set onUpdateTap(void Function(String version)? handler) {
+    _onUpdateTap = handler;
+    final pending = _pendingUpdateTap;
+    if (handler != null && pending != null) {
+      _pendingUpdateTap = null;
+      handler(pending);
+    }
+  }
+
   set onTap(void Function(ReleaseTapTarget target)? handler) {
     _onTap = handler;
     final pending = _pendingTap;
@@ -109,6 +122,16 @@ class ReleaseNotificationService {
   }
 
   void _handlePayload(String? payload) {
+    if (payload != null && payload.startsWith('app_update:')) {
+      final version = payload.substring('app_update:'.length);
+      final handler = _onUpdateTap;
+      if (handler == null) {
+        _pendingUpdateTap = version;
+      } else {
+        handler(version);
+      }
+      return;
+    }
     final target = ReleaseTapTarget.parse(payload);
     if (target == null) return;
     final handler = _onTap;
@@ -116,6 +139,46 @@ class ReleaseNotificationService {
       _pendingTap = target;
     } else {
       handler(target);
+    }
+  }
+
+  /// System notification for a newly detected app update (3.5.19).
+  /// Requests permission when needed; returns false when it cannot
+  /// show (unsupported / permission denied) so the caller can retry
+  /// on a later check instead of marking the version notified.
+  /// Dedup per version is the caller's job (UpdateStore).
+  Future<bool> showAppUpdateNotification({
+    required String version,
+    required bool forced,
+  }) async {
+    if (!_supported) return false;
+    try {
+      await initialize();
+      if (!await permissionGranted()) {
+        if (!await requestPermission()) return false;
+      }
+      await _plugin.show(
+        351900,
+        forced
+            ? 'YumeFlix $version — update required'
+            : 'YumeFlix $version is available',
+        forced
+            ? 'This update is required. Tap to update now.'
+            : 'A new version is ready. Tap to update.',
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'app_updates',
+            'App updates',
+            channelDescription: 'New YumeFlix version available',
+            importance: Importance.high,
+            priority: Priority.high,
+          ),
+        ),
+        payload: 'app_update:$version',
+      );
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 

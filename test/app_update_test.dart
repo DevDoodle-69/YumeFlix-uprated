@@ -215,15 +215,15 @@ void main() {
   });
 
   group('isUpdateCheckDue', () {
-    test('never checked → due; <1 day → not due; >1 day → due', () {
+    test('never checked → due; <1 hour → not due; >1 hour → due', () {
       final now = DateTime.utc(2026, 11, 9, 12);
       expect(isUpdateCheckDue(null, now), isTrue);
       expect(
-        isUpdateCheckDue(now.subtract(const Duration(hours: 23)), now),
+        isUpdateCheckDue(now.subtract(const Duration(minutes: 30)), now),
         isFalse,
       );
       expect(
-        isUpdateCheckDue(now.subtract(const Duration(hours: 25)), now),
+        isUpdateCheckDue(now.subtract(const Duration(hours: 2)), now),
         isTrue,
       );
     });
@@ -318,7 +318,7 @@ void main() {
       expect(reopened.firstSeen('2.11.0'), first);
     });
 
-    test('recordCheck gates the daily check', () async {
+    test('recordCheck gates the hourly check', () async {
       expect(store.lastCheckMs, isNull);
       await store.recordCheck();
       expect(isUpdateCheckDue(store.lastCheckMs, fakeNow), isFalse);

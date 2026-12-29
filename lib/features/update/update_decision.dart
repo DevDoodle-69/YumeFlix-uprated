@@ -8,8 +8,10 @@
 import 'update_models.dart';
 import 'update_store.dart';
 
-/// How often the app may check GitHub for a new release.
-const Duration kUpdateCheckInterval = Duration(days: 1);
+/// How often the app may check GitHub for a new release. One hour:
+/// a daily debounce meant a release published after that day's check
+/// was invisible for up to 24h (the "no update notification" report).
+const Duration kUpdateCheckInterval = Duration(hours: 1);
 
 /// How long after the user first sees (or dismisses) a version the app
 /// waits before downloading it on its own, in the background.
