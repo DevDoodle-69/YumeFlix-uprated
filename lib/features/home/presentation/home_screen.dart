@@ -1888,14 +1888,14 @@ double snapToPhysicalPixels(double value, double dpr) {
 @visibleForTesting
 double homeHeroHeight(Size size, {required bool isLarge, double dpr = 1}) {
   final raw = isLarge
-      ? (size.height * 0.64).clamp(320.0, 600.0)
+      ? (size.height * 0.74).clamp(360.0, 660.0)
       : size.width > size.height
       // Phone landscape: the hero is the screen, title over art.
       ? (size.height * 0.96).clamp(300.0, 440.0)
       // Phone portrait, capped so on short screens the Trending
       // header + fan peek above the dock at rest instead of the
       // first section starting clipped underneath it.
-      : (size.height * 0.64).clamp(420.0, 680.0).clamp(0.0, size.height - 270);
+      : (size.height * 0.68).clamp(440.0, 700.0).clamp(0.0, size.height - 250);
   return snapToPhysicalPixels(raw, dpr);
 }
 
@@ -2785,7 +2785,7 @@ class _HomeHeroState extends State<_HomeHero>
     // Smart length tiers: long names start smaller so they settle
     // into two balanced lines instead of a tall paragraph block.
     final titleLen = item.title.trim().length;
-    final baseSize = rawBase *
+    final baseSize = rawBase * 0.92 *
         (titleLen > 42
             ? 0.68
             : titleLen > 30

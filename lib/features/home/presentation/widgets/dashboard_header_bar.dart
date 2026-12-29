@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yumeflix/core/extensions/extension_manager.dart';
+import 'package:yumeflix/core/providers/device_info_provider.dart';
 import 'package:yumeflix/core/storage/settings_repository.dart';
 import 'package:yumeflix/core/theme/design_tokens.dart';
 import 'package:yumeflix/core/utils/layout_constants.dart';
@@ -63,6 +64,7 @@ class DashboardHeaderBar extends ConsumerWidget {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
     final activeProvider = ref.watch(activeProviderProvider);
+    final isTv = ref.watch(deviceProfileProvider).asData?.value.isTv ?? false;
     final hasCarousel = onPrevious != null && onNext != null;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
@@ -177,7 +179,9 @@ class DashboardHeaderBar extends ConsumerWidget {
               ),
               const SizedBox(width: 16),
 
-              // Glass search capsule.
+              // Glass search capsule (hidden on TV: sidebar search).
+              if (isTv) const Spacer(),
+              if (!isTv)
               Expanded(
                 child: Align(
                   alignment: Alignment.centerLeft,

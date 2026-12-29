@@ -11,6 +11,7 @@ import 'package:collection/collection.dart';
 import '../downloaded_file_provider.dart';
 
 import 'package:yumeflix/core/domain/entity/multimedia_item.dart';
+import 'package:yumeflix/core/providers/device_info_provider.dart';
 import 'package:yumeflix/core/storage/history_repository.dart';
 import 'package:yumeflix/core/utils/layout_constants.dart';
 import 'package:yumeflix/shared/widgets/custom_widgets.dart';
@@ -243,7 +244,9 @@ class DetailsActionButtons extends HookConsumerWidget {
     // whatever episodes the item already carries.
     final isLivestream = item.contentType == MultimediaContentType.livestream;
     final episodeList = details?.episodes ?? item.episodes;
+    final isTv = ref.watch(deviceProfileProvider).asData?.value.isTv ?? false;
     final showDownload =
+        !isTv &&
         !isLivestream &&
         (isMovie || (episodeList != null && episodeList.length == 1));
 
