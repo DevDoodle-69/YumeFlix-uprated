@@ -369,13 +369,10 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
                       color: Theme.of(context).scaffoldBackgroundColor,
                       child: SafeArea(
                         bottom: false,
-                        // TV overscan-safe margins (3.5.0): sidebar and
-                        // content never sit on the physical edge where
-                        // older TVs crop; tablets keep full bleed.
+                        // Full-screen TV (3.5.20): no overscan inset,
+                        // content runs edge to edge.
                         child: Padding(
-                          padding: profile.isTv
-                              ? const EdgeInsets.fromLTRB(22, 14, 22, 14)
-                              : EdgeInsets.zero,
+                          padding: EdgeInsets.zero,
                           child: Stack(
                           clipBehavior: Clip.none,
                           children: [
@@ -414,8 +411,9 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
                                 ),
                               ),
                             ),
-                            if (widget.navigationShell.currentIndex == 1 ||
-                                widget.navigationShell.currentIndex == 3)
+                            // Settings carries its own footer; showing
+                            // the shell footer there duplicated it.
+                            if (widget.navigationShell.currentIndex == 1)
                               const Positioned(
                                 left: LayoutConstants.sidebarWidthCompact,
                                 right: 0,

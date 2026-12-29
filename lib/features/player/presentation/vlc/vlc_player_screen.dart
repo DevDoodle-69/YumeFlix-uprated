@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart'
     show ProviderListenable;
 import 'package:vlc_player/vlc_player.dart';
@@ -4331,8 +4332,10 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // have done without the PopScope in the way.
     if (navigator.canPop()) {
       navigator.pop();
-    } else {
-      unawaited(SystemNavigator.pop());
+    } else if (mounted) {
+      // Never exit the app from the player: root/deep-linked
+      // playback returns home instead of the launcher.
+      context.go('/home');
     }
   }
 

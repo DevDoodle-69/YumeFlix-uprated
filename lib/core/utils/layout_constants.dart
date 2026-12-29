@@ -35,5 +35,5 @@ class LayoutConstants {
   static const double sidebarWidthCompact = 80;
   static const double contentCardRadius = 24;
   static const double dashboardHeaderHeight = 56;
-  static const double dashboardContentPadding = 24;
+  static const double dashboardContentPadding = 16;
 }

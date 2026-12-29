@@ -68,8 +68,8 @@ class DashboardHeaderBar extends ConsumerWidget {
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(
-        LayoutConstants.dashboardContentPadding,
-        14,
+        8,
+        10,
         LayoutConstants.dashboardContentPadding,
         10,
       ),

@@ -583,7 +583,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               valueListenable: _wordmarkVisible,
               builder: (context, wordmarkVisible, _) => DashboardHeaderBar(
                 searchFocusNode: _searchFocusNode,
-                wordmarkVisible: wordmarkVisible,
+                wordmarkVisible: true, // TV/widescreen: pinned, never vanishes
                 wordmarkColor: widget.wordmarkColor,
                 onShowProviderSelector: () => _showProviderSelector(context),
                 onPrevious: hasHero
