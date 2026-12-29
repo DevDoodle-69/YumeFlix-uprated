@@ -1,7 +1,7 @@
 name: Build & Release
 
 on:
-  # Release trigger: v3.5.16 New Year Jan1 notification, 5 rotating messages.
+  # Release trigger: v3.5.17 Santa hat exact spec size/offset.
   # Push trigger limited to this file: lets a Contents-only token start an
   # Android release build by pushing a workflow change, without every code
   # push auto-releasing. workflow_dispatch remains the normal route.

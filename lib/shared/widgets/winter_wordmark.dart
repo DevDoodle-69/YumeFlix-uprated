@@ -20,20 +20,20 @@ class WinterWordmark extends StatelessWidget {
     if (!winterThemeActive(WinterThemeMode.auto, DateTime.now())) {
       return child;
     }
-    // Small hat tilted on the Y's top-left corner only (reference
-    // match): brim touches the left arm, pompom hangs clear to the
-    // left, the letter stays fully readable.
-    final hatWidth = fontSize * 0.68;
+    // Exact spec: hat width 1.44x cap-height (~28.8dp at 28pt),
+    // height ~24.5dp, offset x -10dp / y -16.5dp, rotation 0,
+    // pompom left, brim diagonal overlapping ~31% of the Y.
+    final hatWidth = fontSize * 1.03;
     return Stack(
       clipBehavior: Clip.none,
       children: [
         child,
         Positioned(
-          left: -fontSize * 0.40,
-          top: -fontSize * 0.42,
+          left: -fontSize * 0.357,
+          top: -fontSize * 0.589,
           child: IgnorePointer(
             child: Transform.rotate(
-              angle: -0.16,
+              angle: 0,
               child: Image.asset(
                 'assets/images/santa_hat.png',
                 width: hatWidth,
