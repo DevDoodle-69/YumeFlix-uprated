@@ -308,7 +308,7 @@ bool homeHasVisibleContent({
     for (final word in words) {
       if (measure(word, fontSize) > maxWidth) return false;
     }
-    return greedyLines(fontSize).length <= 3;
+    return greedyLines(fontSize).length <= 2;
   }
 
   var fontSize = baseFontSize;
@@ -322,10 +322,11 @@ bool homeHasVisibleContent({
   }
 
   var lines = greedyLines(fontSize);
-  if (lines.length > 3) {
-    // At the shrink floor with a very long title: fold the overflow
-    // into line three; the single-line Text ellipsizes it there.
-    lines = [lines[0], lines[1], lines.skip(2).join(' ')];
+  if (lines.length > 2) {
+    // At the shrink floor with a very long title: fold overflow
+    // into line two; the single-line Text ellipsizes it there.
+    // Two lines max keeps long names cinematic, never a paragraph.
+    lines = [lines[0], lines.skip(1).join(' ')];
   }
   return (fontSize: fontSize, lines: lines);
 }
@@ -2778,9 +2779,20 @@ class _HomeHeroState extends State<_HomeHero>
 
   Widget _titleBlock(BuildContext context, MultimediaItem item, Size size) {
     final l10n = AppLocalizations.of(context)!;
-    final baseSize = widget.isLarge
+    final rawBase = widget.isLarge
         ? YumeDesign.heroTitleSizeLarge
         : (size.width < 380 ? 36.0 : YumeDesign.heroTitleSize);
+    // Smart length tiers: long names start smaller so they settle
+    // into two balanced lines instead of a tall paragraph block.
+    final titleLen = item.title.trim().length;
+    final baseSize = rawBase *
+        (titleLen > 42
+            ? 0.68
+            : titleLen > 30
+                ? 0.78
+                : titleLen > 22
+                    ? 0.88
+                    : 1.0);
     final maxWidth = size.width * (widget.isLarge ? 0.62 : 0.88);
     // Measure with the same style the Text renders with (family from
     // the theme, so the painter and the paragraph agree), then lay
@@ -2800,7 +2812,7 @@ class _HomeHeroState extends State<_HomeHero>
       title: item.title.toUpperCase(),
       maxWidth: maxWidth,
       baseFontSize: baseSize,
-      minFontSize: widget.isLarge ? 28 : 20,
+      minFontSize: widget.isLarge ? 22 : 16,
       style: style,
       textScaler: MediaQuery.textScalerOf(context),
     );
