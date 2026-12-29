@@ -33,9 +33,15 @@ class StartupRow {
     required this.label,
     required this.reachability,
     this.playState = SourcePlayState.untried,
+    this.id,
   });
 
   final String label;
+
+  /// Stable identity (stream URL + label) so a row keeps its element
+  /// when statuses land or the list re-renders — never its index
+  /// alone (3.4.9).
+  final String? id;
   final SourceReachability reachability;
   final SourcePlayState playState;
 
@@ -130,6 +136,9 @@ class PlayerStartupView extends StatefulWidget {
   /// Identifies row [index], for tests and for anything that has to find a row
   /// on screen.
   static Key rowKey(int index) => ValueKey<String>('player-startup-row-$index');
+
+  static Key rowKeyFor(StartupRow row, int index) =>
+      ValueKey<String>('player-startup-row-${row.id ?? index}');
 
   @override
   State<PlayerStartupView> createState() => _PlayerStartupViewState();
@@ -380,7 +389,10 @@ class _PlayerStartupViewState extends State<PlayerStartupView> {
                   isPrimary: false,
                   onPressed: widget.onSwitchSource,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -582,7 +594,7 @@ class _SourceListState extends State<_SourceList> {
               itemExtent: _rowExtent,
               itemCount: widget.rows.length,
               itemBuilder: (context, index) => _SourceRow(
-                key: PlayerStartupView.rowKey(index),
+                key: PlayerStartupView.rowKeyFor(widget.rows[index], index),
                 row: widget.rows[index],
                 compact: constraints.maxWidth < _compactBelow,
                 isCurrent: index == widget.currentIndex,

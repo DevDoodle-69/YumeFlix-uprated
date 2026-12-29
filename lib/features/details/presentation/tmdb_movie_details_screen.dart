@@ -17,6 +17,7 @@ import 'package:yumeflix/l10n/generated/app_localizations.dart';
 
 import '../../../../core/utils/layout_constants.dart';
 import 'widgets/details_collapsed_bar_fade.dart';
+import 'widgets/info_back_button.dart';
 import 'widgets/tmdb_details_desktop_hero.dart';
 import 'widgets/provider_search_section.dart';
 import 'widgets/nuvio_sources_card.dart';
@@ -86,8 +87,8 @@ class _TmdbMovieDetailsScreenState
       if (navigator.canPop()) {
         navigator.pop();
       } else {
-      // Never exit the app from details (3.1.1: back after player landed
-      // on launcher). Root/deep-linked details goes home instead.
+        // Never exit the app from details (3.1.1: back after player landed
+        // on launcher). Root/deep-linked details goes home instead.
         context.go('/home');
       }
     });
@@ -204,7 +205,10 @@ class _TmdbMovieDetailsScreenState
                 appBar: AppBar(
                   backgroundColor: Colors.transparent,
                   elevation: 0,
-                  leading: IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: _popOnce),
+                  leading: IconButton(
+                    icon: const Icon(Icons.arrow_back_rounded),
+                    onPressed: _popOnce,
+                  ),
                 ),
                 body: Padding(
                   padding: const EdgeInsets.all(20.0),
@@ -251,7 +255,10 @@ class _TmdbMovieDetailsScreenState
               appBar: AppBar(
                 backgroundColor: Colors.transparent,
                 elevation: 0,
-                leading: IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: _popOnce),
+                leading: IconButton(
+                  icon: const Icon(Icons.arrow_back_rounded),
+                  onPressed: _popOnce,
+                ),
               ),
               body: Center(
                 child: Column(
@@ -298,84 +305,82 @@ class _TmdbMovieDetailsScreenState
     final productionCompanies = data.productionCompanies;
 
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     final scaffoldColor = theme.scaffoldBackgroundColor;
     final textColor = theme.colorScheme.onSurface;
     final textSecondary = theme.colorScheme.onSurface.withValues(alpha: 0.7);
 
-    return Scaffold(
-      backgroundColor: scaffoldColor,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: _popOnce,
-          style: IconButton.styleFrom(
-            backgroundColor: isDark ? Colors.black45 : Colors.white54,
-            foregroundColor: textColor,
+    return Stack(
+      children: [
+        Scaffold(
+          backgroundColor: scaffoldColor,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            automaticallyImplyLeading: false,
+            leadingWidth: 0,
+          ),
+          extendBodyBehindAppBar: true,
+          body: TmdbDetailsDesktopHero(
+            data: data,
+            isMovie: isMovie,
+            source: widget.source,
+            nuvioCard: NuvioSourcesCard(
+              isMovie: isMovie,
+              compact: true,
+              onOpen: () => _openPluginSources(data, isMovie),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // The hero used to end on the overview, and 60 was the room that
+                // needed. It ends on the Nuvio card's action now, so this is the
+                // same gap that separates every other group on the page.
+                const SizedBox(height: kDetailsGroupGap),
+                if (!isMovie) ...[
+                  MovieSeasonsList(
+                    movieId: widget.movieId,
+                    seasons: seasons,
+                    textColor: textColor,
+                    source: widget.source,
+                    title: data.title,
+                    posterUrl: data.posterUrl,
+                    bannerUrl: data.bannerUrl,
+                    overview: data.overview,
+                    releaseDateFull: data.releaseDateFull,
+                    imdbId: data.imdbId,
+                  ),
+                ],
+                if (isHeavyLoading || cast.isNotEmpty) ...[
+                  MovieCastList(
+                    cast: cast,
+                    isLoading: isHeavyLoading,
+                    textColor: textColor,
+                    textSecondary: textSecondary,
+                  ),
+                ],
+                if (isHeavyLoading || trailers.isNotEmpty) ...[
+                  MovieTrailersCarousel(
+                    trailers: trailers,
+                    isLoading: isHeavyLoading,
+                    textColor: textColor,
+                  ),
+                ],
+                if (isHeavyLoading || productionCompanies.isNotEmpty) ...[
+                  MovieProductionCompanies(
+                    productionCompanies: productionCompanies,
+                    isLoading: isHeavyLoading,
+                    textColor: textColor,
+                    textSecondary: textSecondary,
+                  ),
+                ],
+                TmdbDetailsStatsSection(data: data, isMovie: isMovie),
+                const SizedBox(height: 100),
+              ],
+            ),
           ),
         ),
-      ),
-      extendBodyBehindAppBar: true,
-      body: TmdbDetailsDesktopHero(
-        data: data,
-        isMovie: isMovie,
-        source: widget.source,
-        nuvioCard: NuvioSourcesCard(
-          isMovie: isMovie,
-          compact: true,
-          onOpen: () => _openPluginSources(data, isMovie),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // The hero used to end on the overview, and 60 was the room that
-            // needed. It ends on the Nuvio card's action now, so this is the
-            // same gap that separates every other group on the page.
-            const SizedBox(height: kDetailsGroupGap),
-            if (!isMovie) ...[
-              MovieSeasonsList(
-                movieId: widget.movieId,
-                seasons: seasons,
-                textColor: textColor,
-                source: widget.source,
-                title: data.title,
-                posterUrl: data.posterUrl,
-                bannerUrl: data.bannerUrl,
-                overview: data.overview,
-                releaseDateFull: data.releaseDateFull,
-                imdbId: data.imdbId,
-              ),
-            ],
-            if (isHeavyLoading || cast.isNotEmpty) ...[
-              MovieCastList(
-                cast: cast,
-                isLoading: isHeavyLoading,
-                textColor: textColor,
-                textSecondary: textSecondary,
-              ),
-            ],
-            if (isHeavyLoading || trailers.isNotEmpty) ...[
-              MovieTrailersCarousel(
-                trailers: trailers,
-                isLoading: isHeavyLoading,
-                textColor: textColor,
-              ),
-            ],
-            if (isHeavyLoading || productionCompanies.isNotEmpty) ...[
-              MovieProductionCompanies(
-                productionCompanies: productionCompanies,
-                isLoading: isHeavyLoading,
-                textColor: textColor,
-                textSecondary: textSecondary,
-              ),
-            ],
-            TmdbDetailsStatsSection(data: data, isMovie: isMovie),
-            const SizedBox(height: 100),
-          ],
-        ),
-      ),
+        InfoBackButton(onPressed: _popOnce),
+      ],
     );
   }
 
@@ -435,19 +440,8 @@ class _TmdbMovieDetailsScreenState
               pinned: true,
               backgroundColor: Theme.of(context)
                   .scaffoldBackgroundColor, // Theme aware
-              // The shared glass back button, same size/position as the
-              // details screen (the old 36 dp avatar sat off-centre in
-              // the 56 dp leading slot).
-              leading: Padding(
-                padding: const EdgeInsets.fromLTRB(10, 5, 0, 5),
-                child: GlassIconButton(
-                  size: 46,
-                  onArtwork: true,
-                  icon: Icons.arrow_back_rounded,
-                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                  onTap: _popOnce,
-                ),
-              ),
+              automaticallyImplyLeading: false,
+              leadingWidth: 0,
               title: ValueListenableBuilder<double>(
                 valueListenable: _titleOpacity,
                 builder: (context, opacity, child) {
@@ -992,6 +986,7 @@ class _TmdbMovieDetailsScreenState
             ),
           ),
         ),
+        InfoBackButton(onPressed: _popOnce),
       ],
     );
   }

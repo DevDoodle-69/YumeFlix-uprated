@@ -52,7 +52,14 @@ enum SourcePlayState {
 /// line under every Sources row.
 String? sourceProvider(StreamResult stream) {
   final provider = stream.providerName.trim();
-  if (provider.isEmpty || provider == 'Unknown') return null;
+  // 3.4.9: plugins emit UNKNOWN / unknown / null too — never a badge.
+  final lower = provider.toLowerCase();
+  if (provider.isEmpty ||
+      lower == 'unknown' ||
+      lower == 'null' ||
+      lower == 'undefined') {
+    return null;
+  }
   return provider;
 }
 

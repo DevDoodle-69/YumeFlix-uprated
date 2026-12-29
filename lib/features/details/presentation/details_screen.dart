@@ -26,6 +26,7 @@ import '../../player/domain/stream_resolver.dart' show friendlyStreamDetail;
 import 'details_controller.dart';
 import 'playback_launcher.dart';
 import "widgets/details_collapsed_bar_fade.dart";
+import "widgets/info_back_button.dart";
 import "widgets/details_layout_widgets.dart";
 import "widgets/details_desktop_hero.dart";
 import "widgets/premium_details_widgets.dart";
@@ -97,8 +98,8 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
       if (navigator.canPop()) {
         navigator.pop();
       } else {
-      // Never exit the app from details (3.1.1: back after player landed
-      // on launcher). Root/deep-linked details goes home instead.
+        // Never exit the app from details (3.1.1: back after player landed
+        // on launcher). Root/deep-linked details goes home instead.
         context.go('/home');
       }
     });
@@ -384,29 +385,8 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                       ],
                     ),
                   ),
-                  // Mobile: back/bookmark excluded from D-pad traversal.
-                  // Users navigate back via hardware Back key on TV remotes.
-                  leading: Focus(
-                    descendantsAreTraversable: false,
-                    child: Padding(
-                      // 12 dp left, matching the bookmark's 12 dp right
-                      // gap; 7+42+7 fills the 56 dp bar exactly.
-                      padding: const EdgeInsets.fromLTRB(10, 5, 0, 5),
-                      // Plain 48dp IconButton, same handler as system
-                      // Back: glass button tap was dead on device (3.4.8).
-                      child: IconButton(
-                        icon: const Icon(Icons.arrow_back_rounded),
-                        tooltip: MaterialLocalizations.of(context)
-                            .backButtonTooltip,
-                        onPressed: _popOnce,
-                        style: IconButton.styleFrom(
-                          minimumSize: const Size(48, 48),
-                          backgroundColor: Colors.black.withValues(alpha: 0.32),
-                          foregroundColor: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
+                  automaticallyImplyLeading: false,
+                  leadingWidth: 0,
                   actions: [
                     if (!isTv)
                       Focus(
@@ -458,6 +438,7 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
                 ),
               ),
             ),
+            InfoBackButton(onPressed: _popOnce),
           ],
         ),
       ),
@@ -640,87 +621,77 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
     final textColor = Theme.of(context).colorScheme.onSurface;
     final isTv = ref.watch(deviceProfileProvider).asData?.value.isTv ?? false;
 
-    return Scaffold(
-      bottomNavigationBar: selectedEpisodeCount == 0
-          ? null
-          : _buildEpisodeSelectionBar(context, selectedEpisodeCount),
-      extendBodyBehindAppBar: true,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        // Back button — D-pad reachable (Up from Play). An IconButton
-        // (not GlassIconButton) so the theme's AppFocus ring applies;
-        // the fill/border are the glass tokens.
-        leading: Padding(
-          // 12 dp left to match the bookmark's right gap.
-          padding: const EdgeInsets.fromLTRB(12, 8, 0, 8),
-          child: IconButton(
-            icon: const Icon(Icons.arrow_back_rounded),
-            onPressed: _popOnce,
-            style: IconButton.styleFrom(
-              backgroundColor: isDark
-                  ? YumeDesign.fakeGlassFill
-                  : Colors.white54,
-              foregroundColor: textColor,
-              side: BorderSide(
-                color: isDark ? YumeDesign.glassBorder : Colors.white24,
-              ),
+    return Stack(
+      children: [
+        Scaffold(
+          bottomNavigationBar: selectedEpisodeCount == 0
+              ? null
+              : _buildEpisodeSelectionBar(context, selectedEpisodeCount),
+          extendBodyBehindAppBar: true,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            // Back button — D-pad reachable (Up from Play). An IconButton
+            // (not GlassIconButton) so the theme's AppFocus ring applies;
+            // the fill/border are the glass tokens.
+            automaticallyImplyLeading: false,
+            leadingWidth: 0,
+            actions: [
+              // Bookmarks are a phone-only feature; TV keeps the hero focused on playback.
+              if (!isTv)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: IconButton(
+                    icon: Icon(
+                      isBookmarked
+                          ? Icons.bookmark_rounded
+                          : Icons.bookmark_border_rounded,
+                      color: isBookmarked
+                          ? (isDark
+                                ? YumeDesign.accentLight
+                                : Theme.of(context).colorScheme.primary)
+                          : textColor,
+                    ),
+                    onPressed: () {
+                      if (isBookmarked) {
+                        libraryNotifier.removeItem(item.url);
+                      } else {
+                        libraryNotifier.addItem(item);
+                      }
+                    },
+                    style: IconButton.styleFrom(
+                      backgroundColor: isDark
+                          ? YumeDesign.fakeGlassFill
+                          : Colors.white54,
+                      foregroundColor: textColor,
+                      side: BorderSide(
+                        color: isDark ? YumeDesign.glassBorder : Colors.white24,
+                      ),
+                    ),
+                  ),
+                ),
+              if (!isTv) const SizedBox(width: 12),
+            ],
+          ),
+          body: DetailsDesktopHero(
+            displayItem: item,
+            baseItem: widget.item,
+            details: details,
+            detailsState: detailsState,
+            isMovie: isMovie,
+            itemUrl: widget.item.url,
+            child: _buildDesktopContentBelow(
+              context,
+              item,
+              details,
+              detailsState,
+              isMovie,
+              l10n,
             ),
           ),
         ),
-        actions: [
-          // Bookmarks are a phone-only feature; TV keeps the hero focused on playback.
-          if (!isTv)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: IconButton(
-                icon: Icon(
-                  isBookmarked
-                      ? Icons.bookmark_rounded
-                      : Icons.bookmark_border_rounded,
-                  color: isBookmarked
-                      ? (isDark
-                            ? YumeDesign.accentLight
-                            : Theme.of(context).colorScheme.primary)
-                      : textColor,
-                ),
-                onPressed: () {
-                  if (isBookmarked) {
-                    libraryNotifier.removeItem(item.url);
-                  } else {
-                    libraryNotifier.addItem(item);
-                  }
-                },
-                style: IconButton.styleFrom(
-                  backgroundColor: isDark
-                      ? YumeDesign.fakeGlassFill
-                      : Colors.white54,
-                  foregroundColor: textColor,
-                  side: BorderSide(
-                    color: isDark ? YumeDesign.glassBorder : Colors.white24,
-                  ),
-                ),
-              ),
-            ),
-          if (!isTv) const SizedBox(width: 12),
-        ],
-      ),
-      body: DetailsDesktopHero(
-        displayItem: item,
-        baseItem: widget.item,
-        details: details,
-        detailsState: detailsState,
-        isMovie: isMovie,
-        itemUrl: widget.item.url,
-        child: _buildDesktopContentBelow(
-          context,
-          item,
-          details,
-          detailsState,
-          isMovie,
-          l10n,
-        ),
-      ),
+        InfoBackButton(onPressed: _popOnce),
+      ],
     );
   }
 

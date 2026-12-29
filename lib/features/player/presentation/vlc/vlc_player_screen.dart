@@ -248,6 +248,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// [_pickFromStartup]. Held as a Timer so teardown can cancel it - a bare
   /// delayed future outlives the State.
   Timer? _pickCooldown;
+  int? _lastStartupPick;
   String _error = '';
 
   /// Shown under the spinner while opening, when there is something worth
@@ -1043,6 +1044,8 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // and an episode advance resolves different media, and either one showing
     // the previous attempt list is worse than showing nothing.
     _forgetSources();
+    _manualServerPick = false;
+    _lastStartupPick = null;
     _publishPanelData();
     _setFailReason(null);
     _awaitingFirstOpen = true;
@@ -1124,7 +1127,13 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
           generation != _resolveGeneration) {
         return;
       }
-      _resolved = resolved;
+      // Immutable snapshot (3.4.9): rows/statuses must never mutate
+      // under the Select Server list.
+      _resolved = ResolvedPlayback(
+        streams: List<StreamResult>.unmodifiable(resolved.streams),
+        index: resolved.index,
+        qualityFilteredFallback: resolved.qualityFilteredFallback,
+      );
       _publishPanelData();
       // The race is over. A pick from here on is held for the first open -
       // see [_pickSource].
@@ -1187,10 +1196,16 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       // choice, and it outranks the resolver's.
       final picked = _pickedBeforeOpen;
       _pickedBeforeOpen = null;
-      if (picked == null && resolved.streams.length > 1) {
-        // CRITICAL (3.4.8): never blind auto-open Source 1 — it crashed
-        // the app to launcher on device. Stay on Select Server list;
-        // viewer taps a server manually. Single source opens directly.
+      // CRITICAL (3.4.9): manual Select Server ALWAYS when plugin
+      // sources were found — even exactly one. Never auto-open
+      // Source 1 (3.4.8 device crash; 3.4.9 Undroid: CineJoy /
+      // All-in-one went straight to Getting-links error with no
+      // list). Exempt only a list the viewer already hand-picked
+      // in a sheet (_preloaded) and direct local/torrent links
+      // (no plugin was asked).
+      final manualList =
+          _preloaded == null && (asking != null || forceProviderSearch);
+      if (picked == null && manualList && resolved.streams.isNotEmpty) {
         _manualServerPick = true;
         _candidates = List<StreamResult>.unmodifiable(resolved.streams);
         if (mounted) {
@@ -1216,6 +1231,20 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       }
       if (e is StreamResolutionException) {
         _failedProviderPackage = e.providerPackage;
+      }
+      // Crash isolation (3.4.9): sources already found stay pickable
+      // even if the resolve tail (probe/settings) threw — the list
+      // is the recovery, not an error screen.
+      if (_candidates.isNotEmpty && _preloaded == null) {
+        _manualServerPick = true;
+        _resolved = ResolvedPlayback(streams: _candidates, index: 0);
+        _awaitingFirstOpen = true;
+        if (mounted) {
+          setState(() => _stage = _Stage.resolving);
+          _setStatus('Select Server · ${_candidates.length} found — tap one');
+        }
+        _publishPanelData();
+        return;
       }
       final l10n = _l10n;
       _fail(switch ((e, l10n)) {
@@ -1254,10 +1283,19 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// attempt list needs the names.
   void _onCandidates(int generation, List<StreamResult> streams) {
     if (_disposed || !mounted || generation != _resolveGeneration) return;
+    // Progress + pick-early (3.4.9): the moment sources exist the
+    // Select Server list is up with its found count, tappable while
+    // probes/resolve finish behind it.
+    if (streams.isNotEmpty && _preloaded == null) {
+      _manualServerPick = true;
+    }
     setState(() {
       _candidates = List<StreamResult>.unmodifiable(streams);
       _publishPanelData();
     });
+    if (streams.isNotEmpty && _manualServerPick) {
+      _setStatus('Select Server · ${streams.length} found — tap one');
+    }
   }
 
   /// One probe answered.
@@ -3411,14 +3449,16 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// no session behind the pick to put back if it will not open, and it walks
   /// the failover ladder from there like any other source.
   void _pickFromStartup(int index) {
-    if (_disposed ||
-        !mounted ||
-        _leaveGuard.isLeaving ||
-        (_pickCooldown?.isActive ?? false)) {
+    if (_disposed || !mounted || _leaveGuard.isLeaving) return;
+    // A remote repeats OK while it is held: same row inside the
+    // cooldown is a repeat. A DIFFERENT row is an override
+    // (3.4.9) — it cancels the previous attempt (generation bump
+    // in _openAttempt) and opens the newly tapped server.
+    if ((_pickCooldown?.isActive ?? false) && _lastStartupPick == index) {
       return;
     }
-    // A remote repeats OK while it is held. Without this one long press on a
-    // row whose source fails fast reopens it again and again.
+    _lastStartupPick = index;
+    _pickCooldown?.cancel();
     _pickCooldown = Timer(const Duration(milliseconds: 700), () {});
     _pickSource(index, onTrial: false);
   }
@@ -5094,6 +5134,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       rows: <StartupRow>[
         for (var i = 0; i < sources.length; i++)
           StartupRow(
+            id: '${sources[i].url}|${sources[i].source}',
             label: sourceRowLabel(sources[i]),
             reachability: sourceReachabilityOf(
               sources[i],
@@ -5118,9 +5159,11 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       onSwitchSource: failed
           ? () => _switchSourceOrProvider(hasSourceList: sources.length > 1)
           : null,
+      // Zero found (3.4.9): still a Switch Source / Provider action,
+      // never a dead end.
       switchSourceLabel: sources.length > 1
           ? 'Switch Source'
-          : 'Pick Another Provider',
+          : 'Switch Source / Provider',
       // Desktop only, like the gesture over the video it mirrors: a phone or
       // a television has no window to full-screen.
       onDoubleClick: _fullscreenAvailable ? _toggleFullscreen : null,

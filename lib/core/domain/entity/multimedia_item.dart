@@ -618,8 +618,18 @@ class StreamResult {
     this.licenseUrl,
   });
 
-  String get displaySource =>
-      providerName.trim().isEmpty ? source : '$providerName · $source';
+  String get displaySource {
+    final provider = providerName.trim();
+    final lower = provider.toLowerCase();
+    // UNKNOWN is a placeholder, not a provider badge (3.4.9).
+    if (provider.isEmpty ||
+        lower == 'unknown' ||
+        lower == 'null' ||
+        lower == 'undefined') {
+      return source;
+    }
+    return '$provider · $source';
+  }
 
   StreamResult copyWith({
     String? url,

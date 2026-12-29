@@ -1,3 +1,15 @@
+# YumeFlix 3.4.9 — Info back arrow overlay + always-manual Select Server
+
+- Info back arrow: moved out of the SliverAppBar leading slot (taps never
+  delivered on device, system Back worked) to a topmost 48 dp overlay
+  button on both details screens.
+- Play: manual Select Server list always when plugin sources are found
+  (even one) — never auto-open Source 1; list + found count appear as
+  soon as candidates land and are pickable early; a different row tap
+  overrides/cancels the previous attempt; a failed row is marked and
+  returns to the list; zero sources shows Switch Source / Provider.
+- UNKNOWN provider placeholder is never shown as a badge.
+
 # YumeFlix 2.13.0 — Guest auto-open that never stalls + everyone waits together + Enter button + chat is text-only
 
 ### Guest auto-open stall (the 2.12.0 two-phone failure — "Opening the host's title…" forever)

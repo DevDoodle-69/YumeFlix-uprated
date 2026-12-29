@@ -1,7 +1,7 @@
 name: Build & Release
 
 on:
-  # Release trigger: v3.4.8 manual select server.
+  # Release trigger: v3.4.9 info back overlay + always manual Select Server.
   # Push trigger limited to this file: lets a Contents-only token start an
   # Android release build by pushing a workflow change, without every code
   # push auto-releasing. workflow_dispatch remains the normal route.
