@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../../../core/config/app_flavor.dart';
 import '../../../../core/domain/entity/multimedia_item.dart';
 import '../../../../core/extensions/default_extension_selector.dart';
 import '../../../../core/extensions/extension_manager.dart';
@@ -111,9 +112,11 @@ class HomeData extends _$HomeData {
       final items = await activeProvider.getHome().timeout(loadTimeout);
       if (!_isCurrent(token)) return;
       if (shouldAutoFallbackHome(
-        selectionIsAutomatic: ref
-            .read(activeProviderProvider.notifier)
-            .selectionIsAutomatic,
+        // TV: a picked provider answering empty must not leave a
+        // blank home — fall back to a working provider.
+        selectionIsAutomatic:
+            kTvOnly ||
+            ref.read(activeProviderProvider.notifier).selectionIsAutomatic,
         contentIsEmpty: homeContentIsEmpty(items),
       )) {
         final switched = await _tryFallbackProviders(
@@ -136,7 +139,8 @@ class HomeData extends _$HomeData {
       // empty one, so first-run home recovers onto a working
       // provider instead of sticking on an error. Manual picks keep
       // their honest error + Retry (Retry re-runs this fetch).
-      if (ref.read(activeProviderProvider.notifier).selectionIsAutomatic) {
+      if (kTvOnly ||
+          ref.read(activeProviderProvider.notifier).selectionIsAutomatic) {
         final switched = await _tryFallbackProviders(
           token,
           from: activeProvider,

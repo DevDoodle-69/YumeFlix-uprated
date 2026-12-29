@@ -232,7 +232,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             Align(
               alignment: kTvOnly ? Alignment.topLeft : Alignment.center,
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: kTvOnly ? 1104 : 800),
+                constraints: BoxConstraints(maxWidth: kTvOnly ? double.infinity : 800),
                 child: FocusTraversalGroup(
                   policy: ReadingOrderTraversalPolicy(),
                   child: ListView(
@@ -252,9 +252,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     // injected inset.)
                     padding: EdgeInsets.fromLTRB(
                       0,
-                      kTvOnly
-                          ? LayoutConstants.tvOverscanVertical
-                          : LayoutConstants.spacingSm,
+                      kTvOnly ? 72 : LayoutConstants.spacingSm,
                       kTvOnly ? LayoutConstants.tvOverscanHorizontal : 0,
                       kTvOnly
                           ? LayoutConstants.tvOverscanVertical
@@ -269,8 +267,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           const SizedBox(height: YumeDesign.sectionGap),
                         StaggeredEntrance(index: i, child: groups[i]),
                       ],
-                      const SizedBox(height: YumeDesign.sectionGap),
-                      const _NovaFlixFooter(),
+                      if (!kTvOnly) ...[
+                        const SizedBox(height: YumeDesign.sectionGap),
+                        const _NovaFlixFooter(),
+                      ],
                     ],
                   ),
                 ),

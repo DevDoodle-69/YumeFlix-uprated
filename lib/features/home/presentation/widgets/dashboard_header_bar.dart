@@ -121,9 +121,11 @@ class DashboardHeaderBar extends ConsumerWidget {
               );
           return Row(
             children: [
+              if (isTv) const Spacer(),
               // Branding, poster position: big, left, safe margin. Bare
               // text, no background/container; subtle shadow only.
-              Transform.translate(
+              if (!isTv)
+                Transform.translate(
                 // A little left on TV, still inside overscan and
                 // clear of the rail (content starts at 128).
                 offset: Offset(isTv ? -16 : 0, 0),
@@ -202,7 +204,6 @@ class DashboardHeaderBar extends ConsumerWidget {
               const SizedBox(width: 16),
 
               // Glass search capsule (hidden on TV: sidebar search).
-              if (isTv) const Spacer(),
               if (!isTv)
                 Expanded(
                   child: Align(

@@ -46,5 +46,5 @@ class LayoutConstants {
   /// Left foreground inset inside the shell content area: the 64 dp
   /// rail itself starts at the 48 dp overscan line, so readable
   /// content begins after rail + a 16 dp breathing gap.
-  static const double tvContentLeftInset = 128;
+  static const double tvContentLeftInset = 112;
 }

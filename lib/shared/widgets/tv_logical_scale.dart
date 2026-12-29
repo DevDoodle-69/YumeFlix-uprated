@@ -105,7 +105,7 @@ class TvLogicalScale extends StatelessWidget {
     // TV-only build: always lay out at 1280 logical, even when the
     // panel reports 1920 dp (density 1) — otherwise every card/title
     // is oversized and the right edge clips (real-TV evidence).
-    if (scale >= 1 && !kTvOnly) return child;
+    if (scale >= 1) return child;
 
     final logical = size / scale;
     return MediaQuery(

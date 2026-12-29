@@ -202,8 +202,8 @@ class _AppSidebarState extends ConsumerState<AppSidebar> {
               }
               // TV: fixed compact rail, no magnification animation.
               // Focus ring + label fade are the only motion.
-              itemSizes[i] = kTvOnly ? 44.0 : calculateContainerSize(distance);
-              iconSizes[i] = kTvOnly ? 22.0 : calculateIconSize(distance);
+              itemSizes[i] = calculateContainerSize(distance);
+              iconSizes[i] = calculateIconSize(distance);
             }
 
             // 2. Calculate dynamic positioning (tops) and total dock height to avoid overlaps

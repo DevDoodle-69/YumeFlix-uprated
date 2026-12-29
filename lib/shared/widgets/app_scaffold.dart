@@ -439,30 +439,6 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
                               ),
                             ),
                           ),
-                          // Soft scrim behind the rail so hero text
-                          // and row headers never collide with it;
-                          // artwork still bleeds underneath to x=0.
-                          if (profile.isTv)
-                            const Positioned(
-                              left: 0,
-                              top: 0,
-                              bottom: 0,
-                              width: 208,
-                              child: IgnorePointer(
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      begin: Alignment.centerLeft,
-                                      end: Alignment.centerRight,
-                                      colors: [
-                                        Color(0x8C000000),
-                                        Color(0x00000000),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
                           // Sidebar in its own traversal group, positioned second (top layer)
                           Positioned(
                             left: profile.isTv
@@ -484,6 +460,36 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
                               ),
                             ),
                           ),
+                          // Pinned wordmark on every TV branch
+                          // (Home/Search/Settings), top-left inside
+                          // overscan, never scrolls away.
+                          if (profile.isTv)
+                            const Positioned(
+                              left: LayoutConstants.tvOverscanHorizontal,
+                              top: LayoutConstants.tvOverscanVertical,
+                              child: IgnorePointer(
+                                child: Text(
+                                  'YumeFlix',
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: TextStyle(
+                                    fontSize: 32,
+                                    fontFamily: 'Sora',
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.2,
+                                    color: Colors.white,
+                                    height: 1.1,
+                                    shadows: [
+                                      Shadow(
+                                        color: Colors.black54,
+                                        blurRadius: 8,
+                                        offset: Offset(0, 1),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
                           // No footer overlay on Home/Search (or any
                           // shell branch). The single plain footer
                           // lives at the end of Settings only.

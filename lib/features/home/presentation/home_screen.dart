@@ -463,6 +463,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     }
     if (state is HomeSuccess) _precacheFirstHero(heroItems);
     final revealed =
+        kTvOnly ||
         _gateBypassed ||
         HomeStartupGate.canReveal(
           state: state,
@@ -553,6 +554,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   Widget build(BuildContext context) {
     super.build(context);
     final homeDataAsync = ref.watch(homeDataProvider);
+    ref.listen(activeProviderProvider, (previous, next) {
+      if (previous?.packageName == next?.packageName) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scrollController.hasClients) {
+          _scrollController.jumpTo(0);
+        }
+      });
+    });
     final history = ref.watch(watchHistoryProvider);
     final syncedProgressAsync = ref.watch(syncedProgressProvider);
     final generalSettings = ref.watch(generalSettingsProvider);
@@ -607,7 +616,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           syncedProgressAsync,
           isWidescreen: true,
           isTv: isTv,
-          animateArtwork: !kTvOnly && glassQuality == GlassQuality.real,
+          animateArtwork: true,
         ),
       );
       scaffold = Scaffold(
@@ -670,7 +679,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 syncedProgressAsync,
                 isWidescreen: false,
                 isTv: false,
-                animateArtwork: !kTvOnly && glassQuality == GlassQuality.real,
+                animateArtwork: true,
               ),
             ),
             // Edge-to-edge (3.4.8): NO full-width top overlay at all.
@@ -1146,7 +1155,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           child: CustomScrollView(
             // Preserve scroll across hero rotation / overlay rebuilds
             // (3.5.1: position reset while hero auto-advanced).
-            key: const PageStorageKey<String>('home-scroll'),
+            key: kTvOnly ? null : const PageStorageKey<String>('home-scroll'),
             controller: _scrollController,
             // Pre-build rails below the fold so a fast scroll (or held
             // D-pad) never builds + decodes posters in the visible frame.
@@ -1632,6 +1641,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     BuildContext context, {
     required bool isWidescreen,
   }) {
+    if (kTvOnly) {
+      return const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: 20),
+            Text(
+              'Loading movies and series...',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      );
+    }
     return _withGradientEdgeHint(
       CustomScrollView(
         // No shared controller: the reveal crossfade keeps skeleton
@@ -1669,7 +1693,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
     final canvas = Theme.of(context).scaffoldBackgroundColor;
     final inset = kTvOnly
-        ? LayoutConstants.tvContentLeftInset
+        ? 16.0
         : isWidescreen
         ? LayoutConstants.dashboardContentPadding
         : YumeDesign.pageInset;
@@ -2249,7 +2273,7 @@ class _HomeHeroState extends State<_HomeHero>
       dpr: MediaQuery.devicePixelRatioOf(context),
     );
     final inset = widget.isTv
-        ? LayoutConstants.tvContentLeftInset
+        ? 16.0
         : widget.isLarge
         ? LayoutConstants.dashboardContentPadding
         : YumeDesign.pageInset;
