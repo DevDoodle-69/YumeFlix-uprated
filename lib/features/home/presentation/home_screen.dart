@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../../shared/widgets/artwork_image.dart';
+import '../../../shared/widgets/winter_wordmark.dart';
 
 import 'dart:math' as math;
 
@@ -808,13 +809,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                 ]
                               : const [],
                         ),
-                        child: Text(
+                        child: WinterWordmark(
+                          child: Text(
                           l10n.appTitle,
                           maxLines: 1,
                           // Never ellipsize the brand: its slot is
                           // measured to fit (see LayoutBuilder above).
                           softWrap: false,
                           overflow: TextOverflow.visible,
+                          ),
                         ),
                       );
                     },

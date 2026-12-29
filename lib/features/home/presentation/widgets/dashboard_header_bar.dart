@@ -11,6 +11,7 @@ import 'package:yumeflix/features/home/presentation/home_provider.dart';
 import 'package:yumeflix/l10n/generated/app_localizations.dart';
 import 'package:yumeflix/shared/widgets/cards_wrapper.dart';
 import 'package:yumeflix/shared/widgets/glass_card.dart';
+import 'package:yumeflix/shared/widgets/winter_wordmark.dart';
 
 /// The widescreen (tablet / TV / desktop) home header, 3.0 layout:
 ///
@@ -125,7 +126,8 @@ class DashboardHeaderBar extends ConsumerWidget {
                           ? Duration.zero
                           : YumeDesign.durationMedium,
                       curve: YumeDesign.curveEmphasized,
-                      child: Text(
+                      child: WinterWordmark(
+                        child: Text(
                         l10n.appTitle,
                         maxLines: 1,
                         // Never ellipsize the brand: it is a non-flex
@@ -147,6 +149,7 @@ class DashboardHeaderBar extends ConsumerWidget {
                               offset: Offset(0, 1),
                             ),
                           ],
+                        ),
                         ),
                       ),
                     ),
