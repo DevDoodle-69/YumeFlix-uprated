@@ -1930,6 +1930,8 @@ class _HomeHeroState extends State<_HomeHero>
   bool _visible = true;
   bool _resumed = true;
   Timer? _timer;
+  final Map<String, Future<void>> _precacheFutures = {};
+  bool _advancePending = false;
 
   late final AnimationController _crossfade = AnimationController(
     vsync: this,
@@ -1982,11 +1984,14 @@ class _HomeHeroState extends State<_HomeHero>
         ...artworkUrlCandidates(item.posterImageUrl).take(1),
       };
       for (final url in urls) {
-        precacheImage(
+        // Track completion: auto-advance waits for the next backdrop
+        // to be decoded, so rotation never hard-cuts to a blank or
+        // half-loaded frame.
+        _precacheFutures[url] = precacheImage(
           CachedNetworkImageProvider(url, headers: ArtworkImage.headers),
           context,
           onError: (_, _) {},
-        );
+        ).catchError((_) {});
       }
     }
   }
@@ -2072,9 +2077,38 @@ class _HomeHeroState extends State<_HomeHero>
     _syncAutoAdvance();
   }
 
-  void next() {
-    if (widget.items.isEmpty) return;
-    _goTo((_index + 1) % widget.items.length);
+  void next({bool manual = false}) {
+    if (widget.items.isEmpty || _advancePending) return;
+    if (manual) {
+      _goTo((_index + 1) % widget.items.length);
+      return;
+    }
+    final target = (_index + 1) % widget.items.length;
+    final candidates = artworkUrlCandidates(
+      widget.items[target].backdropImageUrl,
+    );
+    final pending = candidates.isEmpty
+        ? null
+        : _precacheFutures[candidates.first];
+    if (pending == null) {
+      _goTo(target);
+      return;
+    }
+    // Preload gate: hold the current slide until the next backdrop
+    // is decoded (max 2s, then advance anyway — poster fallback and
+    // dark backing carry it). Pause conditions re-checked on land.
+    _advancePending = true;
+    pending
+        .timeout(const Duration(seconds: 2), onTimeout: () {})
+        .whenComplete(() {
+          _advancePending = false;
+          if (!mounted || _index == target) return;
+          if (!_canAutoAdvance && !_pointerDown) {
+            // Focus/hover/background pause landed meanwhile: stay.
+            if (_focused || _hovered || !_resumed || !_visible) return;
+          }
+          _goTo(target);
+        });
   }
 
   void previous() {
@@ -2578,7 +2612,7 @@ class _HomeHeroState extends State<_HomeHero>
         ),
         _HeroNextIntent: CallbackAction<_HeroNextIntent>(
           onInvoke: (_) {
-            next();
+            next(manual: true);
             return null;
           },
         ),
@@ -2610,7 +2644,7 @@ class _HomeHeroState extends State<_HomeHero>
           onHorizontalDragEnd: (details) {
             final velocity = details.primaryVelocity ?? 0;
             if (velocity < -300) {
-              next();
+              next(manual: true);
             } else if (velocity > 300) {
               previous();
             }
@@ -2665,7 +2699,7 @@ class _HomeHeroState extends State<_HomeHero>
             return Opacity(
               opacity: t,
               child: Transform.scale(
-                scale: drift * (1.04 - 0.04 * t),
+                scale: drift * (1.05 - 0.05 * t),
                 child: _artwork(context, item, height),
               ),
             );
