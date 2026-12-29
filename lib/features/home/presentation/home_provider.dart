@@ -44,7 +44,7 @@ class HomeData extends _$HomeData {
   /// Skeleton ceiling: a provider that has not answered by then is
   /// treated as failed, so the honest error/offline state with
   /// Retry replaces the shimmer instead of shimmering forever.
-  static const Duration loadTimeout = Duration(seconds: 25);
+  static const Duration loadTimeout = Duration(seconds: kTvOnly ? 15 : 25);
 
   @override
   HomeState build() {

@@ -260,7 +260,7 @@ class _MediaHorizontalListState extends ConsumerState<MediaHorizontalList> {
                   kTvOnly ? 8 : 0,
                 ),
                 scrollDirection: Axis.horizontal,
-                itemCount: widget.mediaList.length,
+                itemCount: kTvOnly && widget.mediaList.length > 24 ? 24 : widget.mediaList.length,
                 separatorBuilder: (_, _) => SizedBox(width: spacing),
                 itemBuilder: (context, index) {
                   final item = widget.mediaList[index];

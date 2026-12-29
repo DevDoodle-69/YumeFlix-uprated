@@ -1159,7 +1159,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             controller: _scrollController,
             // Pre-build rails below the fold so a fast scroll (or held
             // D-pad) never builds + decodes posters in the visible frame.
-            scrollCacheExtent: const ScrollCacheExtent.pixels(900),
+            scrollCacheExtent: ScrollCacheExtent.pixels(kTvOnly ? 320 : 900),
             slivers: [
               if (heroItems.isNotEmpty)
                 SliverToBoxAdapter(
@@ -2106,7 +2106,12 @@ class _HomeHeroState extends State<_HomeHero>
   /// lands on a blank/black backdrop while the next image loads.
   void _precacheArtwork() {
     if (!mounted) return;
-    for (final item in widget.items) {
+    // TV low-end: only current + next slide precache, never all
+    // backdrops at once (decode/network overload -> frame drops).
+    final itemsToPrecache = kTvOnly && widget.items.length > 2
+        ? [widget.items[_index], widget.items[(_index + 1) % widget.items.length]]
+        : widget.items;
+    for (final item in itemsToPrecache) {
       // Preload the exact candidate the artwork loader will try
       // first, plus the poster fallback, so a slide never lands on
       // a blank/washed frame while its backdrop is still loading.
@@ -2870,12 +2875,16 @@ class _HomeHeroState extends State<_HomeHero>
       fit: BoxFit.cover,
       width: double.infinity,
       height: height,
-      memCacheWidth: ImageUtils.coverDecodeWidth(
-        context,
-        width: width,
-        height: height,
-        sourceAspectRatio: ImageUtils.backdropAspectRatio,
-      ),
+      memCacheWidth: () {
+        final w = ImageUtils.coverDecodeWidth(
+          context,
+          width: width,
+          height: height,
+          sourceAspectRatio: ImageUtils.backdropAspectRatio,
+        );
+        if (w == null) return null;
+        return kTvOnly && w > 1280 ? 1280 : w;
+      }(),
       // Transparent: opaque placeholder covered previous slide and
       // read as image-not-changing during crossfade (3.4.8). The
       // dark backing gradient behind the stack carries the frame

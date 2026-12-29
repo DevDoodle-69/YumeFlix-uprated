@@ -239,7 +239,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     // The whole page is ~20 rows: keep every group built
                     // once built, so the staggered entrance runs once and
                     // scrolling back never replays it over live rows.
-                    scrollCacheExtent: const ScrollCacheExtent.pixels(2600),
+                    scrollCacheExtent: ScrollCacheExtent.pixels(kTvOnly ? 900 : 2600),
                     // Vertical only; SettingsGroup owns the horizontal
                     // inset. Bottom padding is dock-aware: inside the
                     // shell MediaQuery bottom padding already includes
