@@ -4,8 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/winter_theme.dart';
 
-/// Winter wordmark dressing (Dec 10–Jan 20 only): a drawn vector
-/// Santa hat flopped over the Y plus subtle snow caps resting on
+/// Winter wordmark dressing (Dec 10–Jan 20 only): the Santa hat artwork flopped over the Y plus subtle snow caps resting on
 /// the letters. No emoji, no image asset — one tiny CustomPaint,
 /// pointer-transparent, layout size unchanged.
 class WinterWordmark extends StatelessWidget {
@@ -22,11 +21,18 @@ class WinterWordmark extends StatelessWidget {
       clipBehavior: Clip.none,
       children: [
         child,
-        const Positioned(
-          left: -7,
-          top: -13,
+        Positioned(
+          left: -11,
+          top: -17,
           child: IgnorePointer(
-            child: CustomPaint(size: Size(34, 30), painter: _SantaHatPainter()),
+            child: Transform.rotate(
+              angle: -0.08,
+              child: Image.asset(
+                'assets/images/santa_hat.png',
+                width: 38,
+                filterQuality: FilterQuality.medium,
+              ),
+            ),
           ),
         ),
         const Positioned(
@@ -41,62 +47,6 @@ class WinterWordmark extends StatelessWidget {
       ],
     );
   }
-}
-
-class _SantaHatPainter extends CustomPainter {
-  const _SantaHatPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final red = Paint()..color = const Color(0xFFD92323);
-    final redDark = Paint()..color = const Color(0xFFB71C1C);
-    final white = Paint()..color = Colors.white;
-    // Floppy cone leaning left, tip drooping to the pompom.
-    final cone = Path()
-      ..moveTo(10, 24)
-      ..quadraticBezierTo(9, 8, 20, 3)
-      ..quadraticBezierTo(27, 0, 31, 7)
-      ..quadraticBezierTo(27, 13, 30, 22)
-      ..close();
-    canvas.drawPath(cone, red);
-    final shade = Path()
-      ..moveTo(20, 3)
-      ..quadraticBezierTo(27, 0, 31, 7)
-      ..quadraticBezierTo(27, 13, 30, 22)
-      ..lineTo(24, 22)
-      ..quadraticBezierTo(22, 10, 20, 3)
-      ..close();
-    canvas.drawPath(shade, redDark);
-    // Drooping tip tail to the left.
-    final tail = Path()
-      ..moveTo(12, 10)
-      ..quadraticBezierTo(3, 12, 4, 21)
-      ..quadraticBezierTo(8, 19, 11, 17)
-      ..close();
-    canvas.drawPath(tail, red);
-    // White brim, slightly tilted.
-    canvas.save();
-    canvas.translate(20, 24);
-    canvas.rotate(-0.10);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(-12, -4, 24, 8),
-        const Radius.circular(4),
-      ),
-      white,
-    );
-    canvas.restore();
-    // Pompom.
-    canvas.drawCircle(const Offset(4, 23), 4.2, white);
-    canvas.drawCircle(
-      const Offset(2.8, 21.8),
-      1.4,
-      Paint()..color = const Color(0xFFE8F2FA),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_SantaHatPainter oldDelegate) => false;
 }
 
 class _SnowCapsPainter extends CustomPainter {
