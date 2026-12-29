@@ -638,45 +638,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 animateArtwork: glassQuality == GlassQuality.real,
               ),
             ),
-            // Scrolled-only compact header surface (3.4.8): strictly
-            // status inset + 56 dp, no backdrop blur, no dissolve band
-            // below it. The old status+68 blurred gradient had a white
-            // stop at 84% that painted a full-width seam under the pill
-            // and ghosted cards through the tall band (Undroid 3.4.7).
-            // Cards now glide cleanly under this one compact bar.
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: IgnorePointer(
-                child: ValueListenableBuilder<bool>(
-                  valueListenable: _topBarOverHero,
-                  builder: (context, overHero, _) {
-                    return TweenAnimationBuilder<double>(
-                      tween: Tween<double>(end: overHero ? 0 : 1),
-                      duration: const Duration(milliseconds: 200),
-                      curve: Curves.easeOut,
-                      builder: (context, t, _) {
-                        if (t <= 0) return const SizedBox.shrink();
-                        return Container(
-                          key: const ValueKey('home-scrolled-top-bar'),
-                          height: MediaQuery.paddingOf(context).top + 56,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF0B1116)
-                                .withValues(alpha: t),
-                            border: Border(
-                              bottom: BorderSide(
-                                color: Colors.white.withValues(alpha: 0.06 * t),
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    );
-                  },
-                ),
-              ),
-            ),
+            // Edge-to-edge (3.4.8): NO full-width top overlay at all.
+            // Feed runs y0 behind transparent status bar; only the
+            // floating provider pill floats over posters.
             Positioned(
               top: 0,
               left: 0,
@@ -781,8 +745,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 width: wordmarkWidth,
                 child: ValueListenableBuilder<bool>(
                   valueListenable: _wordmarkVisible,
-                  builder: (context, _, child) {
-                    const visible = true; // wordmark+pill move together (3.4.8)
+                  builder: (context, visible, child) {
                     return IgnorePointer(
                       ignoring: !visible,
                       child: ExcludeSemantics(
@@ -905,10 +868,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               child: GlassSurface(
                 borderRadius: YumeDesign.pillRadius,
                 sigma: YumeDesign.glassSigmaSmall,
-                shadow: false,
-                fill: Colors.black.withValues(alpha: 0.52),
+                shadow: true,
+                fill: const Color(0xFF0E161D).withValues(alpha: 0.60),
                 fakeFill: YumeDesign.fakeGlassFillStrong,
-                borderColor: Colors.white.withValues(alpha: 0.22),
+                borderColor: Colors.white.withValues(alpha: 0.14),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
                   vertical: 13,

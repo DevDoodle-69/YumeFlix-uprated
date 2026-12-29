@@ -64,7 +64,7 @@ class CustomBottomNavBar extends StatelessWidget {
   /// body text behind the dock is illegible shapes; posters show as
   /// soft colour. Fake glass has no blur to hide text, so it stays
   /// dense — only a hint of translucency there.
-  static const double fillAlphaDark = 0.72;
+  static const double fillAlphaDark = 0.60; // matching floating glass (3.4.8)
   static const double fillAlphaLight = 0.84;
   static const double fakeFillAlphaDark = 0.94;
   static const double fakeFillAlphaLight = 0.96;
