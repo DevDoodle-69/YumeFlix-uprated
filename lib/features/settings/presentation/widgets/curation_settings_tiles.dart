@@ -8,9 +8,6 @@ import '../../../../core/curation/curated_core.dart';
 import '../../../../core/notifications/release_notification_service.dart';
 import '../../../../core/notifications/release_notifications.dart';
 import '../../../../core/storage/settings_repository.dart';
-import '../../../../core/theme/winter_theme.dart';
-import '../../../../shared/widgets/winter_snow_overlay.dart'
-    show winterThemeModeProvider;
 import '../../../first_run/first_run.dart';
 import '../../../player/presentation/subtitle_search_provider.dart'
     show subtitleLanguageProvider;
@@ -238,68 +235,6 @@ class _DataSaverTileState extends ConsumerState<DataSaverTile> {
           : 'Off · no quality cap',
       onTap: _choose,
     );
-  }
-}
-
-/// Winter theme override (3.4.5): auto (Dec 10–Jan 25), on, or off.
-class WinterThemeTile extends ConsumerWidget {
-  const WinterThemeTile({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final mode = ref.watch(winterThemeModeProvider);
-    final active = winterThemeActive(mode, DateTime.now());
-    return SettingsTile(
-      icon: Icons.ac_unit_rounded,
-      title: 'Winter theme',
-      subtitle: switch (mode) {
-        WinterThemeMode.auto =>
-          active
-              ? 'Auto · snowing until 25 January'
-              : 'Auto · 10 December to 25 January',
-        WinterThemeMode.on => 'On · always snowing',
-        WinterThemeMode.off => 'Off',
-      },
-      onTap: () => unawaited(_choose(context, ref, mode)),
-    );
-  }
-
-  Future<void> _choose(
-    BuildContext context,
-    WidgetRef ref,
-    WinterThemeMode current,
-  ) async {
-    final selected = await showDialog<WinterThemeMode>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('Winter theme'),
-        children: [
-          for (final (mode, label, detail) in const [
-            (
-              WinterThemeMode.auto,
-              'Auto',
-              'Snow from 10 December to 25 January, every year',
-            ),
-            (WinterThemeMode.on, 'On', 'Always snowing'),
-            (WinterThemeMode.off, 'Off', 'No snow'),
-          ])
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, mode),
-              child: ListTile(
-                leading: Icon(
-                  mode == current
-                      ? Icons.radio_button_checked_rounded
-                      : Icons.radio_button_unchecked_rounded,
-                ),
-                title: Text(label),
-                subtitle: Text(detail),
-              ),
-            ),
-        ],
-      ),
-    );
-    if (selected == null) return;
-    await ref.read(winterThemeModeProvider.notifier).setMode(selected);
   }
 }
 

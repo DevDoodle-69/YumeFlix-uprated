@@ -565,8 +565,8 @@ class _FirstRunSetupSheetBody extends StatelessWidget {
       ),
       guide(
         Icons.play_arrow_rounded,
-        'Watch and Info',
-        'Hero Watch starts playback, Info opens details, '
+        'Watch',
+        'Tap the hero artwork to open details, Watch starts playback, '
             'episodes, audio and subtitle tracks.',
       ),
       guide(

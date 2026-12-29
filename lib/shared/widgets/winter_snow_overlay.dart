@@ -1,12 +1,13 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sensors_plus/sensors_plus.dart';
 
 import '../../core/providers/device_info_provider.dart';
 import '../../core/router/app_router.dart';
-import '../../core/storage/settings_repository.dart';
 import '../../core/theme/winter_theme.dart';
 
 /// Winter snow overlay (3.4.5): light falling snowflakes of several
@@ -35,36 +36,10 @@ import '../../core/theme/winter_theme.dart';
 ///  * never over a dialog, sheet or menu (see [modalRouteTracker]);
 ///  * paused when the app is not resumed;
 ///  * reduced motion (disableAnimations) renders nothing;
-///  * season/mode from Settings (auto Dec 10–Jan 25 / on / off);
+///  * automatic season only (Dec 10–Jan 25), no Settings toggle;
+///  * device shake swirls flakes via user accelerometer (not TV);
 ///  * pointer events pass through — the Listener is translucent, so
 ///    taps and scrolls reach the UI underneath untouched.
-/// Winter theme mode (auto/on/off), persisted. Settings writes it; the
-/// overlay watches it so the toggle applies immediately.
-final winterThemeModeProvider =
-    NotifierProvider<WinterThemeModeNotifier, WinterThemeMode>(
-      WinterThemeModeNotifier.new,
-    );
-
-class WinterThemeModeNotifier extends Notifier<WinterThemeMode> {
-  @override
-  WinterThemeMode build() {
-    try {
-      return winterThemeModeFromName(
-        ref.read(settingsRepositoryProvider).getWinterThemeMode(),
-      );
-    } catch (_) {
-      return WinterThemeMode.auto;
-    }
-  }
-
-  Future<void> setMode(WinterThemeMode mode) async {
-    state = mode;
-    try {
-      await ref.read(settingsRepositoryProvider).setWinterThemeMode(mode.name);
-    } catch (_) {}
-  }
-}
-
 class WinterSnowOverlay extends ConsumerStatefulWidget {
   const WinterSnowOverlay({super.key, required this.child});
 
@@ -87,6 +62,8 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
   Duration _lastTick = Duration.zero;
   Offset? _pointer;
   Offset _pointerVelocity = Offset.zero;
+  StreamSubscription<UserAccelerometerEvent>? _shakeSub;
+  Offset _shakeImpulse = Offset.zero;
   double _wind = 0;
   int _frame = 0;
   double _elapsed = 0;
@@ -104,6 +81,7 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _shakeSub?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -131,6 +109,17 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
 
   void _syncTicker() {
     final shouldRun = _active && !_suppressed;
+    // Shake listening only while snow is actually falling and
+    // never on TV (no accelerometer, D-pad only).
+    if (shouldRun && !_isTv && _shakeSub == null) {
+      _shakeSub = userAccelerometerEventStream(
+        samplingPeriod: SensorInterval.gameInterval,
+      ).listen(_onShake, onError: (_) {});
+    } else if ((!shouldRun || _isTv) && _shakeSub != null) {
+      _shakeSub?.cancel();
+      _shakeSub = null;
+      _shakeImpulse = Offset.zero;
+    }
     if (shouldRun && !_controller.isAnimating) {
       _lastTick = Duration.zero;
       _controller.repeat();
@@ -169,9 +158,13 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
     final gust = gustEnvelope * 44 * (math.sin(t * 0.043) >= 0 ? 1 : -1);
     _wind += ((sway + gust + _pointerVelocity.dx * 0.6) - _wind) * 0.04;
     _pointerVelocity *= 0.92;
+    _shakeImpulse *= math.pow(0.12, dt).toDouble();
 
     for (var i = 0; i < _flakes.length; i++) {
       final flake = _flakes[i];
+      flake.vx += _shakeImpulse.dx * flake.depth * dt * 3.2;
+      flake.vy += _shakeImpulse.dy * flake.depth * dt * 2.4;
+      flake.spin += _shakeImpulse.dx * dt * 0.004 * flake.depth;
       flake.update(dt, _wind, _pointer, _pointerVelocity, _size.height);
       if (flake.y > _size.height + 12 ||
           flake.x < -24 ||
@@ -182,6 +175,19 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
     // No setState: CustomPaint repaints via the controller listenable,
     // so the app subtree below never rebuilds at frame rate (that
     // rebuild churn ate taps and reset scroll positions).
+  }
+
+  /// Device shake: snow lags opposite the acceleration (inertia),
+  /// then drag settles it back to calm fall. Impulse is capped so
+  /// a hard shake swirls the field without emptying the screen.
+  void _onShake(UserAccelerometerEvent e) {
+    final ax = e.x.clamp(-18.0, 18.0);
+    final ay = e.y.clamp(-18.0, 18.0);
+    if (ax.abs() < 1.2 && ay.abs() < 1.2) return;
+    _shakeImpulse = Offset(
+      (_shakeImpulse.dx - ax * 14).clamp(-260.0, 260.0),
+      (_shakeImpulse.dy + ay * 10).clamp(-200.0, 200.0),
+    );
   }
 
   void _onPointer(PointerEvent event) {
@@ -207,7 +213,6 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(winterThemeModeProvider);
     final profile = ref.watch(deviceProfileProvider).asData?.value;
     _isTv = profile?.isTv ?? false;
     _flakeTarget = winterFlakeCount(
@@ -289,7 +294,7 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
   }
 }
 
-enum _FlakeShape { round, crystal, diamond, branch }
+enum _FlakeShape { round, crystal }
 
 class _Flake {
   _Flake({

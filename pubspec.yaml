@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 3.5.3+3503
+version: 3.5.4+3504
 
 environment:
   sdk: ^3.13.0
@@ -88,6 +88,8 @@ dependencies:
   path: ^1.9.1
   http: ^1.6.0
   connectivity_plus: ^7.1.1
+  # Shake-reactive winter snow (user accelerometer, no permission).
+  sensors_plus: ^6.1.1
   html_unescape: ^2.0.0
   html: ^0.15.6
   # Held below 9.6.0, but no longer for the original reason. The old block

@@ -2842,44 +2842,22 @@ class _HomeHeroState extends State<_HomeHero>
           ],
         ),
         const SizedBox(height: 14),
-        // Watch / Info on every slide, always: part of the title
-        // block itself so crossfade sequencing can never drop them
-        // on later slides.
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            FilledButton.icon(
-              key: const ValueKey('hero-watch-button'),
-              onPressed: () => widget.onWatch(item),
-              icon: const Icon(Icons.play_arrow_rounded, size: 20),
-              label: Text(l10n.watch),
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.white,
-                foregroundColor: Colors.black,
-                minimumSize: const Size(0, 44),
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
+        // Watch only: tapping the hero artwork itself opens
+        // details (_activate), so an Info button is redundant.
+        FilledButton.icon(
+          key: const ValueKey('hero-watch-button'),
+          onPressed: () => widget.onWatch(item),
+          icon: const Icon(Icons.play_arrow_rounded, size: 20),
+          label: Text(l10n.watch),
+          style: FilledButton.styleFrom(
+            backgroundColor: Colors.white,
+            foregroundColor: Colors.black,
+            minimumSize: const Size(0, 44),
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(999),
             ),
-            const SizedBox(width: 10),
-            FilledButton.icon(
-              key: const ValueKey('hero-info-button'),
-              onPressed: () => widget.onTap(item),
-              icon: const Icon(Icons.info_outline_rounded, size: 20),
-              label: Text(l10n.info),
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.white.withValues(alpha: 0.18),
-                foregroundColor: Colors.white,
-                minimumSize: const Size(0, 44),
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ],
     );
