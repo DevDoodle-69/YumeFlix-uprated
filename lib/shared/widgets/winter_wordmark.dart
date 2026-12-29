@@ -38,8 +38,8 @@ class WinterWordmark extends StatelessWidget {
         const Positioned(
           left: 18,
           right: 2,
-          top: -3,
-          height: 8,
+          top: -4,
+          height: 10,
           child: IgnorePointer(
             child: CustomPaint(painter: _SnowCapsPainter()),
           ),
@@ -58,11 +58,12 @@ class _SnowCapsPainter extends CustomPainter {
       ..color = Colors.white.withValues(alpha: 0.92);
     // Subtle caps at letter-top fractions, varied widths.
     for (final (fraction, width) in [
-      (0.06, 13.0),
-      (0.30, 16.0),
-      (0.52, 12.0),
-      (0.72, 15.0),
-      (0.92, 10.0),
+      (0.04, 15.0),
+      (0.22, 18.0),
+      (0.40, 14.0),
+      (0.58, 17.0),
+      (0.76, 14.0),
+      (0.90, 12.0),
     ]) {
       final cx = size.width * fraction;
       final cap = Path()
@@ -74,7 +75,7 @@ class _SnowCapsPainter extends CustomPainter {
       canvas.drawPath(cap, paint);
     }
     // One tiny crystal sparkle near the end, drawn not typed.
-    final c = Offset(size.width * 0.97, 2);
+    final c = Offset(size.width * 0.985, 0);
     final stroke = Paint()
       ..color = const Color(0xFFBFE6FF)
       ..strokeWidth = 1
@@ -82,8 +83,8 @@ class _SnowCapsPainter extends CustomPainter {
     for (var i = 0; i < 3; i++) {
       final a = i * math.pi / 3;
       canvas.drawLine(
-        c - Offset(math.cos(a), math.sin(a)) * 3.4,
-        c + Offset(math.cos(a), math.sin(a)) * 3.4,
+        c - Offset(math.cos(a), math.sin(a)) * 4.6,
+        c + Offset(math.cos(a), math.sin(a)) * 4.6,
         stroke,
       );
     }
