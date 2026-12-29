@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/providers/locale_provider.dart';
 import '../../../core/router/app_router.dart';
@@ -390,9 +391,20 @@ class _NovaFlixFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-      child: Row(
+    // Plain centred footer, never a button look: tap quietly
+    // opens the creator Instagram.
+    return Semantics(
+      button: true,
+      label: 'Made with love by NZ R, open Instagram',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => launchUrl(
+          Uri.parse('https://www.instagram.com/me._.nzr'),
+          mode: LaunchMode.externalApplication,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+          child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Text(
@@ -416,7 +428,9 @@ class _NovaFlixFooter extends StatelessWidget {
               fontWeight: FontWeight.w600,
             ),
           ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }
