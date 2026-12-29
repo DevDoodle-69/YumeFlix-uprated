@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:yumeflix/l10n/generated/app_localizations.dart';
 
 import '../../core/theme/design_tokens.dart';
+import '../../core/theme/winter_theme.dart';
 import '../focus/app_focus.dart';
 import 'glass_card.dart';
 
@@ -168,10 +169,49 @@ class CustomBottomNavBar extends StatelessWidget {
         // from the outer width drifted it right of its icon by up to
         // ~1.75 dp on the last tab.
         final cellWidth = (fullWidth - 2) / count;
+        final winter = winterThemeActive(
+          WinterThemeMode.auto,
+          DateTime.now(),
+        );
         return Align(
           alignment: Alignment.bottomCenter,
           heightFactor: 1,
-          child: AnimatedContainer(
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              // Bottom frozen fog (winter): soft icy gradient
+              // rising behind the dock, posters melt into it.
+              // Gradient only — no edge lines, no frame, and
+              // IgnorePointer so scroll/taps pass through.
+              if (winter)
+                Positioned(
+                  left: -CustomBottomNavBar.horizontalMargin,
+                  right: -CustomBottomNavBar.horizontalMargin,
+                  bottom: -24,
+                  height: 150,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            const Color(0xFF8FD3FF).withValues(alpha: 0),
+                            const Color(0xFF8FD3FF).withValues(
+                              alpha: isDark ? 0.10 : 0.16,
+                            ),
+                            (isDark
+                                    ? const Color(0xFF0A1118)
+                                    : colorScheme.surface)
+                                .withValues(alpha: isDark ? 0.72 : 0.55),
+                          ],
+                          stops: const [0, 0.55, 1],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              AnimatedContainer(
             duration: reduceMotion
                 ? Duration.zero
                 : const Duration(milliseconds: 320),
@@ -189,7 +229,12 @@ class CustomBottomNavBar extends StatelessWidget {
               // never readable text (see [fillAlphaDark]). Fake
               // glass (no blur to soften it) needs a denser fill.
               fill: isDark
-                  ? YumeDesign.background.withValues(alpha: fillAlphaDark)
+                  ? Color.alphaBlend(
+                      const Color(0xFF8FD3FF).withValues(
+                        alpha: winter ? 0.10 : 0,
+                      ),
+                      YumeDesign.background.withValues(alpha: fillAlphaDark),
+                    )
                   : colorScheme.surface.withValues(alpha: fillAlphaLight),
               fakeFill: isDark
                   ? YumeDesign.background.withValues(alpha: fakeFillAlphaDark)
@@ -249,6 +294,8 @@ class CustomBottomNavBar extends StatelessWidget {
                 ],
               ),
             ),
+              ),
+            ],
           ),
         );
       },
