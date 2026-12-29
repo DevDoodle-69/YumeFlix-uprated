@@ -123,48 +123,54 @@ class DashboardHeaderBar extends ConsumerWidget {
             children: [
               // Branding, poster position: big, left, safe margin. Bare
               // text, no background/container; subtle shadow only.
-              IgnorePointer(
-                ignoring: !wordmarkVisible,
-                child: ExcludeSemantics(
-                  excluding: !wordmarkVisible,
-                  child: AnimatedSlide(
-                    offset: wordmarkVisible
-                        ? Offset.zero
-                        : const Offset(0, -0.45),
-                    duration: reduceMotion
-                        ? Duration.zero
-                        : YumeDesign.durationMedium,
-                    curve: YumeDesign.curveEmphasized,
-                    child: AnimatedOpacity(
-                      opacity: wordmarkVisible ? 1 : 0,
+              Transform.translate(
+                // A little left on TV, still inside overscan and
+                // clear of the rail (content starts at 128).
+                offset: Offset(isTv ? -16 : 0, 0),
+                child: IgnorePointer(
+                  ignoring: !wordmarkVisible,
+                  child: ExcludeSemantics(
+                    excluding: !wordmarkVisible,
+                    child: AnimatedSlide(
+                      offset: wordmarkVisible
+                          ? Offset.zero
+                          : const Offset(0, -0.45),
                       duration: reduceMotion
                           ? Duration.zero
                           : YumeDesign.durationMedium,
                       curve: YumeDesign.curveEmphasized,
-                      child: WinterWordmark(
-                        fontSize: YumeDesign.brandSizeLarge,
-                        child: Text(
-                          l10n.appTitle,
-                          maxLines: 1,
-                          // Never ellipsize the brand: it is a non-flex
-                          // Row child (full intrinsic width); the search
-                          // capsule and provider pill shrink instead.
-                          softWrap: false,
-                          overflow: TextOverflow.visible,
-                          style: TextStyle(
-                            fontSize: YumeDesign.brandSizeLarge,
-                            fontFamily: YumeDesign.brandFontFamily,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.2,
-                            color: wordmarkColor ?? theme.colorScheme.onSurface,
-                            height: 1.1,
-                            shadows: const [
-                              Shadow(
-                                color: Colors.black54,
-                                blurRadius: 8,
-                                offset: Offset(0, 1),
-                              ),
-                            ],
+                      child: AnimatedOpacity(
+                        opacity: wordmarkVisible ? 1 : 0,
+                        duration: reduceMotion
+                            ? Duration.zero
+                            : YumeDesign.durationMedium,
+                        curve: YumeDesign.curveEmphasized,
+                        child: WinterWordmark(
+                          fontSize: YumeDesign.brandSizeLarge,
+                          child: Text(
+                            l10n.appTitle,
+                            maxLines: 1,
+                            // Never ellipsize the brand: it is a non-flex
+                            // Row child (full intrinsic width); the search
+                            // capsule and provider pill shrink instead.
+                            softWrap: false,
+                            overflow: TextOverflow.visible,
+                            style: TextStyle(
+                              fontSize: YumeDesign.brandSizeLarge,
+                              fontFamily: YumeDesign.brandFontFamily,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.2,
+                              color:
+                                  wordmarkColor ?? theme.colorScheme.onSurface,
+                              height: 1.1,
+                              shadows: const [
+                                Shadow(
+                                  color: Colors.black54,
+                                  blurRadius: 8,
+                                  offset: Offset(0, 1),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -172,7 +178,7 @@ class DashboardHeaderBar extends ConsumerWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 28),
+              const SizedBox(width: 12),
 
               // Hero prev / next — glass circles. TV uses D-pad
               // LEFT/RIGHT on the hero itself; no row arrows there.

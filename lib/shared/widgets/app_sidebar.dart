@@ -235,8 +235,8 @@ class _AppSidebarState extends ConsumerState<AppSidebar> {
                 _mouseY.value = double.infinity;
               },
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 350),
-                curve: const _AceternitySpringCurve(),
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
                 width: dockWidth,
                 height: dynamicDockHeight, // Dynamic height scales on the spring curve!
                 clipBehavior: Clip.none,
@@ -266,8 +266,8 @@ class _AppSidebarState extends ConsumerState<AppSidebar> {
 
                     return AnimatedPositioned(
                       key: ValueKey('dock_item_$i'),
-                      duration: const Duration(milliseconds: 350),
-                      curve: const _AceternitySpringCurve(),
+                      duration: const Duration(milliseconds: 180),
+                      curve: Curves.easeOutCubic,
                       left: 11.0, // 12 dp from the dock's outer edge (1 dp border); growth anchors right
                       top: tops[i],
                       width: itemSizes[i],
@@ -447,8 +447,8 @@ class _SidebarDockItemState extends ConsumerState<_SidebarDockItem> {
                               color: Colors.transparent,
                               alignment: Alignment.center,
                               child: TweenAnimationBuilder<double>(
-                                duration: const Duration(milliseconds: 350),
-                                curve: const _AceternitySpringCurve(),
+                                duration: const Duration(milliseconds: 180),
+                                curve: Curves.easeOutCubic,
                                 tween: Tween<double>(end: widget.iconSize),
                                 builder: (context, animatedIconSize, child) {
                                   return Icon(

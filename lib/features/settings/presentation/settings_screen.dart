@@ -232,7 +232,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             Align(
               alignment: kTvOnly ? Alignment.topLeft : Alignment.center,
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: kTvOnly ? 820 : 800),
+                constraints: BoxConstraints(maxWidth: kTvOnly ? 1104 : 800),
                 child: FocusTraversalGroup(
                   policy: ReadingOrderTraversalPolicy(),
                   child: ListView(

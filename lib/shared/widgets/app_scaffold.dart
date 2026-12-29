@@ -260,6 +260,10 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
   }
 
   void _onSidebarItemTapped(int index, BuildContext context) {
+    // New branch, new content: never restore a stale node from the
+    // previous screen. RIGHT from the rail then traverses to the
+    // new screen's first focusable (Netflix rail behaviour).
+    _lastContentFocus = null;
     final branch = _branchForSidebarIndex(index);
     widget.navigationShell.goBranch(
       branch,

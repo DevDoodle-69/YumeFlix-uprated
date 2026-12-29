@@ -1121,6 +1121,9 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
             _disposed ||
             _leaveGuard.isLeaving ||
             generation != _resolveGeneration,
+        // TV manual list must appear as soon as links land: no
+        // 6 s probe race in front of it (getting-links lag/stuck).
+        probeCandidates: kTvOnly ? 0 : 5,
         onCandidates: (streams) => _onCandidates(generation, streams),
         onProbe: (index, outcome) => _onProbe(generation, index, outcome),
         pick: pick.future,
