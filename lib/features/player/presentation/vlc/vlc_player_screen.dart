@@ -420,6 +420,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// it hands its choice to [_openAttempt]: in that window a pick has nothing
   /// to switch away from, so it becomes [_start]'s choice instead of racing it.
   bool _awaitingFirstOpen = true;
+  bool _manualServerPick = false; // Select Server manual tap (3.4.8)
 
   /// A row picked after the race ended but before the first open began, for
   /// [_start] to open in place of the resolver's own choice.
@@ -1184,10 +1185,26 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
 
       // A row picked while the resume lookup was finishing is the viewer's
       // choice, and it outranks the resolver's.
-      final first = _pickedBeforeOpen ?? resolved.index;
+      final picked = _pickedBeforeOpen;
       _pickedBeforeOpen = null;
+      if (picked == null && resolved.streams.length > 1) {
+        // CRITICAL (3.4.8): never blind auto-open Source 1 — it crashed
+        // the app to launcher on device. Stay on Select Server list;
+        // viewer taps a server manually. Single source opens directly.
+        _manualServerPick = true;
+        _candidates = List<StreamResult>.unmodifiable(resolved.streams);
+        if (mounted) {
+          setState(() {
+            _stage = _Stage.resolving;
+          });
+          _setStatus(
+            'Select Server · ${resolved.streams.length} found — tap one',
+          );
+        }
+        return;
+      }
       _awaitingFirstOpen = false;
-      await _openAttempt(first, startAt: _resumePosition);
+      await _openAttempt(picked ?? resolved.index, startAt: _resumePosition);
     } catch (e) {
       // A superseded or leaving resolve says nothing (3.4.6): Back from
       // the error/no-streams screen must return to Title Info, never
@@ -1238,7 +1255,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   void _onCandidates(int generation, List<StreamResult> streams) {
     if (_disposed || !mounted || generation != _resolveGeneration) return;
     setState(() {
-      _candidates = streams;
+      _candidates = List<StreamResult>.unmodifiable(streams);
       _publishPanelData();
     });
   }
@@ -2169,6 +2186,18 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     if (_disposed) return;
     final resolved = _resolved;
     if (resolved == null) return;
+    if (_manualServerPick && !_sawFrames) {
+      _markFailed(_attemptIndex);
+      _awaitingFirstOpen = true;
+      if (mounted) {
+        setState(() => _stage = _Stage.resolving);
+        _setStatus(
+          '✗ Failed · $reason — Select Server · ${resolved.streams.length} found',
+        );
+      }
+      _notify('✗ Failed: $reason. Pick another server.');
+      return;
+    }
 
     // The ceiling over every recovery ladder chained together. Past it
     // the honest answer is the error state and its source list, where a
@@ -3336,10 +3365,17 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // well as sent, because a pick landing as the race finishes would
     // otherwise be completed into a race nobody is listening to any more.
     if (_awaitingFirstOpen) {
-      // Only against this resolve's own list. Until the plugin answers, a list
-      // on screen - the panel keeps the last one up through a re-resolve - is
-      // the previous resolve's, and its row numbers mean nothing in the next.
       if (index < 0 || index >= _candidates.length) return;
+      if (_manualServerPick && _resolved != null) {
+        // Manual tap: cancel any previous attempt (generation bump in
+        // _openAttempt) and open exactly this server.
+        _awaitingFirstOpen = false;
+        _tried.clear();
+        _exoFailedIndexes.clear();
+        _failoverBudget.reset();
+        unawaited(_openAttempt(index, startAt: _resumePosition));
+        return;
+      }
       setState(() => _pickedBeforeOpen = index);
       final pick = _pick;
       if (pick != null && !pick.isCompleted) pick.complete(index);

@@ -484,7 +484,7 @@ class _SourceList extends StatefulWidget {
 
 class _SourceListState extends State<_SourceList> {
   /// One row plus its divider. Fixed, so a row's offset is arithmetic.
-  static const double _rowExtent = 47;
+  static const double _rowExtent = 52;
 
   final ScrollController _scroll = ScrollController();
   final List<FocusNode> _nodes = <FocusNode>[];
