@@ -21,7 +21,7 @@ class WinterWordmark extends StatelessWidget {
       return child;
     }
     // Exact spec: hat width 1.44x cap-height (~28.8dp at 28pt),
-    // height ~24.5dp, offset x -10dp / y -16.5dp, rotation 0,
+    // height ~24.5dp, offset x -10dp / y -13.5dp, rotation 0,
     // pompom left, brim diagonal overlapping ~31% of the Y.
     final hatWidth = fontSize * 1.03;
     return Stack(
@@ -30,7 +30,7 @@ class WinterWordmark extends StatelessWidget {
         child,
         Positioned(
           left: -fontSize * 0.357,
-          top: -fontSize * 0.589,
+          top: -fontSize * 0.482,
           child: IgnorePointer(
             child: Transform.rotate(
               angle: 0,
