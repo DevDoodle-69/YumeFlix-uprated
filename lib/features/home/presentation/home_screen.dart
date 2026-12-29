@@ -607,7 +607,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           syncedProgressAsync,
           isWidescreen: true,
           isTv: isTv,
-          animateArtwork: glassQuality == GlassQuality.real,
+          animateArtwork: !kTvOnly && glassQuality == GlassQuality.real,
         ),
       );
       scaffold = Scaffold(
@@ -670,7 +670,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 syncedProgressAsync,
                 isWidescreen: false,
                 isTv: false,
-                animateArtwork: glassQuality == GlassQuality.real,
+                animateArtwork: !kTvOnly && glassQuality == GlassQuality.real,
               ),
             ),
             // Edge-to-edge (3.4.8): NO full-width top overlay at all.
@@ -2039,7 +2039,10 @@ class _HomeHeroState extends State<_HomeHero>
 
   late final AnimationController _crossfade = AnimationController(
     vsync: this,
-    duration: YumeDesign.heroCrossfadeDuration,
+    // TV: little fade only.
+    duration: widget.isTv
+        ? const Duration(milliseconds: 250)
+        : YumeDesign.heroCrossfadeDuration,
   );
   late final AnimationController _kenBurns = AnimationController(
     vsync: this,

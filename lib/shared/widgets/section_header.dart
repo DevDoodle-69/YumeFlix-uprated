@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/config/app_flavor.dart';
 import '../../core/theme/design_tokens.dart';
 import 'glass_card.dart';
 
@@ -183,7 +184,8 @@ class StaggeredEntrance extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.disableAnimationsOf(context)) return child;
+    // TV: no staggered/heavy entrance — instant, compact, smooth.
+    if (kTvOnly || MediaQuery.disableAnimationsOf(context)) return child;
     final capped = index.clamp(0, YumeDesign.staggerMaxItems);
     final delay = YumeDesign.staggerStep * capped;
     final total = YumeDesign.entranceDuration + delay;

@@ -509,6 +509,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// hand pick, a leave or dispose can cancel it - a reopen that lands
   /// after the viewer has chosen something else is a hijack.
   Timer? _reopenTimer;
+  Timer? _linksWatchdog;
 
   /// Set while a hand-picked source is on trial, holding the session it
   /// interrupted. A pick that will not open must cost the viewer nothing, so
@@ -1044,6 +1045,35 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // stragglers - a probe still in flight when the viewer advanced - can be
     // told apart from this one's answers and dropped.
     final generation = ++_resolveGeneration;
+    _linksWatchdog?.cancel();
+    if (kTvOnly) {
+      // Getting-links must never sit stuck: at 12 s, show whatever
+      // links already landed as the manual list, or a clean error
+      // with retry — never an endless spinner/crash.
+      _linksWatchdog = Timer(const Duration(seconds: 12), () {
+        if (_disposed ||
+            _leaveGuard.isLeaving ||
+            generation != _resolveGeneration ||
+            _stage != _Stage.resolving ||
+            _manualServerPick) {
+          return;
+        }
+        if (_candidates.isNotEmpty) {
+          _manualServerPick = true;
+          _resolved = ResolvedPlayback(streams: _candidates, index: 0);
+          _awaitingFirstOpen = true;
+          if (mounted) {
+            setState(() => _stage = _Stage.resolving);
+            _setStatus(
+              'Select Server · ${_candidates.length} found — Press OK to select',
+            );
+          }
+          _publishPanelData();
+        } else {
+          _fail('Getting links timed out. Press OK to retry.');
+        }
+      });
+    }
     // Whatever the last run learned describes the last run. A retry re-probes
     // and an episode advance resolves different media, and either one showing
     // the previous attempt list is worse than showing nothing.
@@ -1213,6 +1243,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       // (no plugin was asked).
       final manualList =
           _preloaded == null && (asking != null || forceProviderSearch);
+      _linksWatchdog?.cancel();
       if (picked == null && manualList && resolved.streams.isNotEmpty) {
         _manualServerPick = true;
         _candidates = List<StreamResult>.unmodifiable(resolved.streams);
@@ -4657,6 +4688,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
 
     _firstFrameDeadline?.cancel();
     _reopenTimer?.cancel();
+    _linksWatchdog?.cancel();
     // After the controls, which unmount first and stop listening; its hide
     // clock is still armed and nothing else would stop it.
     _chrome.dispose();

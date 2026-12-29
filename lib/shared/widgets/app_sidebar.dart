@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yumeflix/l10n/generated/app_localizations.dart';
+import 'package:yumeflix/core/config/app_flavor.dart';
 import 'package:yumeflix/core/utils/layout_constants.dart';
 
 import '../../core/theme/design_tokens.dart';
@@ -199,8 +200,10 @@ class _AppSidebarState extends ConsumerState<AppSidebar> {
                   distance = 56.0; // Spacing matches unhovered column gap
                 }
               }
-              itemSizes[i] = calculateContainerSize(distance);
-              iconSizes[i] = calculateIconSize(distance);
+              // TV: fixed compact rail, no magnification animation.
+              // Focus ring + label fade are the only motion.
+              itemSizes[i] = kTvOnly ? 44.0 : calculateContainerSize(distance);
+              iconSizes[i] = kTvOnly ? 22.0 : calculateIconSize(distance);
             }
 
             // 2. Calculate dynamic positioning (tops) and total dock height to avoid overlaps
