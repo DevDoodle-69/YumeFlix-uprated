@@ -127,6 +127,7 @@ class DashboardHeaderBar extends ConsumerWidget {
                           : YumeDesign.durationMedium,
                       curve: YumeDesign.curveEmphasized,
                       child: WinterWordmark(
+                        fontSize: YumeDesign.brandSizeLarge,
                         child: Text(
                         l10n.appTitle,
                         maxLines: 1,

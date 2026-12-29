@@ -1,95 +1,48 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../../core/theme/winter_theme.dart';
 
-/// Winter wordmark dressing (Dec 10–Jan 20 only): the Santa hat artwork flopped over the Y plus subtle snow caps resting on
-/// the letters. No emoji, no image asset — one tiny CustomPaint,
-/// pointer-transparent, layout size unchanged.
+/// Winter wordmark dressing (Dec 10–Jan 20 only): a small Santa hat
+/// perched on the top-left arm of the Y. Nothing else — no snow caps
+/// on the letters, no snowflake. Pointer-transparent, layout size
+/// unchanged, hat scaled to the wordmark font size so phone (28) and
+/// TV/dashboard (32) both stay proportionate and the Y stays readable.
 class WinterWordmark extends StatelessWidget {
-  const WinterWordmark({super.key, required this.child});
+  const WinterWordmark({super.key, required this.child, this.fontSize = 28});
 
   final Widget child;
+
+  /// Wordmark font size the hat scales against (28 phone, 32 TV).
+  final double fontSize;
 
   @override
   Widget build(BuildContext context) {
     if (!winterThemeActive(WinterThemeMode.auto, DateTime.now())) {
       return child;
     }
+    // Hat width just under one em: brim spans the Y's top arms without
+    // covering the letter. Bottom of the brim lands right at the cap
+    // line, pompom hanging clear to the left.
+    final hatWidth = fontSize * 0.92;
     return Stack(
       clipBehavior: Clip.none,
       children: [
         child,
         Positioned(
-          left: -11,
-          top: -17,
+          left: -fontSize * 0.28,
+          top: -fontSize * 0.48,
           child: IgnorePointer(
             child: Transform.rotate(
               angle: -0.08,
               child: Image.asset(
                 'assets/images/santa_hat.png',
-                width: 38,
+                width: hatWidth,
                 filterQuality: FilterQuality.medium,
               ),
             ),
           ),
         ),
-        const Positioned(
-          left: 18,
-          right: 2,
-          top: -4,
-          height: 10,
-          child: IgnorePointer(
-            child: CustomPaint(painter: _SnowCapsPainter()),
-          ),
-        ),
       ],
     );
   }
-}
-
-class _SnowCapsPainter extends CustomPainter {
-  const _SnowCapsPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.92);
-    // Subtle caps at letter-top fractions, varied widths.
-    for (final (fraction, width) in [
-      (0.04, 15.0),
-      (0.22, 18.0),
-      (0.40, 14.0),
-      (0.58, 17.0),
-      (0.76, 14.0),
-      (0.90, 12.0),
-    ]) {
-      final cx = size.width * fraction;
-      final cap = Path()
-        ..moveTo(cx - width / 2, 6)
-        ..quadraticBezierTo(cx - width / 4, 0.5, cx, 1.5)
-        ..quadraticBezierTo(cx + width / 4, 0.5, cx + width / 2, 6)
-        ..quadraticBezierTo(cx, 8, cx - width / 2, 6)
-        ..close();
-      canvas.drawPath(cap, paint);
-    }
-    // One tiny crystal sparkle near the end, drawn not typed.
-    final c = Offset(size.width * 0.985, 0);
-    final stroke = Paint()
-      ..color = const Color(0xFFBFE6FF)
-      ..strokeWidth = 1
-      ..strokeCap = StrokeCap.round;
-    for (var i = 0; i < 3; i++) {
-      final a = i * math.pi / 3;
-      canvas.drawLine(
-        c - Offset(math.cos(a), math.sin(a)) * 4.6,
-        c + Offset(math.cos(a), math.sin(a)) * 4.6,
-        stroke,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_SnowCapsPainter oldDelegate) => false;
 }

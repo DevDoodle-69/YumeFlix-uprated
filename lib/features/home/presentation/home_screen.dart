@@ -810,6 +810,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                               : const [],
                         ),
                         child: WinterWordmark(
+                          fontSize: YumeDesign.brandSize,
                           child: Text(
                           l10n.appTitle,
                           maxLines: 1,
