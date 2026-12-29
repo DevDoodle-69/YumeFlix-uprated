@@ -43,7 +43,6 @@ import 'shared/widgets/glass_card.dart';
 import 'shared/widgets/loading_indicator.dart';
 import 'shared/widgets/tv_logical_scale.dart';
 import 'shared/widgets/winter_snow_overlay.dart';
-import 'shared/widgets/new_year_welcome.dart';
 import 'core/widgets/m3_toast_overlay.dart';
 import 'features/settings/presentation/general_settings_provider.dart';
 import 'features/settings/presentation/full_screen_mode_provider.dart';
@@ -472,8 +471,6 @@ class _MyAppState extends ConsumerState<MyApp> {
             // layer so toasts stay readable above the snow.
             result = WinterSnowOverlay(child: result);
             result = M3ToastOverlay(child: result);
-            // Happy New Year 2027 welcome: once, Jan 1-7 2027.
-            result = NewYearWelcome(child: result);
 
             // One glass-quality answer for the whole tree: real backdrop
             // blur on capable phones/tablets/desktops, fake glass (no

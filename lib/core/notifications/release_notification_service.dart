@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../config/tmdb_config.dart';
+import 'new_year_notification.dart';
 import 'release_notifications.dart';
 
 /// Release notifications (3.4.5): local notifications + a periodic
@@ -76,6 +77,35 @@ class ReleaseNotificationService {
     if (prefs.getBool(ReleaseNotificationKeys.enabled) ?? false) {
       await _registerPeriodic();
     }
+    await _maybeNewYearNotification(prefs);
+  }
+
+  /// Happy New Year (3.5.16): Jan 1 only, notification only — no
+  /// popup. Five messages rotate yearly with a dynamic year.
+  Future<void> _maybeNewYearNotification(SharedPreferences prefs) async {
+    final now = DateTime.now();
+    if (!isNewYearDay(now)) return;
+    const key = 'new_year_notification_year';
+    if (prefs.getInt(key) == now.year) return;
+    if (!await permissionGranted()) {
+      if (!await requestPermission()) return;
+    }
+    final body = newYearMessageForYear(now.year);
+    await _plugin.show(
+      20270101,
+      newYearTitleForYear(now.year),
+      body,
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'new_year',
+          'New Year wishes',
+          channelDescription: 'A Happy New Year wish on Jan 1',
+          importance: Importance.defaultImportance,
+          priority: Priority.defaultPriority,
+        ),
+      ),
+    );
+    await prefs.setInt(key, now.year);
   }
 
   void _handlePayload(String? payload) {
