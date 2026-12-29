@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import '../config/app_flavor.dart';
 
 part 'device_info_provider.g.dart';
 
@@ -108,7 +109,7 @@ Future<DeviceProfile> deviceProfile(Ref ref) async {
   }
 
   return DeviceProfile(
-    isTv: isTv,
+    isTv: kTvOnly || isTv,
     isTablet: isTablet,
     isDesktopOS: isDesktopOS,
     physicalRamMb: physicalRamMb,

@@ -1079,7 +1079,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           providerName: activeProvider.name,
           onRetry: () => ref.read(homeDataProvider.notifier).fetch(),
           onSetupExtensions: () => const ExtensionsRoute().push<void>(context),
-          onGoToDownloads: () => const LibraryRoute().push<void>(context),
+          onGoToDownloads: isTv ? null : () => const LibraryRoute().push<void>(context),
           bottomPadding: _homeBottomPadding(
             context,
             isWidescreen: isWidescreen,
@@ -1095,7 +1095,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           errorDetails: message,
           onRetry: () => ref.read(homeDataProvider.notifier).fetch(),
           onSetupExtensions: () => const ExtensionsRoute().push<void>(context),
-          onGoToDownloads: () => const LibraryRoute().push<void>(context),
+          onGoToDownloads: isTv ? null : () => const LibraryRoute().push<void>(context),
           bottomPadding: _homeBottomPadding(
             context,
             isWidescreen: isWidescreen,

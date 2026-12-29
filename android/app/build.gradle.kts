@@ -22,6 +22,22 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
 
+    flavorDimensions += "app"
+
+    productFlavors {
+        create("phone") {
+            dimension = "app"
+            applicationId = "yume.flix.by.nzr"
+        }
+        create("tv") {
+            dimension = "app"
+            applicationId = "yume.flix.tv.by.nzr"
+            versionCode = 100
+            versionName = "1.0.0"
+            resValue("string", "app_name", "YumeFlix TV")
+        }
+    }
+
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "yume.flix.by.nzr"

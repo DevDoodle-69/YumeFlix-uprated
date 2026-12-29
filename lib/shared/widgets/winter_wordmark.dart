@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/config/app_flavor.dart';
 import '../../core/theme/winter_theme.dart';
 
 /// Winter wordmark dressing (Dec 10–Jan 20 only): a small Santa hat
@@ -17,7 +18,7 @@ class WinterWordmark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!winterThemeActive(WinterThemeMode.auto, DateTime.now())) {
+    if (kTvOnly || !winterThemeActive(WinterThemeMode.auto, DateTime.now())) {
       return child;
     }
     // Exact spec: hat width 1.44x cap-height (~28.8dp at 28pt),

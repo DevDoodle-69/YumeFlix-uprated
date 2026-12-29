@@ -1,3 +1,4 @@
+import 'package:yumeflix/core/config/app_flavor.dart';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -285,7 +286,7 @@ class EpisodeCard extends HookConsumerWidget {
                             event.logicalKey ==
                                 LogicalKeyboardKey.contextMenu ||
                             event.logicalKey == LogicalKeyboardKey.f10;
-                        if (event is KeyDownEvent && isMenu) {
+                        if (!kTvOnly && event is KeyDownEvent && isMenu) {
                           triggerDownload();
                           return KeyEventResult.handled;
                         }
@@ -372,7 +373,7 @@ class EpisodeCard extends HookConsumerWidget {
                         ),
                       ),
                     )
-                  else
+                  else if (!kTvOnly)
                     _buildActionButtons(
                       context,
                       ref,

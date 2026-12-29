@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/config/app_flavor.dart';
 import '../../../core/providers/locale_provider.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/design_tokens.dart';
@@ -56,6 +57,59 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final generalSettings = ref.watch(generalSettingsProvider);
 
     final groups = <Widget>[
+      if (kTvOnly) ...[
+        SettingsGroup(
+          title: 'Sources',
+          description: 'Where streams come from',
+          children: [
+            SettingsTile(
+              icon: Icons.extension_rounded,
+              title: 'Extensions & Repositories',
+              subtitle: 'Install and manage providers',
+              onTap: () => const ExtensionsRoute().go(context),
+            ),
+            const ExtensionPacksTile(),
+          ],
+        ),
+        SettingsGroup(
+          title: 'Playback',
+          description: 'Player and stream quality',
+          children: [
+            SettingsTile(
+              icon: Icons.play_circle_outline_rounded,
+              title: l10n.player,
+              subtitle: 'Quality, decoding and controls',
+              onTap: () => const PlayerSettingsRoute().go(context),
+            ),
+            const DataSaverTile(),
+          ],
+        ),
+        const SettingsGroup(
+          title: 'Subtitles & Audio',
+          description: 'Preferred languages',
+          children: [
+            PreferredAudioLanguageTile(),
+            PreferredSubtitleLanguageTile(),
+          ],
+        ),
+        _cacheGroup(context, ref, l10n, generalSettings),
+        SettingsGroup(
+          title: l10n.about,
+          children: [
+            SettingsTile(
+              icon: Icons.info_outline_rounded,
+              title: l10n.version,
+              subtitle: ref.watch(appVersionProvider).when(
+                    data: (version) => version,
+                    loading: () => l10n.calculating,
+                    error: (_, _) => 'YumeFlix TV',
+                  ),
+              isLast: true,
+              onTap: () {},
+            ),
+          ],
+        ),
+      ] else ...[
       SettingsGroup(
         title: 'Sources & Extensions',
         description: 'Where streams come from',
@@ -118,6 +172,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _appearanceGroup(context, ref, l10n, themeMode, generalSettings),
       _cacheGroup(context, ref, l10n, generalSettings),
       _aboutGroup(context, ref, l10n),
+      ],
     ];
 
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -342,6 +397,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           subtitle: l10n.resetDataSubtitle,
           onTap: () => showResetDataDialog(context, ref),
         ),
+        if (!kTvOnly)
         SettingsTile(
           icon: Icons.delete_forever_rounded,
           title: l10n.factoryReset,

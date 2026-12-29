@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart'
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/config/app_flavor.dart';
 import '../../core/curation/curated_core.dart';
 import '../../core/extensions/extension_manager.dart';
 import '../../core/storage/settings_repository.dart';
@@ -323,7 +324,7 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState>
             ),
           );
           final waitForChoice =
-              !resume && !persisted.hasCompletedOnboarding;
+              !kTvOnly && !resume && !persisted.hasCompletedOnboarding;
           _setState(
             state.copyWith(
               // Step 1 waits for Continue: NO auto-download before
@@ -335,6 +336,7 @@ class FirstRunSetupController extends Notifier<FirstRunSetupState>
               isResume: resume,
               items: const [],
               onboardingStep: waitForChoice ? 1 : 2,
+              hasCompletedOnboarding: kTvOnly || persisted.hasCompletedOnboarding,
               message: resume
                   ? 'Finishing your setup from last time.'
                   : 'Pick your language — Hindi core providers install first. '

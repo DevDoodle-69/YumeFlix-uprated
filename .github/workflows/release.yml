@@ -154,10 +154,10 @@ jobs:
           JSON_EOF
 
       - name: Build Split APKs
-        run: flutter build apk --release --split-per-abi --dart-define-from-file=dart-defines.json
+        run: flutter build apk --release --flavor phone --split-per-abi --dart-define-from-file=dart-defines.json
 
       - name: Build Universal APK
-        run: flutter build apk --release --dart-define-from-file=dart-defines.json
+        run: flutter build apk --release --flavor phone --dart-define-from-file=dart-defines.json
 
       - name: Rename APKs
         run: |

@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart'; // For kReleaseMode
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'core/config/app_flavor.dart';
 import 'core/theme/theme_provider.dart';
 import 'core/router/app_router.dart';
 import 'core/notifications/release_notification_service.dart';
@@ -60,7 +61,7 @@ void main() async {
 
   // Release notifications (3.4.5): local notifications + periodic
   // WorkManager check. Android-only inside; never blocks first frame.
-  unawaited(ReleaseNotificationService.instance.initialize());
+  if (!kTvOnly) unawaited(ReleaseNotificationService.instance.initialize());
 
   // Cap Flutter's image cache. Default is 1000 entries / 100 MB which is too
   // generous for low-RAM TVs and even most phones — decoded TMDB posters fill
@@ -281,13 +282,13 @@ class _MyAppState extends ConsumerState<MyApp> {
     // which needs the scope this widget sits inside.
     ref.read(fullScreenModeProvider.notifier).initialize();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(downloadServiceProvider).init();
+      if (!kTvOnly) ref.read(downloadServiceProvider).init();
       unawaited(_loadInstalledExtensions());
       // --- YumeFlix 2.11.0 in-app updates (Worker C) — begin ---
       // Fire-and-forget: the coordinator checks GitHub at most once a day,
       // in the background, and never blocks startup. Dialogs use the root
       // navigator's context (app_router.dart: rootNavigatorKey).
-      unawaited(
+      if (!kTvOnly) unawaited(
         UpdateCoordinator.instance.attach(
           dialogContext: () => rootNavigatorKey.currentContext,
         ),
@@ -373,7 +374,7 @@ class _MyAppState extends ConsumerState<MyApp> {
 
   @override
   Widget build(BuildContext context) {
-    final themeMode = ref.watch(appThemeModeProvider);
+    final themeMode = kTvOnly ? ThemeMode.dark : ref.watch(appThemeModeProvider);
     final appRouter = ref.watch(appRouterProvider);
     // Notification tap -> TMDB details (also replays a cold-start tap).
     ReleaseNotificationService.instance.onTap = (target) {
@@ -409,7 +410,7 @@ class _MyAppState extends ConsumerState<MyApp> {
           scaffoldMessengerKey: ref
               .read(notificationServiceProvider)
               .messengerKey,
-          title: 'YumeFlix',
+          title: kAppDisplayName,
           debugShowCheckedModeBanner: false,
           themeMode: themeMode,
           theme: lightDynamic != null
@@ -469,7 +470,7 @@ class _MyAppState extends ConsumerState<MyApp> {
             // Winter theme (3.4.5): light interactive snow, auto
             // Dec 10–Jan 20, never over the player. Under the toast
             // layer so toasts stay readable above the snow.
-            result = WinterSnowOverlay(child: result);
+            if (!kTvOnly) result = WinterSnowOverlay(child: result);
             result = M3ToastOverlay(child: result);
 
             // One glass-quality answer for the whole tree: real backdrop
