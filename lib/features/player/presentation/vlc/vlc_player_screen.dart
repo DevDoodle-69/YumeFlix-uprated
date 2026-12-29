@@ -1442,7 +1442,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
 
     // The outgoing attempt's last position goes to history before it is
     // forgotten: the sample is cleared on the next line.
-    _flushProgress();
+    try { _flushProgress(); } catch (_) {}
 
     // Per attempt, not per session. "Did this source play" and the
     // end-of-media check both ask about this media, and a sample left behind
@@ -4292,7 +4292,9 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // resolve stops the probe race it armed.
     _generation++;
     _resolveGeneration++;
-    _abandonPendingResolve();
+    try {
+      _abandonPendingResolve();
+    } catch (_) {}
     // Nothing scheduled may re-resolve or reopen behind the pop.
     _reopenTimer?.cancel();
     _reopenTimer = null;
@@ -4306,7 +4308,10 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // could re-pin landscape over it. The service makes the restore
     // terminal, so ticks during the transition cannot undo it, and dispose
     // re-issues it if this one failed at the channel.
-    if (_controller.isAttached) {
+    // Startup (Getting links/connecting, no picture): cancel jobs
+    // and leave immediately; awaiting a half-attached engine here
+    // was the TV back-crash path.
+    if (_sawFrames && _controller.isAttached) {
       try {
         // Pause first: halts frame queueing into the surface immediately.
         // Stop is async/native-background now; the cap only bounds leaving.
@@ -4324,7 +4329,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
     // details route asserted portrait per rebuild — the spin loop. The
     // service now treats a delivered restore as final; dispose remains
     // only as the retry if this request failed at the channel.
-    _orientation.onBack(_form);
+    try { _orientation.onBack(_form); } catch (_) {}
     if (!mounted) return;
     final navigator = Navigator.of(context);
     // The player is normally pushed over something. If it is not - a deep link
