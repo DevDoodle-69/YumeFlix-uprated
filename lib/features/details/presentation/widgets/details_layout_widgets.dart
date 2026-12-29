@@ -244,7 +244,6 @@ class DetailsActionButtons extends HookConsumerWidget {
     // whatever episodes the item already carries.
     final isLivestream = item.contentType == MultimediaContentType.livestream;
     final episodeList = details?.episodes ?? item.episodes;
-    final isTv = ref.watch(deviceProfileProvider).asData?.value.isTv ?? false;
     final showDownload =
         !isTv &&
         !isLivestream &&
