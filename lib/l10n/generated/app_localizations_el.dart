@@ -813,6 +813,12 @@ class AppLocalizationsEl extends AppLocalizations {
   String get play => 'Αναπαραγωγή';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'Επαλήθευση πηγής και μεγέθους...';
 
   @override

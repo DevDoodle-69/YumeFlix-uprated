@@ -813,6 +813,12 @@ class AppLocalizationsRu extends AppLocalizations {
   String get play => 'Смотреть';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'Проверка источника и размера...';
 
   @override

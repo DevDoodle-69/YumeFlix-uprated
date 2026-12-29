@@ -784,6 +784,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get play => '播放';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => '正在验证来源和大小...';
 
   @override

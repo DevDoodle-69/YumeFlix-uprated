@@ -809,6 +809,12 @@ class AppLocalizationsPa extends AppLocalizations {
   String get play => 'ਚਲਾਓ';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'ਸਰੋਤ ਅਤੇ ਆਕਾਰ ਦੀ ਪੁਸ਼ਟੀ ਕੀਤੀ ਜਾ ਰਹੀ ਹੈ...';
 
   @override

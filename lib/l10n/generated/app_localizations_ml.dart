@@ -818,6 +818,12 @@ class AppLocalizationsMl extends AppLocalizations {
   String get play => 'പ്ലേ ചെയ്യുക';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'ഉറവിടവും വലുപ്പവും പരിശോധിക്കുന്നു...';
 
   @override

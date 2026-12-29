@@ -799,6 +799,12 @@ class AppLocalizationsHe extends AppLocalizations {
   String get play => 'נגן';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'מאמת מקור וגודל...';
 
   @override

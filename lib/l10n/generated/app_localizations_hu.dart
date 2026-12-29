@@ -811,6 +811,12 @@ class AppLocalizationsHu extends AppLocalizations {
   String get play => 'Lejátszás';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'Ellenőrzés...';
 
   @override

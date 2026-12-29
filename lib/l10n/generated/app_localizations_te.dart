@@ -815,6 +815,12 @@ class AppLocalizationsTe extends AppLocalizations {
   String get play => 'ప్లే చేయండి';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'మూలం & పరిమాణాన్ని ధృవీకరిస్తున్నాము...';
 
   @override

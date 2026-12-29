@@ -812,6 +812,12 @@ class AppLocalizationsNl extends AppLocalizations {
   String get play => 'Afspelen';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'Bron en grootte verifiëren...';
 
   @override

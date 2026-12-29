@@ -818,6 +818,12 @@ class AppLocalizationsTa extends AppLocalizations {
   String get play => 'பிளே செய்';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize =>
       'மூலம் மற்றும் அளவு சரிபார்க்கப்படுகிறது...';
 

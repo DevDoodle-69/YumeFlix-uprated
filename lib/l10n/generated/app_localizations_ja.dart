@@ -789,6 +789,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get play => '再生';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'ソースとサイズを確認中...';
 
   @override

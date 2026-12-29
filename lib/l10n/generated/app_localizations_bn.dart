@@ -812,6 +812,12 @@ class AppLocalizationsBn extends AppLocalizations {
   String get play => 'চালান';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'উৎস এবং সাইজ যাচাই করা হচ্ছে...';
 
   @override

@@ -787,6 +787,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get play => '재생';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => '소스 및 크기 확인 중...';
 
   @override

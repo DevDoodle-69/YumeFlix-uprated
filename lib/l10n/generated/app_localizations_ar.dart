@@ -813,6 +813,12 @@ class AppLocalizationsAr extends AppLocalizations {
   String get play => 'تشغيل';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'جارٍ التحقق من المصدر والحجم...';
 
   @override

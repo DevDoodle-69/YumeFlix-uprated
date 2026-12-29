@@ -808,6 +808,12 @@ class AppLocalizationsGu extends AppLocalizations {
   String get play => 'ચલાવો';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'સ્રોત અને કદ ચકાસી રહ્યા છીએ...';
 
   @override

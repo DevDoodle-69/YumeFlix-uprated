@@ -808,6 +808,12 @@ class AppLocalizationsMr extends AppLocalizations {
   String get play => 'सुरू करा';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'स्रोत आणि आकार सत्यापित करत आहे...';
 
   @override

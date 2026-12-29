@@ -813,6 +813,12 @@ class AppLocalizationsLv extends AppLocalizations {
   String get play => 'Atskaņot';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'Pārbauda avotu un izmēru...';
 
   @override

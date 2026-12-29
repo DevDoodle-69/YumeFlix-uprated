@@ -814,6 +814,12 @@ class AppLocalizationsRo extends AppLocalizations {
   String get play => 'Redă';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'Se verifică sursa și dimensiunea...';
 
   @override

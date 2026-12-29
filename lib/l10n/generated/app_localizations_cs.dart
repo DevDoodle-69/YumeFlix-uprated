@@ -810,6 +810,12 @@ class AppLocalizationsCs extends AppLocalizations {
   String get play => 'Přehrát';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'Ověřování...';
 
   @override

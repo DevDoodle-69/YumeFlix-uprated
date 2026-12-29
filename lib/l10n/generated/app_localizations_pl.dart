@@ -807,6 +807,12 @@ class AppLocalizationsPl extends AppLocalizations {
   String get play => 'Odtwórz';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'Weryfikacja...';
 
   @override

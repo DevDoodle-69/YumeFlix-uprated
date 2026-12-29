@@ -809,6 +809,12 @@ class AppLocalizationsHi extends AppLocalizations {
   String get play => 'चलाएं';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'स्रोत और आकार की पुष्टि की जा रही है...';
 
   @override

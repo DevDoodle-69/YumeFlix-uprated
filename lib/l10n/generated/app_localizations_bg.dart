@@ -803,6 +803,12 @@ class AppLocalizationsBg extends AppLocalizations {
   String get play => 'Пуснете';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'Проверка...';
 
   @override

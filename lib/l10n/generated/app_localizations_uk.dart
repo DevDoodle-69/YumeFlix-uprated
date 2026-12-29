@@ -813,6 +813,12 @@ class AppLocalizationsUk extends AppLocalizations {
   String get play => 'Дивитися';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'Перевірка джерела та розміру...';
 
   @override

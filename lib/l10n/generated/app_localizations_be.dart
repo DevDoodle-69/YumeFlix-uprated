@@ -812,6 +812,12 @@ class AppLocalizationsBe extends AppLocalizations {
   String get play => 'Глядзець';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'Праверка крыніцы і памеру...';
 
   @override

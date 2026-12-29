@@ -818,6 +818,12 @@ class AppLocalizationsFr extends AppLocalizations {
   String get play => 'Lire';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize =>
       'Vérification de la source et de la taille...';
 

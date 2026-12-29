@@ -805,6 +805,12 @@ class AppLocalizationsHr extends AppLocalizations {
   String get play => 'Reproduciraj';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'Provjera...';
 
   @override

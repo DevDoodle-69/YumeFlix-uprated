@@ -808,6 +808,12 @@ class AppLocalizationsAs extends AppLocalizations {
   String get play => 'চাওক';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'উৎস আৰু আকাৰৰ সত্যতা নিৰূপণ কৰা হৈছে...';
 
   @override

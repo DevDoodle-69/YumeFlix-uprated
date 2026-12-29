@@ -811,6 +811,12 @@ class AppLocalizationsUr extends AppLocalizations {
   String get play => 'چلائیں';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'ذریعہ اور سائز کی تصدیق کی جا رہی ہے...';
 
   @override

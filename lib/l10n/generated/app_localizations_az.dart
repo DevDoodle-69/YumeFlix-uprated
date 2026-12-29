@@ -813,6 +813,12 @@ class AppLocalizationsAz extends AppLocalizations {
   String get play => 'Oynat';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'Mənbə və ölçü yoxlanılır...';
 
   @override

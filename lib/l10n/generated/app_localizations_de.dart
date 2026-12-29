@@ -813,6 +813,12 @@ class AppLocalizationsDe extends AppLocalizations {
   String get play => 'Abspielen';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'Quelle & Größe werden geprüft...';
 
   @override

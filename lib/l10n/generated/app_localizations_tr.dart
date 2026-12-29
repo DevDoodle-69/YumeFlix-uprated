@@ -813,6 +813,12 @@ class AppLocalizationsTr extends AppLocalizations {
   String get play => 'Oynat';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'Kaynak ve boyut doğrulanıyor...';
 
   @override

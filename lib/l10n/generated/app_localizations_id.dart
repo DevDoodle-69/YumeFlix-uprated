@@ -807,6 +807,12 @@ class AppLocalizationsId extends AppLocalizations {
   String get play => 'Putar';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'Memverifikasi sumber & ukuran...';
 
   @override

@@ -810,6 +810,12 @@ class AppLocalizationsSv extends AppLocalizations {
   String get play => 'Spela';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'Verifierar källa och storlek...';
 
   @override

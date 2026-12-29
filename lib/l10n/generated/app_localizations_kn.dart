@@ -819,6 +819,12 @@ class AppLocalizationsKn extends AppLocalizations {
   String get play => 'ಪ್ಲೇ ಮಾಡಿ';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize =>
       'ಮೂಲ ಮತ್ತು ಗಾತ್ರವನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ...';
 

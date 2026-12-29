@@ -981,10 +981,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   /// Bottom scroll padding so the last section can scroll fully
   /// clear of the floating dock (+ safe area), with real breathing
   /// room above the dock — not just touching it.
-  /// [CustomBottomNavBar.contentBottomPadding] already includes the
-  /// reserved dock height (inside the shell via the injected
-  /// MediaQuery padding, outside it by reserving the dock itself),
-  /// so nothing is added on top of it beyond breathing room.
+  /// Reserve exactly the floating dock's real height (62 dp pill +
+  /// system gesture inset + 12 dp float margin) plus 24 dp of
+  /// breathing room above it. Do not derive this from the shell's
+  /// injected MediaQuery padding: that padding already contains the
+  /// system inset *and* the full dock reserve, so adding breathing
+  /// room to it double-counted the inset and pushed first-Home
+  /// actions into/behind the dock on shorter phones (3.5.3).
   /// Widescreen/TV has no dock, so it only needs breathing room.
   double _homeBottomPadding(
     BuildContext context, {
@@ -993,7 +996,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (isWidescreen) {
       return MediaQuery.paddingOf(context).bottom + 32;
     }
-    return CustomBottomNavBar.contentBottomPadding(context) + 24;
+    return CustomBottomNavBar.reservedHeightFor(context) + 24;
   }
 
   Widget _buildBody(
@@ -1367,109 +1370,134 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final setupIncomplete =
         setup.phase == FirstRunPhase.offline ||
         (setup.phase == FirstRunPhase.finished && setup.hasFailures);
-    // Centred above the floating dock (dock clearance as bottom
-    // padding), so Select Provider / Set up extensions can never
-    // sit under the dock and have their taps eaten by it.
-    return HomeCenteredScrollView(
-      bottomPadding: _homeBottomPadding(context, isWidescreen: isWidescreen),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const _FannedGlassPlaceholders(),
-          const SizedBox(height: 28),
-          Text(
-            l10n.selectProviderToStart,
+    // Centred above the floating dock (exact dock clearance as
+    // bottom padding). On shorter phones the old tall column made
+    // Finish setup / Select provider start underneath the dock and
+    // required a scroll before either action was fully visible, so
+    // compact the artwork/spacing and keep the two primary actions
+    // side-by-side in one row (3.5.3).
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = !isWidescreen && constraints.maxHeight < 720;
+        final finishButton = FilledButton.icon(
+          key: const ValueKey('home-no-provider-finish-setup'),
+          autofocus: isWidescreen,
+          onPressed: () =>
+              unawaited(resumeFirstRunSetupWithPopup(context, ref)),
+          icon: const Icon(Icons.download_rounded, size: 18),
+          label: const Text(
+            'Finish setup',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
-            style: theme.textTheme.headlineMedium,
           ),
-          const SizedBox(height: 10),
-          Text(
-            isWidescreen ? l10n.selectProvider : l10n.tapExtensionIcon,
+          style: FilledButton.styleFrom(
+            alignment: Alignment.center,
+            minimumSize: const Size(0, 48),
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 12 : 24,
+              vertical: 14,
+            ),
+            shape: const RoundedRectangleBorder(
+              borderRadius: YumeDesign.pillRadius,
+            ),
+          ),
+        );
+        final selectButton = FilledButton.icon(
+          key: const ValueKey('home-no-provider-select'),
+          autofocus: isWidescreen && !setupIncomplete,
+          onPressed: () => _showProviderSelector(context),
+          icon: const Icon(Icons.extension_rounded, size: 18),
+          label: Text(
+            l10n.selectProvider,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium,
           ),
-          const SizedBox(height: 24),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            alignment: WrapAlignment.center,
-            children: [
-              if (setupIncomplete)
-                FilledButton.icon(
-                  key: const ValueKey('home-no-provider-finish-setup'),
-                  autofocus: isWidescreen,
-                  onPressed: () =>
-                      unawaited(resumeFirstRunSetupWithPopup(context, ref)),
-                  icon: const Icon(Icons.download_rounded, size: 18),
-                  label: const Text(
-                    'Finish setup',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                  ),
-                  style: FilledButton.styleFrom(
-                    alignment: Alignment.center,
-                    minimumSize: const Size(0, 48),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 14,
-                    ),
-                    shape: const RoundedRectangleBorder(
-                      borderRadius: YumeDesign.pillRadius,
-                    ),
-                  ),
-                ),
-              FilledButton.icon(
-                key: const ValueKey('home-no-provider-select'),
-                autofocus: isWidescreen && !setupIncomplete,
-                onPressed: () => _showProviderSelector(context),
-                icon: const Icon(Icons.extension_rounded, size: 18),
-                // Button.icon already flexes the label; ellipsis
-                // here is what truncates a long translation.
-                label: Text(
-                  l10n.selectProvider,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                ),
-                style: FilledButton.styleFrom(
-                  alignment: Alignment.center,
-                  minimumSize: const Size(0, 48),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 14,
-                  ),
-                  shape: const RoundedRectangleBorder(
-                    borderRadius: YumeDesign.pillRadius,
-                  ),
-                ),
-              ),
-              OutlinedButton.icon(
-                key: const ValueKey('home-no-provider-setup-extensions'),
-                onPressed: () => const ExtensionsRoute().push<void>(context),
-                icon: const Icon(Icons.extension_rounded, size: 18),
-                label: Text(
-                  l10n.extensionSetupAction,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                ),
-                style: OutlinedButton.styleFrom(
-                  alignment: Alignment.center,
-                  minimumSize: const Size(0, 48),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 14,
-                  ),
-                  shape: const RoundedRectangleBorder(
-                    borderRadius: YumeDesign.pillRadius,
-                  ),
-                ),
-              ),
-            ],
+          style: FilledButton.styleFrom(
+            alignment: Alignment.center,
+            minimumSize: const Size(0, 48),
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 12 : 24,
+              vertical: 14,
+            ),
+            shape: const RoundedRectangleBorder(
+              borderRadius: YumeDesign.pillRadius,
+            ),
           ),
-        ],
-      ),
+        );
+        final extensionsButton = OutlinedButton.icon(
+          key: const ValueKey('home-no-provider-setup-extensions'),
+          onPressed: () => const ExtensionsRoute().push<void>(context),
+          icon: const Icon(Icons.extension_rounded, size: 18),
+          label: Text(
+            l10n.extensionSetupAction,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+          ),
+          style: OutlinedButton.styleFrom(
+            alignment: Alignment.center,
+            minimumSize: const Size(0, 48),
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 12 : 24,
+              vertical: 14,
+            ),
+            shape: const RoundedRectangleBorder(
+              borderRadius: YumeDesign.pillRadius,
+            ),
+          ),
+        );
+
+        return HomeCenteredScrollView(
+          bottomPadding: _homeBottomPadding(
+            context,
+            isWidescreen: isWidescreen,
+          ),
+          topPadding: compact ? 8 : 32,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                _FannedGlassPlaceholders(height: compact ? 132 : 196),
+                SizedBox(height: compact ? 16 : 28),
+                Text(
+                  l10n.selectProviderToStart,
+                  textAlign: TextAlign.center,
+                  style: compact
+                      ? theme.textTheme.titleLarge
+                      : theme.textTheme.headlineMedium,
+                ),
+                SizedBox(height: compact ? 8 : 10),
+                Text(
+                  isWidescreen ? l10n.selectProvider : l10n.tapExtensionIcon,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium,
+                ),
+                SizedBox(height: compact ? 16 : 24),
+                Row(
+                  children: [
+                    if (setupIncomplete) ...[
+                      Expanded(child: finishButton),
+                      const SizedBox(width: 12),
+                      Expanded(child: selectButton),
+                    ] else ...[
+                      Expanded(child: selectButton),
+                      const SizedBox(width: 12),
+                      Expanded(child: extensionsButton),
+                    ],
+                  ],
+                ),
+                if (setupIncomplete) ...[
+                  const SizedBox(height: 12),
+                  SizedBox(width: double.infinity, child: extensionsButton),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -2098,17 +2126,17 @@ class _HomeHeroState extends State<_HomeHero>
     // is decoded (max 2s, then advance anyway — poster fallback and
     // dark backing carry it). Pause conditions re-checked on land.
     _advancePending = true;
-    pending
-        .timeout(const Duration(seconds: 2), onTimeout: () {})
-        .whenComplete(() {
-          _advancePending = false;
-          if (!mounted || _index == target) return;
-          if (!_canAutoAdvance && !_pointerDown) {
-            // Focus/hover/background pause landed meanwhile: stay.
-            if (_focused || _hovered || !_resumed || !_visible) return;
-          }
-          _goTo(target);
-        });
+    pending.timeout(const Duration(seconds: 2), onTimeout: () {}).whenComplete(
+      () {
+        _advancePending = false;
+        if (!mounted || _index == target) return;
+        if (!_canAutoAdvance && !_pointerDown) {
+          // Focus/hover/background pause landed meanwhile: stay.
+          if (_focused || _hovered || !_resumed || !_visible) return;
+        }
+        _goTo(target);
+      },
+    );
   }
 
   void previous() {
@@ -2434,45 +2462,45 @@ class _HomeHeroState extends State<_HomeHero>
                       child: Align(
                         alignment: Alignment.bottomLeft,
                         child: AnimatedBuilder(
-                        animation: _crossfade,
-                        builder: (context, _) {
-                          if (previousBlock == null || _reduceMotion) {
-                            return currentBlock;
-                          }
-                          final t = _crossfade.value;
-                          // Outgoing: gone by t=0.35, easing in (fast finish).
-                          final outT = Curves.easeIn.transform(
-                            (t / 0.25).clamp(0.0, 1.0),
-                          );
-                          // Incoming: starts at t=0.30 (outgoing already
-                          // ~85% faded), eases out to rest.
-                          final inT = t <= 0.25
-                              ? 0.0
-                              : YumeDesign.curveEntrance.transform(
-                                  ((t - 0.25) / 0.50).clamp(0.0, 1.0),
-                                );
-                          return Stack(
-                            alignment: Alignment.bottomLeft,
-                            children: [
-                              IgnorePointer(
-                                child: Opacity(
-                                  opacity: 1 - outT,
-                                  child: Transform.translate(
-                                    offset: Offset(0, -10 * outT),
-                                    child: previousBlock,
+                          animation: _crossfade,
+                          builder: (context, _) {
+                            if (previousBlock == null || _reduceMotion) {
+                              return currentBlock;
+                            }
+                            final t = _crossfade.value;
+                            // Outgoing: gone by t=0.35, easing in (fast finish).
+                            final outT = Curves.easeIn.transform(
+                              (t / 0.25).clamp(0.0, 1.0),
+                            );
+                            // Incoming: starts at t=0.30 (outgoing already
+                            // ~85% faded), eases out to rest.
+                            final inT = t <= 0.25
+                                ? 0.0
+                                : YumeDesign.curveEntrance.transform(
+                                    ((t - 0.25) / 0.50).clamp(0.0, 1.0),
+                                  );
+                            return Stack(
+                              alignment: Alignment.bottomLeft,
+                              children: [
+                                IgnorePointer(
+                                  child: Opacity(
+                                    opacity: 1 - outT,
+                                    child: Transform.translate(
+                                      offset: Offset(0, -10 * outT),
+                                      child: previousBlock,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              Opacity(
-                                opacity: inT,
-                                child: Transform.translate(
-                                  offset: Offset(0, 14 * (1 - inT)),
-                                  child: currentBlock,
+                                Opacity(
+                                  opacity: inT,
+                                  child: Transform.translate(
+                                    offset: Offset(0, 14 * (1 - inT)),
+                                    child: currentBlock,
+                                  ),
                                 ),
-                              ),
-                            ],
-                          );
-                        },
+                              ],
+                            );
+                          },
                         ),
                       ),
                     );
@@ -2667,7 +2695,9 @@ class _HomeHeroState extends State<_HomeHero>
       children: [
         if (_previousIndex != null)
           AnimatedBuilder(
-            key: ValueKey('hero-prev-${widget.items[_previousIndex!].url}-$_previousIndex'),
+            key: ValueKey(
+              'hero-prev-${widget.items[_previousIndex!].url}-$_previousIndex',
+            ),
             animation: _crossfade,
             builder: (context, _) {
               final t = Curves.easeInOutCubic.transform(_crossfade.value);
@@ -2727,7 +2757,8 @@ class _HomeHeroState extends State<_HomeHero>
       // dark backing gradient behind the stack carries the frame
       // while loading; on error fall back to the poster art.
       placeholder: (context) => const SizedBox.expand(),
-      errorWidget: (context) => item.posterImageUrl.isEmpty ||
+      errorWidget: (context) =>
+          item.posterImageUrl.isEmpty ||
               item.posterImageUrl == item.backdropImageUrl
           ? const SizedBox.expand()
           : ArtworkImage(
@@ -2931,10 +2962,13 @@ class _FeaturedFan extends ConsumerWidget {
 /// Three tilted glass placeholder cards for the no-provider state —
 /// the fan treatment with no artwork to show yet. Pure decoration.
 class _FannedGlassPlaceholders extends StatelessWidget {
-  const _FannedGlassPlaceholders();
+  final double height;
+
+  const _FannedGlassPlaceholders({this.height = 196});
 
   @override
   Widget build(BuildContext context) {
+    final scale = height / 196;
     Widget panel(double angle, double drop, IconData icon) {
       return Transform.translate(
         offset: Offset(0, drop),
@@ -2944,11 +2978,11 @@ class _FannedGlassPlaceholders extends StatelessWidget {
             borderRadius: YumeDesign.cardRadius,
             padding: EdgeInsets.zero,
             child: SizedBox(
-              width: 104,
-              height: 156,
+              width: 104 * scale,
+              height: 156 * scale,
               child: Icon(
                 icon,
-                size: 34,
+                size: 34 * scale,
                 color: Colors.white.withValues(alpha: 0.55),
               ),
             ),
@@ -2958,13 +2992,19 @@ class _FannedGlassPlaceholders extends StatelessWidget {
     }
 
     return SizedBox(
-      height: 196,
+      height: height,
       child: Stack(
         clipBehavior: Clip.none,
         alignment: Alignment.topCenter,
         children: [
-          Positioned(left: 0, child: panel(-0.12, 22, Icons.movie_outlined)),
-          Positioned(right: 0, child: panel(0.12, 22, Icons.live_tv_outlined)),
+          Positioned(
+            left: 0,
+            child: panel(-0.12, 22 * scale, Icons.movie_outlined),
+          ),
+          Positioned(
+            right: 0,
+            child: panel(0.12, 22 * scale, Icons.live_tv_outlined),
+          ),
           panel(0.02, 0, Icons.extension_outlined),
         ],
       ),

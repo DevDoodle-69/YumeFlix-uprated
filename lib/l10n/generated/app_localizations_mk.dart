@@ -808,6 +808,12 @@ class AppLocalizationsMk extends AppLocalizations {
   String get play => 'Пушти';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'Проверка на извор и големина...';
 
   @override

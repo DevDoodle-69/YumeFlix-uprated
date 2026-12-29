@@ -798,6 +798,12 @@ class AppLocalizationsVi extends AppLocalizations {
   String get play => 'Phát';
 
   @override
+  String get watch => 'Watch';
+
+  @override
+  String get info => 'Info';
+
+  @override
   String get verifyingSourceSize => 'Đang xác minh nguồn & kích thước...';
 
   @override
