@@ -506,21 +506,28 @@ class _GlassIconButtonState extends State<GlassIconButton> {
       ),
     );
 
-    final tappable = Material(
-      color: Colors.transparent,
-      child: InkWell(
-        focusNode: widget.focusNode,
-        onKeyEvent: widget.onKeyEvent,
-        customBorder: const CircleBorder(),
-        onTap: widget.enabled ? widget.onTap : null,
-        onFocusChange: (focused) => setState(() => _focused = focused),
-        child: Opacity(
-          opacity: widget.enabled ? 1.0 : 0.35,
-          child: AnimatedScale(
-            scale: showFocus ? 1.08 : 1.0,
-            duration: YumeDesign.durationFast,
-            curve: YumeDesign.curveEmphasized,
-            child: button,
+    final tappable = Focus(
+      // InkWell.onKeyEvent is not in Flutter 3.47.5 (CI); the key
+      // handler lives on a non-focusable ancestor instead. Events
+      // bubble from the focused InkWell to here.
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: widget.onKeyEvent,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          focusNode: widget.focusNode,
+          customBorder: const CircleBorder(),
+          onTap: widget.enabled ? widget.onTap : null,
+          onFocusChange: (focused) => setState(() => _focused = focused),
+          child: Opacity(
+            opacity: widget.enabled ? 1.0 : 0.35,
+            child: AnimatedScale(
+              scale: showFocus ? 1.08 : 1.0,
+              duration: YumeDesign.durationFast,
+              curve: YumeDesign.curveEmphasized,
+              child: button,
+            ),
           ),
         ),
       ),
