@@ -9,6 +9,6 @@ void main() {
     expect(src.contains('_SnowCapsPainter'), isFalse);
     expect(src.contains('CustomPaint'), isFalse);
     expect(src.contains("Image.asset"), isTrue);
-    expect(src.contains('fontSize * 0.92'), isTrue);
+    expect(src.contains('fontSize * 0.68'), isTrue);
   });
 }
