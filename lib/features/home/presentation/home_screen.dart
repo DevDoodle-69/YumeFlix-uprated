@@ -1729,7 +1729,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     if (i > 0) const SizedBox(width: 6),
                     Container(
                       width: i == 0 ? 30 : 9,
-                      height: 4,
+                      height: 6,
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(
                           alpha: i == 0 ? 0.5 : 0.22,
@@ -2427,13 +2427,11 @@ class _HomeHeroState extends State<_HomeHero>
                             widget.items[_previousIndex!],
                             size,
                           );
-                    return AnimatedSize(
-                      duration: _reduceMotion
-                          ? Duration.zero
-                          : YumeDesign.heroCrossfadeDuration,
-                      curve: YumeDesign.curveEmphasized,
-                      alignment: Alignment.bottomLeft,
-                      child: AnimatedBuilder(
+                    return SizedBox(
+                      height: widget.isLarge ? 220 : 186,
+                      child: Align(
+                        alignment: Alignment.bottomLeft,
+                        child: AnimatedBuilder(
                         animation: _crossfade,
                         builder: (context, _) {
                           if (previousBlock == null || _reduceMotion) {
@@ -2442,12 +2440,12 @@ class _HomeHeroState extends State<_HomeHero>
                           final t = _crossfade.value;
                           // Outgoing: gone by t=0.35, easing in (fast finish).
                           final outT = Curves.easeIn.transform(
-                            (t / 0.35).clamp(0.0, 1.0),
+                            (t / 0.25).clamp(0.0, 1.0),
                           );
                           // Incoming: starts at t=0.30 (outgoing already
                           // ~85% faded), eases out to rest.
                           final inT = YumeDesign.curveEntrance.transform(
-                            ((t - 0.30) / 0.70).clamp(0.0, 1.0),
+                            ((t - 0.25) / 0.50).clamp(0.0, 1.0),
                           );
                           return Stack(
                             alignment: Alignment.bottomLeft,
@@ -2471,6 +2469,7 @@ class _HomeHeroState extends State<_HomeHero>
                             ],
                           );
                         },
+                        ),
                       ),
                     );
                   },
@@ -2506,9 +2505,9 @@ class _HomeHeroState extends State<_HomeHero>
                             // so neighbouring dots glide, never jump.
                             duration: _reduceMotion
                                 ? Duration.zero
-                                : YumeDesign.heroCrossfadeDuration,
-                            curve: YumeDesign.curveEmphasized,
-                            width: i == _index ? 30 : 9,
+                                : Duration(milliseconds: 300),
+                            curve: Curves.easeOutBack,
+                            width: i == _index ? 24 : 6,
                             height: 4,
                             decoration: BoxDecoration(
                               color: i == _index
@@ -2666,11 +2665,11 @@ class _HomeHeroState extends State<_HomeHero>
           AnimatedBuilder(
             animation: _crossfade,
             builder: (context, _) {
-              final t = YumeDesign.curveEmphasized.transform(_crossfade.value);
+              final t = Curves.easeInOutCubic.transform(_crossfade.value);
               return Opacity(
-                opacity: 1 - t,
+                opacity: 1,
                 child: Transform.scale(
-                  scale: 1 + 0.03 * t,
+                  scale: 1.0,
                   child: _artwork(
                     context,
                     widget.items[_previousIndex!],
