@@ -510,6 +510,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
   /// after the viewer has chosen something else is a hijack.
   Timer? _reopenTimer;
   Timer? _linksWatchdog;
+  int _linksSoftRetries = 0;
 
   /// Set while a hand-picked source is on trial, holding the session it
   /// interrupted. A pick that will not open must cost the viewer nothing, so
@@ -1069,7 +1070,24 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
             );
           }
           _publishPanelData();
+        } else if (_linksSoftRetries < 2) {
+          // Smart stuck watchdog: clear this flow's cache/state and
+          // soft-refresh inside the same window. The user is never
+          // kicked out; the screen stays open and retries itself.
+          _linksSoftRetries++;
+          sharedPrewarmCoordinator.cache.remove(
+            prewarmKey(itemUrl: widget.item.url, videoUrl: _videoUrl),
+          );
+          _forgetSources();
+          _resolved = null;
+          _tried.clear();
+          _exoFailedIndexes.clear();
+          _vlcFallbackIndexes.clear();
+          _setStatus('Refreshing links…');
+          _notify('Links were stuck — refreshing…');
+          unawaited(_start());
         } else {
+          // Still in-app: clean error + retry/server choices.
           _fail('Getting links timed out. Press OK to retry.');
         }
       });
@@ -1244,6 +1262,7 @@ class _VlcPlayerScreenState extends ConsumerState<VlcPlayerScreen>
       final manualList =
           _preloaded == null && (asking != null || forceProviderSearch);
       _linksWatchdog?.cancel();
+      _linksSoftRetries = 0;
       if (picked == null && manualList && resolved.streams.isNotEmpty) {
         _manualServerPick = true;
         _candidates = List<StreamResult>.unmodifiable(resolved.streams);
