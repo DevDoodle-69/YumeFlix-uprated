@@ -215,17 +215,41 @@ void main() {
   });
 
   group('isUpdateCheckDue', () {
-    test('never checked → due; <1 hour → not due; >1 hour → due', () {
+    test('never checked → due; <5 minutes → not due; >5 minutes → due', () {
       final now = DateTime.utc(2026, 11, 9, 12);
       expect(isUpdateCheckDue(null, now), isTrue);
       expect(
-        isUpdateCheckDue(now.subtract(const Duration(minutes: 30)), now),
+        isUpdateCheckDue(now.subtract(const Duration(minutes: 2)), now),
         isFalse,
       );
       expect(
-        isUpdateCheckDue(now.subtract(const Duration(hours: 2)), now),
+        isUpdateCheckDue(now.subtract(const Duration(minutes: 6)), now),
         isTrue,
       );
+    });
+  });
+
+  group('3.5.19 to forced 3.5.20 simulation', () {
+    test('forced release parses and is newer', () async {
+      final json = releaseJson(
+        tag: 'v3.5.20',
+        body: 'Backend improvements\nforced-update: true\n'
+            'min-supported-version: 3.5.20',
+        assets: [
+          {
+            'name': 'yumeflix-android-universal-v3.5.20.apk',
+            'browser_download_url': 'https://example.invalid/u.apk',
+            'size': 120062248,
+          },
+        ],
+      );
+      final release = await checkForUpdate(
+        currentVersion: '3.5.19',
+        fetchReleaseJson: (_) async => json,
+      );
+      expect(release?.version, '3.5.20');
+      expect(release?.forced, isTrue);
+      expect(release?.minSupportedVersion, '3.5.20');
     });
   });
 
@@ -318,10 +342,18 @@ void main() {
       expect(reopened.firstSeen('2.11.0'), first);
     });
 
-    test('recordCheck gates the hourly check', () async {
+    test('recordCheck gates resume checks, never cold launch', () async {
       expect(store.lastCheckMs, isNull);
       await store.recordCheck();
       expect(isUpdateCheckDue(store.lastCheckMs, fakeNow), isFalse);
+      expect(
+        shouldRunUpdateCheck(
+          launch: true,
+          lastCheck: store.lastCheckMs,
+          now: fakeNow,
+        ),
+        isTrue,
+      );
       fakeNow = fakeNow.add(const Duration(days: 1));
       expect(isUpdateCheckDue(store.lastCheckMs, fakeNow), isTrue);
     });

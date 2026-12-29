@@ -8,10 +8,11 @@
 import 'update_models.dart';
 import 'update_store.dart';
 
-/// How often the app may check GitHub for a new release. One hour:
-/// a daily debounce meant a release published after that day's check
-/// was invisible for up to 24h (the "no update notification" report).
-const Duration kUpdateCheckInterval = Duration(hours: 1);
+/// Resume checks are debounced briefly to avoid hammering GitHub when
+/// the user rapidly foregrounds the app. Cold launch is never debounced:
+/// a forced release published minutes after the previous check must be
+/// discovered immediately on the next launch.
+const Duration kUpdateCheckInterval = Duration(minutes: 5);
 
 /// How long after the user first sees (or dismisses) a version the app
 /// waits before downloading it on its own, in the background.
@@ -41,6 +42,15 @@ bool isUpdateCheckDue(DateTime? lastCheck, DateTime now) {
   if (lastCheck == null) return true;
   return now.difference(lastCheck) >= kUpdateCheckInterval;
 }
+
+/// Launch checks bypass every stored debounce/dismissal timestamp. The
+/// release itself still goes through [decideUpdateAction], so a dismissed
+/// optional update is not nagged, while a forced update always prompts.
+bool shouldRunUpdateCheck({
+  required bool launch,
+  required DateTime? lastCheck,
+  required DateTime now,
+}) => launch || isUpdateCheckDue(lastCheck, now);
 
 /// Decides what to do about [release] (null = no newer release known).
 ///

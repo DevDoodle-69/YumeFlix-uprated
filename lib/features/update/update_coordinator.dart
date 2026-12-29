@@ -101,7 +101,7 @@ class UpdateCoordinator with WidgetsBindingObserver {
     // Tapping the system update notification opens the update popup
     // directly (bypassing debounce/dismissal).
     ReleaseNotificationService.instance.onUpdateTap = (_) {
-      unawaited(_checkAndPrompt(force: true));
+      unawaited(_checkAndPrompt(forcePrompt: true, bypassDebounce: true));
     };
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -117,7 +117,7 @@ class UpdateCoordinator with WidgetsBindingObserver {
       // Persistence unavailable: the check simply never runs. Silent.
       _store = null;
     }
-    unawaited(maybeCheck());
+    unawaited(maybeCheck(launch: true));
   }
 
   void detach() {
@@ -150,37 +150,54 @@ class UpdateCoordinator with WidgetsBindingObserver {
     }
   }
 
-  /// The one debounced check entry point. Fire-and-forget, never throws,
-  /// never blocks startup, and at most once a day.
-  Future<void> maybeCheck() => _checkAndPrompt(force: false);
+  /// Check entry point. Cold launch always checks immediately; resume
+  /// checks use the short debounce. Fire-and-forget and never throws.
+  Future<void> maybeCheck({bool launch = false}) =>
+      _checkAndPrompt(forcePrompt: false, bypassDebounce: launch);
 
-  Future<void> _checkAndPrompt({required bool force}) async {
+  Future<void> _checkAndPrompt({
+    required bool forcePrompt,
+    required bool bypassDebounce,
+    int retry = 0,
+  }) async {
     final store = _store;
     final context = _dialogContext();
-    if (!_attached || store == null || _checking) return;
-    if (context == null) {
-      // Navigator not mounted yet: retry shortly instead of dropping
-      // the check until the next foreground.
-      Future<void>.delayed(
-        const Duration(seconds: 3),
-        () => unawaited(_checkAndPrompt(force: force)),
-      );
+    if (!_attached || store == null) return;
+    if (_checking || context == null || _downloadActive || _dialogOpen) {
+      // Never drop a launch/forced check because onboarding, another
+      // dialog, or a download won the first seconds. Retry in-app.
+      if (retry < 20) {
+        Future<void>.delayed(
+          const Duration(seconds: 3),
+          () => unawaited(
+            _checkAndPrompt(
+              forcePrompt: forcePrompt,
+              bypassDebounce: bypassDebounce,
+              retry: retry + 1,
+            ),
+          ),
+        );
+      }
       return;
     }
-    if (_downloadActive || _dialogOpen) return;
-    if (!force && !isUpdateCheckDue(store.lastCheckMs, _clock())) return;
+    if (!shouldRunUpdateCheck(
+      launch: bypassDebounce,
+      lastCheck: store.lastCheckMs,
+      now: _clock(),
+    )) {
+      return;
+    }
     _checking = true;
     try {
-      // Record the attempt before fetching: a failed check still counts
-      // against the daily budget, so a flaky network cannot make the app
-      // hammer GitHub on every launch.
-      await store.recordCheck();
       final currentVersion = await _installedVersion();
       if (currentVersion == null) return;
       final release = await checkForUpdate(
         currentVersion: currentVersion,
         fetchReleaseJson: _fetcher,
       );
+      // Record only after the fetch completes. Recording first meant a
+      // check moments before a forced release suppressed discovery.
+      await store.recordCheck();
       if (release == null) {
         forcedUpdatePending.value = null;
         return;
@@ -203,7 +220,7 @@ class UpdateCoordinator with WidgetsBindingObserver {
             );
         if (shown) await store.recordNotified(effective.version);
       }
-      if (force) {
+      if (forcePrompt) {
         await _showPrompt(store, effective);
         return;
       }

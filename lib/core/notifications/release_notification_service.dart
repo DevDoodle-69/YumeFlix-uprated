@@ -36,6 +36,7 @@ class ReleaseNotificationService {
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   bool _initialized = false;
+  Future<void>? _initializing;
 
   /// Set by the app shell once the router exists; receives tap payloads
   /// (including the cold-start launch payload, replayed on assignment).
@@ -68,6 +69,18 @@ class ReleaseNotificationService {
 
   Future<void> initialize() async {
     if (!_supported || _initialized) return;
+    final active = _initializing;
+    if (active != null) return active;
+    final future = _initialize();
+    _initializing = future;
+    try {
+      await future;
+    } finally {
+      if (identical(_initializing, future)) _initializing = null;
+    }
+  }
+
+  Future<void> _initialize() async {
     _initialized = true;
     const settings = InitializationSettings(
       android: AndroidInitializationSettings('@mipmap/ic_launcher'),
