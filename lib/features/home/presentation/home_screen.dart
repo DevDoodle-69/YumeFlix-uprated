@@ -1099,6 +1099,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         RefreshIndicator(
           onRefresh: () async => ref.read(homeDataProvider.notifier).fetch(),
           child: CustomScrollView(
+            // Preserve scroll across hero rotation / overlay rebuilds
+            // (3.5.1: position reset while hero auto-advanced).
+            key: const PageStorageKey<String>('home-scroll'),
             controller: _scrollController,
             // Pre-build rails below the fold so a fast scroll (or held
             // D-pad) never builds + decodes posters in the visible frame.

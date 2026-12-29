@@ -179,7 +179,9 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
         _flakes[i] = _Flake.spawn(_random, _size, anywhere: false, scale: _flakeScale);
       }
     }
-    if (mounted) setState(() {});
+    // No setState: CustomPaint repaints via the controller listenable,
+    // so the app subtree below never rebuilds at frame rate (that
+    // rebuild churn ate taps and reset scroll positions).
   }
 
   void _onPointer(PointerEvent event) {
@@ -231,42 +233,57 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _syncTicker();
         });
-        if (!active) return widget.child;
         final dark = Theme.of(context).brightness == Brightness.dark;
-        return ExcludeSemantics(child: Listener(
-          behavior: HitTestBehavior.translucent,
-          onPointerDown: _onPointer,
-          onPointerMove: _onPointer,
-          onPointerUp: (_) => _pointer = null,
-          onPointerCancel: (_) => _pointer = null,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              widget.child,
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: RepaintBoundary(
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        _ensureFlakes(constraints.biggest);
-                        return CustomPaint(
-                          painter: _SnowPainter(
-                            flakes: List.of(_flakes)
-                              ..sort((a, b) => a.depth.compareTo(b.depth)),
-                            dark: dark,
-                            elapsed: _elapsed,
-                            isTv: _isTv,
-                          ),
-                          size: constraints.biggest,
-                        );
-                      },
-                    ),
+        // STRUCTURE IS STABLE, always: Listener > Stack > [child,
+        // IgnorePointer paint]. The previous build returned
+        // `widget.child` bare when suppressed (detail/player/modal)
+        // and Listener>Stack>child when active — every navigation
+        // re-parented the Navigator subtree, which reset scroll
+        // positions and could eat the detail back-arrow tap during
+        // the restructure. Snow paint is IgnorePointer in every
+        // state; the translucent Listener only observes pointers
+        // for the playful scatter and never blocks the UI below.
+        return ExcludeSemantics(
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: active ? _onPointer : null,
+            onPointerMove: active ? _onPointer : null,
+            onPointerUp: (_) => _pointer = null,
+            onPointerCancel: (_) => _pointer = null,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                widget.child,
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: active
+                        ? RepaintBoundary(
+                            child: LayoutBuilder(
+                              builder: (context, constraints) {
+                                _ensureFlakes(constraints.biggest);
+                                return CustomPaint(
+                                  // Repaint via controller: flakes move
+                                  // without rebuilding this overlay or
+                                  // anything under it.
+                                  painter: _SnowPainter(
+                                    flakes: _flakes,
+                                    dark: dark,
+                                    elapsed: _elapsed,
+                                    isTv: _isTv,
+                                    repaint: _controller,
+                                  ),
+                                  size: constraints.biggest,
+                                );
+                              },
+                            ),
+                          )
+                        : const SizedBox.shrink(),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ));
+        );
       },
     );
   }
@@ -317,14 +334,10 @@ class _Flake {
     // 3.5.0 perfect combination: soft round flakes carry the field,
     // crystal/branch/diamond accents sparkle through it — visible
     // winter, never a star-glyph storm over text.
-    final roll = random.nextDouble();
-    final shape = roll < 0.52
-        ? _FlakeShape.round
-        : roll < 0.78
-        ? _FlakeShape.crystal
-        : roll < 0.92
-        ? _FlakeShape.branch
-        : _FlakeShape.diamond;
+    // Soft round flakes only (3.5.1): crystal/branch strokes read
+    // as large outlined crosses on device. Depth/size/opacity
+    // variation carries the winter look instead.
+    const shape = _FlakeShape.round;
     // Three depth layers: far drift, mid field, near sparkle.
     final layer = random.nextDouble();
     final depth = layer < 0.38
@@ -332,11 +345,7 @@ class _Flake {
         : layer < 0.78
         ? 0.55 + random.nextDouble() * 0.25
         : 0.80 + random.nextDouble() * 0.20;
-    final baseRadius =
-        (shape == _FlakeShape.round
-            ? 1.7 + random.nextDouble() * 2.1
-            : 3.0 + random.nextDouble() * 3.0) *
-        scale;
+    final baseRadius = (1.6 + random.nextDouble() * 2.6) * scale;
     return _Flake(
       x: random.nextDouble() * size.width,
       y: anywhere
@@ -443,40 +452,13 @@ class _FlakeSprites {
           ..color = color.withValues(alpha: (bucket / 20) * 0.16)
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.2),
       );
-      switch (shape) {
-        case _FlakeShape.diamond:
-          final path = Path()
-            ..moveTo(0, -r)
-            ..lineTo(r * 0.62, 0)
-            ..lineTo(0, r)
-            ..lineTo(-r * 0.62, 0)
-            ..close();
-          canvas.drawPath(path, Paint()..color = color);
-        case _FlakeShape.crystal:
-        case _FlakeShape.branch:
-          for (var i = 0; i < 6; i++) {
-            final angle = i * math.pi / 3;
-            final dir = Offset(math.cos(angle), math.sin(angle));
-            canvas.drawLine(center, dir * r, stroke);
-            if (shape == _FlakeShape.crystal) {
-              final mid = dir * r * 0.58;
-              for (final side in [-1, 1]) {
-                final branchAngle = angle + side * 0.7;
-                canvas.drawLine(
-                  mid,
-                  mid +
-                      Offset(math.cos(branchAngle), math.sin(branchAngle)) *
-                          r *
-                          0.38,
-                  stroke,
-                );
-              }
-            }
-          }
-          canvas.drawCircle(center, r * 0.16, Paint()..color = color);
-        case _FlakeShape.round:
-          canvas.drawCircle(center, r * 0.5, Paint()..color = color);
-      }
+      // Soft disc only — no stroked branches/crystals/crosses.
+      canvas.drawCircle(center, r * 0.52, Paint()..color = color);
+      canvas.drawCircle(
+        center,
+        r * 0.30,
+        Paint()..color = color.withValues(alpha: (bucket / 20) * 0.9),
+      );
       return recorder.endRecording();
     });
   }
@@ -486,11 +468,12 @@ class _FlakeSprites {
 /// painted accent either obscured content or drew a white arc over
 /// the dock / top edge.
 class _SnowPainter extends CustomPainter {
-  const _SnowPainter({
+  _SnowPainter({
     required this.flakes,
     required this.dark,
     this.elapsed = 0,
     this.isTv = false,
+    super.repaint,
   });
 
   final List<_Flake> flakes;
@@ -568,27 +551,8 @@ class _SnowPainter extends CustomPainter {
           ],
         ).createShader(rimRect.outerRect),
     );
-    // Sparkle glints: deterministic twinkles in the frost frame.
-    final sparklePaint = Paint()
-      ..color = frost.withValues(alpha: dark ? 0.85 : 0.75)
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = isTv ? 2.4 : 1.7;
-    for (var i = 0; i < 22; i++) {
-      final seed = i * 137.5;
-      final twinkle = math.sin(elapsed * 2.2 + seed).abs();
-      if (twinkle < 0.72) continue;
-      final x = (seed * 7.13) % size.width;
-      final edge = i % 3;
-      final y = edge == 0
-          ? 10 + (seed % 26)
-          : edge == 1
-          ? size.height - 12 - (seed % 30)
-          : (seed * 3.7) % size.height;
-      final r = (3.2 + twinkle * 4.2) * (isTv ? 1.5 : 1.0);
-      canvas.drawLine(Offset(x - r, y), Offset(x + r, y), sparklePaint);
-      canvas.drawLine(Offset(x, y - r), Offset(x, y + r), sparklePaint);
-    }
-    for (final flake in flakes) {
+    final ordered = [...flakes]..sort((a, b) => a.depth.compareTo(b.depth));
+    for (final flake in ordered) {
       final meltScale = 1 - flake.melt * 0.65;
       final alpha = (flake.opacity * (1 - flake.melt * 0.8)).clamp(0.0, 1.0);
       if (alpha <= 0.01) continue;
