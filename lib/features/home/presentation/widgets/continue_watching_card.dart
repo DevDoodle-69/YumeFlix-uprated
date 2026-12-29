@@ -405,7 +405,7 @@ class _ContinueWatchingCardState extends ConsumerState<ContinueWatchingCard> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (hasEpisodes || isLivestream) ...[
+                          if (episodeLabel != null) ...[
                             Text(
                               item.title,
                               maxLines: 1,

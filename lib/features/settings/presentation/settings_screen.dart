@@ -327,7 +327,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           onChanged: (mode) =>
               ref.read(appThemeModeProvider.notifier).setThemeMode(mode),
         ),
-        const WinterThemeTile(),
         SettingsTile(
           icon: Icons.translate_rounded,
           title: l10n.language,

@@ -115,7 +115,7 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
   bool get _active {
     if (!_resumed) return false;
     if (MediaQuery.disableAnimationsOf(context)) return false;
-    return winterThemeActive(ref.read(winterThemeModeProvider), DateTime.now());
+    return winterThemeActive(WinterThemeMode.auto, DateTime.now());
   }
 
   /// Routes/surfaces snow must never cover: player, detail/info,
@@ -226,7 +226,7 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
         });
         if (!active) return widget.child;
         final dark = Theme.of(context).brightness == Brightness.dark;
-        return Listener(
+        return ExcludeSemantics(child: Listener(
           behavior: HitTestBehavior.translucent,
           onPointerDown: _onPointer,
           onPointerMove: _onPointer,
@@ -257,7 +257,7 @@ class _WinterSnowOverlayState extends ConsumerState<WinterSnowOverlay>
               ),
             ],
           ),
-        );
+        ));
       },
     );
   }
@@ -322,7 +322,7 @@ class _Flake {
       shape: shape,
       // Low ceiling (max ~0.42, far flakes ~0.08): baked into the
       // sprite alpha, so text/posters stay readable through snow.
-      opacity: (0.16 + random.nextDouble() * 0.26) * (0.45 + depth * 0.55),
+      opacity: 0.15 + depth * 0.20,
       rotation: random.nextDouble() * math.pi,
       spin: (random.nextDouble() - 0.5) * 0.9,
     );

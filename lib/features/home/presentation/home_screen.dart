@@ -667,11 +667,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         GlassQualityScope.of(context) == GlassQuality.fake;
                     return TweenAnimationBuilder<double>(
                       tween: Tween<double>(end: overHero ? 0 : 1),
-                      duration: YumeDesign.durationMedium,
-                      curve: YumeDesign.curveEmphasized,
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOut,
                       builder: (context, t, _) {
                         if (t <= 0) return const SizedBox.shrink();
-                        final plateau = (fakeGlass ? 0.82 : 0.62) * t;
+                        final plateau = 0.90 * t;
                         return ClipRect(
                           child: GlassBackdrop(
                             sigma: YumeDesign.glassSigma,
@@ -682,17 +682,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                               // plateau covers that zone, then 64 dp
                               // of dissolve below it fades headings
                               // out on approach.
-                              height: MediaQuery.paddingOf(context).top + 118,
+                              height: MediaQuery.paddingOf(context).top + 68,
                               decoration: BoxDecoration(
                                 gradient: LinearGradient(
                                   begin: Alignment.topCenter,
                                   end: Alignment.bottomCenter,
                                   colors: [
-                                    Colors.black.withValues(alpha: plateau),
-                                    Colors.black.withValues(alpha: plateau),
-                                    Colors.black.withValues(alpha: 0),
+                                    const Color(0xFF0B1116).withValues(alpha: plateau),
+                                    const Color(0xFF0B1116).withValues(alpha: plateau),
+                                    Colors.white.withValues(alpha: 0.08 * t),
+                                    Colors.transparent,
                                   ],
-                                  stops: const [0.0, 0.62, 1.0],
+                                  stops: const [0.0, 0.82, 0.84, 1.0],
                                 ),
                               ),
                             ),
