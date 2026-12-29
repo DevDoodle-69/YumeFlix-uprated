@@ -467,7 +467,7 @@ class _MyAppState extends ConsumerState<MyApp> {
             // `MaterialApp.router`'s builder, i.e. around the Navigator that
             // builds the player route.
             // Winter theme (3.4.5): light interactive snow, auto
-            // Dec 10–Jan 25, never over the player. Under the toast
+            // Dec 10–Jan 20, never over the player. Under the toast
             // layer so toasts stay readable above the snow.
             result = WinterSnowOverlay(child: result);
             result = M3ToastOverlay(child: result);

@@ -36,7 +36,7 @@ import '../../core/theme/winter_theme.dart';
 ///  * never over a dialog, sheet or menu (see [modalRouteTracker]);
 ///  * paused when the app is not resumed;
 ///  * reduced motion (disableAnimations) renders nothing;
-///  * automatic season only (Dec 10–Jan 25), no Settings toggle;
+///  * automatic season only (Dec 10–Jan 20), no Settings toggle;
 ///  * device shake swirls flakes via user accelerometer (not TV);
 ///  * pointer events pass through — the Listener is translucent, so
 ///    taps and scrolls reach the UI underneath untouched.

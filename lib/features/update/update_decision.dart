@@ -63,6 +63,7 @@ UpdateAction decideUpdateAction({
 
   // A verified download beats every other state: offer the install.
   if (downloadedFileValid) return UpdateAction.offerInstall;
+  if (release.forced) return UpdateAction.prompt;
 
   final dismissed = store.dismissedVersion == version;
   final firstSeen = store.firstSeen(version);

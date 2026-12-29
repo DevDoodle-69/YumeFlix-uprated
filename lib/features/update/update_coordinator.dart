@@ -23,6 +23,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_update_installer.dart';
+import 'forced_update_gate.dart';
 import 'update_decision.dart';
 import 'update_downloader.dart';
 import 'update_models.dart';
@@ -163,7 +164,13 @@ class UpdateCoordinator with WidgetsBindingObserver {
         currentVersion: currentVersion,
         fetchReleaseJson: _fetcher,
       );
-      if (release == null) return;
+      if (release == null) {
+        forcedUpdatePending.value = null;
+        return;
+      }
+      if (isForcedFor(release, currentVersion)) {
+        forcedUpdatePending.value = release;
+      }
       await store.recordFirstSeen(release.version);
 
       final downloadedValid = await _hasVerifiedDownload(store, release);
@@ -243,7 +250,7 @@ class UpdateCoordinator with WidgetsBindingObserver {
     if (updateNow) {
       await store.clearDismissed(release.version);
       await _startDownload(release, wifiOnly: false, showDialog: true);
-    } else {
+    } else if (!release.forced) {
       // "Later" is respected: no more prompts for this version. The
       // 3-day clock (from first sight) is what brings it back — as an
       // automatic download, not another prompt.

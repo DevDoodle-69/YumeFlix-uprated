@@ -1,6 +1,6 @@
 /// Winter theme season logic (3.4.5).
 ///
-/// Auto-active every year from 10 December through 25 January inclusive,
+/// Auto-active every year from 10 December through 20 January inclusive,
 /// then it stops by itself and returns the next 10 December. The viewer
 /// can override in Settings: auto (season), on (always), off (never).
 library;
@@ -10,9 +10,9 @@ enum WinterThemeMode { auto, on, off }
 WinterThemeMode winterThemeModeFromName(String? name) => WinterThemeMode.values
     .firstWhere((m) => m.name == name, orElse: () => WinterThemeMode.auto);
 
-/// Whether [date] is inside the winter window: Dec 10–31 or Jan 1–25.
+/// Whether [date] is inside the winter window: Dec 10–31 or Jan 1–20.
 bool isWinterSeason(DateTime date) =>
-    (date.month == 12 && date.day >= 10) || (date.month == 1 && date.day <= 25);
+    (date.month == 12 && date.day >= 10) || (date.month == 1 && date.day <= 20);
 
 bool winterThemeActive(WinterThemeMode mode, DateTime now) => switch (mode) {
   WinterThemeMode.on => true,

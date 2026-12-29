@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:go_router/go_router.dart';
 import 'package:yumeflix/features/first_run/first_run.dart';
+import 'package:yumeflix/features/update/forced_update_gate.dart';
 import 'package:yumeflix/features/home/presentation/home_screen.dart';
 
 import '../providers/device_info_provider.dart';
@@ -583,6 +584,14 @@ GoRouter appRouter(Ref ref) {
     routes: $appRoutes,
     extraCodec: const RouteExtraCodec(),
     observers: [modalRouteTracker],
+    redirect: (context, state) {
+      // Forced update: watching blocked until installed.
+      if (forcedUpdatePending.value != null &&
+          state.uri.path == kPlayerRoutePath) {
+        return '/home';
+      }
+      return null;
+    },
   );
 }
 

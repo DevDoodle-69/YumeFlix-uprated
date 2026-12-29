@@ -21,7 +21,7 @@ Future<bool> showUpdatePrompt({
 }) async {
   final result = await showDialog<bool>(
     context: context,
-    barrierDismissible: true,
+    barrierDismissible: !release.forced,
     builder: (context) {
       final theme = Theme.of(context);
       final notes = release.notes;
@@ -33,7 +33,10 @@ Future<bool> showUpdatePrompt({
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'YumeFlix ${release.version} is ready '
+                release.forced
+                    ? 'This update is required. Watching is paused '
+                          'until YumeFlix ${release.version} is installed. '
+                    : 'YumeFlix ${release.version} is ready '
                 '(${formatBytes(release.apkSize)}). '
                 'Your library, downloads and settings stay exactly as they are.',
                 style: theme.textTheme.bodyMedium,
@@ -51,11 +54,13 @@ Future<bool> showUpdatePrompt({
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Later'),
-          ),
+          if (!release.forced)
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Later'),
+            ),
           FilledButton(
+            autofocus: true,
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('Update now'),
           ),

@@ -1,7 +1,7 @@
 name: Build & Release
 
 on:
-  # Release trigger: v3.5.5 bottom frozen fog dock.
+  # Release trigger: v3.5.6 YumeFlix-Releases updater, forced gate, winter Jan 20.
   # Push trigger limited to this file: lets a Contents-only token start an
   # Android release build by pushing a workflow change, without every code
   # push auto-releasing. workflow_dispatch remains the normal route.

@@ -4,13 +4,13 @@
 // is unit-testable in isolation (see test/app_update_test.dart).
 //
 // Update source: the project's public GitHub releases, latest-release API:
-//   https://api.github.com/repos/DevDoodle-69/YumeFlix-uprated/releases/latest
+//   https://api.github.com/repos/DevDoodle-69/YumeFlix-Releases/releases/latest
 // No auth, no token — the endpoint is public. The user never opens GitHub;
 // the app fetches this itself (see update_service.dart).
 
 /// GitHub releases API endpoint for the latest YumeFlix release.
 const String kUpdateReleasesApiUrl =
-    'https://api.github.com/repos/DevDoodle-69/YumeFlix-uprated/releases/latest';
+    'https://api.github.com/repos/DevDoodle-69/YumeFlix-Releases/releases/latest';
 
 /// Group name for the APK download inside background_downloader. A group of
 /// its own (not the 'downloads' group DownloadService uses) so the update
@@ -57,6 +57,13 @@ class UpdateRelease {
   /// becomes available it is verified too (see verifyDownloadedFile).
   final String? apkSha256;
 
+  /// Forced update: release body carries `forced-update: true`.
+  /// Watching is blocked until installed (see forced_update_gate).
+  final bool forced;
+
+  /// `min-supported-version: X.Y.Z` in release body, if any.
+  final String? minSupportedVersion;
+
   const UpdateRelease({
     required this.version,
     required this.tag,
@@ -65,6 +72,8 @@ class UpdateRelease {
     required this.apkName,
     required this.apkSize,
     this.apkSha256,
+    this.forced = false,
+    this.minSupportedVersion,
   });
 
   /// Local file name for the downloaded APK. Derived from the asset name so
@@ -188,7 +197,17 @@ UpdateRelease? parseLatestRelease(Map<String, dynamic> json) {
     return null;
   }
   final size = asset['size'];
+  final body = json['body'] as String? ?? '';
+  final minMatch = RegExp(
+    r'min-supported-version:\s*v?([0-9]+\.[0-9]+\.[0-9]+)',
+    caseSensitive: false,
+  ).firstMatch(body);
   return UpdateRelease(
+    forced: RegExp(
+      r'forced-update:\s*true',
+      caseSensitive: false,
+    ).hasMatch(body),
+    minSupportedVersion: minMatch?.group(1),
     version: version,
     tag: tag,
     notes: shortReleaseNotes(json['body'] as String?),
@@ -210,6 +229,10 @@ String shortReleaseNotes(String? body, {int maxChars = 480}) {
   for (final rawLine in body.split('\n')) {
     var line = rawLine.trim();
     if (line.isEmpty) continue;
+    if (RegExp(r'^(forced-update|min-supported-version):', caseSensitive: false)
+        .hasMatch(line)) {
+      continue;
+    }
     // Strip markdown heading markers and list bullets.
     line = line.replaceFirst(RegExp(r'^#{1,6}\s+'), '');
     line = line.replaceFirst(RegExp(r'^[-*]\s+'), '• ');
