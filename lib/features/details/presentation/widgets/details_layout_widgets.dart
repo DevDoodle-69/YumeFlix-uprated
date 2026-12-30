@@ -180,7 +180,7 @@ class DetailsActionButtons extends HookConsumerWidget {
       isPrimary: true,
       // 10-foot contrast on TV: white on deep green, never pale
       // text on a bright fill.
-      backgroundColor: isTv ? const Color(0xFF1E7E45) : null,
+      backgroundColor: isTv ? YumeDesign.accentFill : null,
       foregroundColor: isTv ? Colors.white : null,
       focusNode: playFocusNode,
       autofocus: true,

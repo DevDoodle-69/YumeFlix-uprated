@@ -15,7 +15,7 @@ void main() {
 
   test('TV version name stays 1.0.0, versionCode bumped', () {
     final gradle = read('android/app/build.gradle.kts');
-    expect(gradle, contains('versionCode = 102'));
+    expect(gradle, contains('versionCode = 103'));
     expect(gradle, contains('versionName = "1.0.0"'));
   });
 

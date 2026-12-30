@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/config/app_flavor.dart';
+
 /// Visual and layout tokens for the player chrome: colors, motion, gradients,
 /// and the layout metrics the chrome, subtitle offset and floating prompts
 /// all share.
@@ -11,7 +13,7 @@ class HotstarPlayerStyle {
   // 3.0: the muted sage accent, shared with the rest of the app
   // (YumeDesign.accentLight — the light step, because chrome sits over
   // video). No neon, no glow.
-  static const Color accent = Color(0xFFA3C9A8);
+  static const Color accent = kTvOnly ? Color(0xFFB9A7FF) : Color(0xFFA3C9A8);
   static const Color primaryText = Color(0xF2FFFFFF);
   static const Color secondaryText = Color(0xA6FFFFFF);
 
@@ -26,7 +28,7 @@ class HotstarPlayerStyle {
   /// torrent progress bar. It tells a viewer how much is left, so it is a UI
   /// component under WCAG 1.4.11 and owes 3:1; 0x5C measures 3.14:1.
   static const Color trackInactive = Color(0x5CFFFFFF);
-  static const Color focus = Color(0x66A3C9A8);
+  static const Color focus = kTvOnly ? Color(0x66B9A7FF) : Color(0x66A3C9A8);
   static const Color liveRed = Color(0xFFE53935);
 
   /// The focus ring, everywhere in the player chrome.

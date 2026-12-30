@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../config/app_flavor.dart';
+
 /// YumeFlix 3.0 design tokens — the single source of truth for the
 /// cinematic glass visual language.
 ///
@@ -21,35 +23,35 @@ class YumeDesign {
   // ── Canvas ──────────────────────────────────────────────────────────
   /// Deep charcoal-navy canvas, sampled from the poster's shadow side.
   /// One dark canvas for the whole app; hero artwork fades into it.
-  static const Color background = Color(0xFF0A1118);
-  static const Color surface = Color(0xFF101A23);
-  static const Color surfaceRaised = Color(0xFF16222E);
-  static const Color surfaceHighest = Color(0xFF1E2D3B);
+  static const Color background = kTvOnly ? Color(0xFF070914) : Color(0xFF0A1118);
+  static const Color surface = kTvOnly ? Color(0xFF101426) : Color(0xFF101A23);
+  static const Color surfaceRaised = kTvOnly ? Color(0xFF171D36) : Color(0xFF16222E);
+  static const Color surfaceHighest = kTvOnly ? Color(0xFF222A4A) : Color(0xFF1E2D3B);
 
   // ── Accent ──────────────────────────────────────────────────────────
   /// The single restrained accent: muted sage green. No halo, no
   /// gradient. Used sparingly — primary actions, active states, the
   /// type badge and the section underline; everything else is white,
   /// grey or a hairline border.
-  static const Color accent = Color(0xFF5C8A63);
+  static const Color accent = kTvOnly ? Color(0xFF7C5CFF) : Color(0xFF5C8A63);
 
   /// Lighter sage for small text and icons on the dark canvas, where
   /// the fill accent would be too dark to read as a colour.
-  static const Color accentLight = Color(0xFFA3C9A8);
+  static const Color accentLight = kTvOnly ? Color(0xFFB9A7FF) : Color(0xFFA3C9A8);
 
   /// Muted accent fill for selected / active surfaces (e.g. a selected
   /// chip or progress fill). Flat colour, never a gradient. Dark text
   /// ([background]) sits on it; white on this green fails AA at small
   /// sizes, near-black on it clears it comfortably.
-  static const Color accentFill = Color(0xFF63946B);
+  static const Color accentFill = kTvOnly ? Color(0xFF8B6CFF) : Color(0xFF63946B);
 
   /// Tinted container behind accent content (selected rows, icon wells).
-  static const Color accentContainer = Color(0xFF1C2E24);
+  static const Color accentContainer = kTvOnly ? Color(0xFF241B4D) : Color(0xFF1C2E24);
 
   // ── Text ────────────────────────────────────────────────────────────
   static const Color textPrimary = Color(0xFFF4F7F5);
-  static const Color textSecondary = Color(0xFFA7B3BC);
-  static const Color textMuted = Color(0xFF7E8B96);
+  static const Color textSecondary = kTvOnly ? Color(0xFFB8BED6) : Color(0xFFA7B3BC);
+  static const Color textMuted = kTvOnly ? Color(0xFF8E96B5) : Color(0xFF7E8B96);
 
   // ── Hairlines ───────────────────────────────────────────────────────
   /// Hairline border: white at low opacity, on any surface.
