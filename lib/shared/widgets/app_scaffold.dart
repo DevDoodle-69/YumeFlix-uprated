@@ -464,12 +464,21 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
                           // (Home/Search/Settings), top-left inside
                           // overscan, never scrolls away.
                           if (profile.isTv)
-                            const Positioned(
+                            Positioned(
                               left: LayoutConstants.tvOverscanHorizontal,
                               top: LayoutConstants.tvOverscanVertical,
                               child: IgnorePointer(
-                                child: Text(
-                                  'YumeFlix',
+                                child: ShaderMask(
+                                  shaderCallback: (bounds) =>
+                                      const LinearGradient(
+                                        colors: [
+                                          Color(0xFFFF5F8A),
+                                          Color(0xFFB388FF),
+                                          Color(0xFF64D8FF),
+                                        ],
+                                      ).createShader(bounds),
+                                  child: Text(
+                                    'YumeFlix',
                                   maxLines: 1,
                                   softWrap: false,
                                   style: TextStyle(
@@ -477,15 +486,16 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
                                     fontFamily: 'Sora',
                                     fontWeight: FontWeight.w800,
                                     letterSpacing: -0.2,
-                                    color: Colors.white,
-                                    height: 1.1,
-                                    shadows: [
-                                      Shadow(
-                                        color: Colors.black54,
-                                        blurRadius: 8,
-                                        offset: Offset(0, 1),
-                                      ),
-                                    ],
+                                      color: Colors.white,
+                                      height: 1.1,
+                                      shadows: [
+                                        Shadow(
+                                          color: Colors.black54,
+                                          blurRadius: 8,
+                                          offset: Offset(0, 1),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),

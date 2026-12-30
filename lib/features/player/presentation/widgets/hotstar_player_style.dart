@@ -13,7 +13,7 @@ class HotstarPlayerStyle {
   // 3.0: the muted sage accent, shared with the rest of the app
   // (YumeDesign.accentLight — the light step, because chrome sits over
   // video). No neon, no glow.
-  static const Color accent = kTvOnly ? Color(0xFFB9A7FF) : Color(0xFFA3C9A8);
+  static const Color accent = kTvOnly ? Color(0xFFFF9EBB) : Color(0xFFA3C9A8);
   static const Color primaryText = Color(0xF2FFFFFF);
   static const Color secondaryText = Color(0xA6FFFFFF);
 
@@ -28,7 +28,7 @@ class HotstarPlayerStyle {
   /// torrent progress bar. It tells a viewer how much is left, so it is a UI
   /// component under WCAG 1.4.11 and owes 3:1; 0x5C measures 3.14:1.
   static const Color trackInactive = Color(0x5CFFFFFF);
-  static const Color focus = kTvOnly ? Color(0x66B9A7FF) : Color(0x66A3C9A8);
+  static const Color focus = kTvOnly ? Color(0x66FF9EBB) : Color(0x66A3C9A8);
   static const Color liveRed = Color(0xFFE53935);
 
   /// The focus ring, everywhere in the player chrome.
